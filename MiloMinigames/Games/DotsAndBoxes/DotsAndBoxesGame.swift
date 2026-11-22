@@ -12,7 +12,9 @@ enum DotsAndBoxesOpponent: Codable, Hashable, Sendable {
 @Observable
 final class DotsAndBoxesGame {
     static let gameID = "dotsAndBoxes"
-    static let boardSizes = [3, 4, 5]
+    /// The quick-pick board; anything else is a custom size.
+    static let standardSize = 4
+    static let minSize = 2
 
     struct Save: Codable, Equatable {
         var engine: DotsAndBoxesEngine
@@ -48,11 +50,11 @@ final class DotsAndBoxesGame {
         (engine ?? pendingSave?.engine).map { $0.hasStarted && !$0.isFinished } ?? false
     }
 
-    func newGame(size: Int, opponent: DotsAndBoxesOpponent) {
+    func newGame(rows: Int, cols: Int, opponent: DotsAndBoxesOpponent) {
         stopAI()
         pendingSave = nil
         self.opponent = opponent
-        engine = DotsAndBoxesEngine(rows: size, cols: size)
+        engine = DotsAndBoxesEngine(rows: rows, cols: cols)
         persist()
     }
 

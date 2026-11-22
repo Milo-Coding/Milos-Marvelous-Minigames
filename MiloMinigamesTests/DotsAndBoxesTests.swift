@@ -47,6 +47,15 @@ struct DotsAndBoxesEngineTests {
         #expect(throws: Engine.MoveError.gameFinished) { try e.draw(middle) }
     }
 
+    @Test func nonSquareBoardGeometry() throws {
+        let e = Engine(rows: 10, cols: 8)
+        #expect(e.lineCount == 11 * 8 + 10 * 9)
+        for box in 0..<80 {
+            #expect(Set(e.lines(ofBox: box)).count == 4)
+            for line in e.lines(ofBox: box) { #expect(e.boxes(touching: line).contains(box)) }
+        }
+    }
+
     @Test func fullGameEndsWithAllBoxesOwned() throws {
         var e = Engine(rows: 4, cols: 4)
         for line in 0..<e.lineCount where !e.isFinished { try e.draw(line) }
@@ -99,6 +108,39 @@ struct DotsAndBoxesAITests {
         }
     }
 
+    /// The largest board has more lines than fit in one 64-bit mask.
+    @Test(arguments: [DotsAndBoxesAILevel.medium, .hard])
+    func playsFullGameOnLargestBoard(level: DotsAndBoxesAILevel) throws {
+        var e = Engine(rows: Engine.maxRows, cols: Engine.maxCols)
+        #expect(e.lineCount > 64)
+        var seed: UInt64 = 0
+        while !e.isFinished {
+            let m = DotsAndBoxesAI(level: level, seed: seed).move(in: e)
+            #expect(e.legalMoves().contains(m))
+            try e.draw(m)
+            seed += 1
+        }
+        #expect(e.score(of: 0) + e.score(of: 1) == Engine.maxRows * Engine.maxCols)
+    }
+
+    /// On a big board the endgame search still finds the box-winning line.
+    @Test func hardSearchWorksPastSixtyFourLines() throws {
+        var e = Engine(rows: 6, cols: 7)
+        // Draw lines in a fixed order until only a few remain, keeping every
+        // move legal; then the hard AI must still return an open line.
+        var seed: UInt64 = 0
+        while e.legalMoves().count > DotsAndBoxesAI.searchThreshold, !e.isFinished {
+            try e.draw(DotsAndBoxesAI(level: .medium, seed: seed).move(in: e))
+            seed += 1
+        }
+        while !e.isFinished {
+            let m = DotsAndBoxesAI(level: .hard, seed: seed).move(in: e)
+            #expect(e.legalMoves().contains(m))
+            try e.draw(m)
+            seed += 1
+        }
+    }
+
     @Test func hardBeatsMediumMostOfTheTime() throws {
         var hardWins = 0
         for game in 0..<10 {
@@ -123,7 +165,7 @@ struct DotsAndBoxesGameTests {
 
     @Test func computerReplies() async {
         let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
-        game.newGame(size: 3, opponent: .computer(.medium))
+        game.newGame(rows: 3, cols: 3, opponent: .computer(.medium))
         game.draw(0)
         #expect(game.isComputerTurn)
         #expect(!game.canHumanMove)
@@ -134,7 +176,7 @@ struct DotsAndBoxesGameTests {
 
     @Test func friendModeAlternatesHumans() {
         let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
-        game.newGame(size: 3, opponent: .friend)
+        game.newGame(rows: 3, cols: 3, opponent: .friend)
         game.draw(0)
         #expect(!game.isComputerTurn)
         #expect(game.canHumanMove)
@@ -145,7 +187,7 @@ struct DotsAndBoxesGameTests {
     @Test func savesAndResumes() async {
         let store = tempStore()
         let game = DotsAndBoxesGame(store: store, aiDelay: .zero)
-        game.newGame(size: 4, opponent: .computer(.hard))
+        game.newGame(rows: 4, cols: 4, opponent: .computer(.hard))
         #expect(!game.newGameNeedsConfirmation)
         game.draw(5)
         await game.waitForComputer()

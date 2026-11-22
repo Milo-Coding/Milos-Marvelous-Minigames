@@ -11,8 +11,10 @@ struct DotsAndBoxesEngine: TurnBasedEngine {
 
     enum MoveError: Error, Equatable { case outOfRange, alreadyDrawn, gameFinished }
 
-    /// Largest supported board. Keeps every line index inside a UInt64 mask.
-    static let maxSize = 5
+    /// Largest supported board: as many columns as stay comfortably tappable
+    /// on a phone's width, and more rows since the screen is tall.
+    static let maxRows = 10
+    static let maxCols = 8
 
     let rows: Int
     let cols: Int
@@ -24,7 +26,7 @@ struct DotsAndBoxesEngine: TurnBasedEngine {
     private(set) var lastMove: Int?
 
     init(rows: Int, cols: Int) {
-        precondition((1...Self.maxSize).contains(rows) && (1...Self.maxSize).contains(cols))
+        precondition((1...Self.maxRows).contains(rows) && (1...Self.maxCols).contains(cols))
         self.rows = rows
         self.cols = cols
         drawnBy = Array(repeating: nil, count: (rows + 1) * cols + rows * (cols + 1))
