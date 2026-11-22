@@ -1,6 +1,29 @@
 import SwiftUI
 import Observation
 
+/// How a new game is set up: a difficulty with moves and a target, or
+/// unlimited (no move limit, no target).
+enum MatchThreeMode: Hashable, Identifiable {
+    case standard(MatchThreeDifficulty)
+    case unlimited
+
+    static let all: [MatchThreeMode] = MatchThreeDifficulty.allCases.map(Self.standard) + [.unlimited]
+
+    var id: String { title }
+    var title: String {
+        switch self {
+        case let .standard(d): d.title
+        case .unlimited: "Unlimited"
+        }
+    }
+    var detail: String {
+        switch self {
+        case let .standard(d): "\(d.targetScore.formatted()) points in \(d.moves) moves"
+        case .unlimited: "No move limit, no target"
+        }
+    }
+}
+
 /// UI-side state for a MatchThree session. Plays back the engine's
 /// resolution steps one at a time so swaps, clears, and falls animate.
 @MainActor
@@ -17,6 +40,17 @@ final class MatchThreeGame {
     private(set) var displayedScore = 0
     private(set) var isAnimating = false
     private(set) var rejectedSwap: MatchThreeEngine.Move?
+    /// The player ended an unlimited game; the summary card is showing.
+    private(set) var runEnded = false
+    /// The "Cascade ×N!" label currently showing, if any.
+    private(set) var cascadeCallout: CascadeCallout?
+    private var calloutCount = 0
+
+    struct CascadeCallout: Equatable {
+        /// Changes with every callout, so repeats still animate and buzz.
+        let id: Int
+        let multiplier: Int
+    }
     var selected: Int?
 
     init(store: SaveStore = .shared) {
@@ -30,14 +64,47 @@ final class MatchThreeGame {
 
     /// Starting a new game now would throw away real progress.
     var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { !$0.isFinished && $0.movesLeft < $0.difficulty.moves } ?? false
+        guard !runEnded else { return false }
+        return (engine ?? pendingSave).map { !$0.isFinished && $0.movesPlayed > 0 } ?? false
     }
 
-    func newGame(_ difficulty: MatchThreeDifficulty) {
+    func newGame(_ mode: MatchThreeMode) {
         pendingSave = nil
-        start(MatchThreeEngine(difficulty: difficulty, seed: .random(in: .min ... .max)))
+        let seed = UInt64.random(in: .min ... .max)
+        switch mode {
+        case let .standard(d): start(MatchThreeEngine(difficulty: d, seed: seed))
+        case .unlimited: start(MatchThreeEngine(difficulty: .easy, seed: seed, unlimited: true))
+        }
         persist()
     }
+
+    /// After a win: carry on with the same board and score, without limits.
+    func keepPlaying() {
+        guard var engine, engine.didWin else { return }
+        engine.continueUnlimited()
+        self.engine = engine
+        persist()
+    }
+
+    /// Ends an unlimited game: shows the summary and clears the save.
+    func endUnlimitedGame() {
+        guard let engine, engine.isUnlimited, !runEnded else { return }
+        runEnded = true
+        selected = nil
+        store.delete(Self.gameID)
+    }
+
+    /// Back to the start screen (from the unlimited summary card).
+    func returnToStart() {
+        guard runEnded || engine?.isFinished == true else { return }
+        engine = nil
+        pendingSave = nil
+        runEnded = false
+        cascadeCallout = nil
+    }
+
+    /// Showing an end card, so the board takes no input.
+    var isOver: Bool { runEnded || engine?.isFinished == true }
 
     func resumeSave() {
         guard let save = pendingSave else { return }
@@ -51,12 +118,13 @@ final class MatchThreeGame {
         displayedScore = engine.score
         selected = nil
         isAnimating = false
+        runEnded = false
     }
 
     /// Writes the current game, or clears the slot once it's finished.
     func persist() {
         guard let engine else { return }
-        if engine.isFinished {
+        if engine.isFinished || runEnded {
             store.delete(Self.gameID)
         } else {
             store.save(engine, for: Self.gameID)
@@ -64,7 +132,7 @@ final class MatchThreeGame {
     }
 
     func tap(_ cell: Int) {
-        guard !isAnimating else { return }
+        guard !isAnimating, !runEnded else { return }
         if let s = selected {
             if s == cell {
                 selected = nil
@@ -79,8 +147,26 @@ final class MatchThreeGame {
         }
     }
 
+    private func showCallout(_ multiplier: Int) {
+        calloutCount += 1
+        withAnimation(.spring(duration: 0.3, bounce: 0.5)) {
+            cascadeCallout = CascadeCallout(id: calloutCount, multiplier: multiplier)
+        }
+    }
+
+    /// Lets the callout linger long enough to read, unless a newer one replaces it.
+    private func hideCalloutSoon() {
+        guard let shown = cascadeCallout else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            if cascadeCallout == shown {
+                withAnimation(.easeOut(duration: 0.3)) { cascadeCallout = nil }
+            }
+        }
+    }
+
     func swap(_ a: Int, _ b: Int) async {
-        guard !isAnimating, var engine, !engine.isFinished else { return }
+        guard !isAnimating, !runEnded, var engine, !engine.isFinished else { return }
         selected = nil
         isAnimating = true
         defer { isAnimating = false }
@@ -93,8 +179,10 @@ final class MatchThreeGame {
                     cells = step.board
                     displayedScore = step.score
                 }
+                if step.kind == .clear, step.cascade >= 2 { showCallout(step.cascade) }
                 try? await Task.sleep(for: .milliseconds(step.kind == .fall ? 320 : 220))
             }
+            hideCalloutSoon()
         } catch MatchThreeEngine.MoveError.noMatch {
             rejectedSwap = .init(a, b)
             withAnimation(.easeInOut(duration: 0.15)) { cells.swapAt(a, b) }

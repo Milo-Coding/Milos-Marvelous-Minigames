@@ -133,7 +133,7 @@ struct MatchThreeSaveTests {
     @Test func savesAfterMoveAndResumes() async throws {
         let store = tempStore()
         let game = MatchThreeGame(store: store)
-        game.newGame(.easy)
+        game.newGame(.standard(.easy))
         #expect(!game.newGameNeedsConfirmation)
         let move = try #require(game.engine?.legalMoves().first)
         await game.swap(move.a, move.b)
