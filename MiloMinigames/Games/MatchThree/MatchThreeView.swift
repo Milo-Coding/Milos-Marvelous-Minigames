@@ -2,7 +2,8 @@ import SwiftUI
 
 struct MatchThreeView: View {
     @State private var game = MatchThreeGame()
-    @State private var confirmDifficulty: MatchThreeDifficulty?
+    @State private var confirmMode: MatchThreeMode?
+    @State private var confirmEnd = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -10,29 +11,41 @@ struct MatchThreeView: View {
             if let engine = game.engine {
                 playing(engine)
             } else {
-                difficultyPicker
+                modePicker
             }
         }
         .navigationTitle("Match Three")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if game.engine != nil {
-                Menu("New Game") {
-                    ForEach(MatchThreeDifficulty.allCases) { d in
-                        Button(d.title) { requestNewGame(d) }
+            if let engine = game.engine {
+                if engine.isUnlimited && !game.runEnded {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("End Game") { confirmEnd = true }
+                            .disabled(game.isAnimating)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("New Game") {
+                        ForEach(MatchThreeMode.all) { mode in
+                            Button(mode.title) { requestNewGame(mode) }
+                        }
                     }
                 }
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: game.displayedScore)
         .sensoryFeedback(.error, trigger: game.rejectedSwap) { _, new in new != nil }
+        .sensoryFeedback(trigger: game.cascadeCallout) { _, new in
+            // Stronger buzz the longer the cascade runs.
+            new.map { .impact(weight: .heavy, intensity: min(1, 0.4 + 0.15 * Double($0.multiplier))) }
+        }
         .confirmationDialog(
             "Abandon current game?",
-            isPresented: Binding(get: { confirmDifficulty != nil }, set: { if !$0 { confirmDifficulty = nil } }),
+            isPresented: Binding(get: { confirmMode != nil }, set: { if !$0 { confirmMode = nil } }),
             titleVisibility: .visible,
-            presenting: confirmDifficulty
-        ) { d in
-            Button("Start New \(d.title) Game", role: .destructive) { game.newGame(d) }
+            presenting: confirmMode
+        ) { mode in
+            Button("Start New \(mode.title) Game", role: .destructive) { game.newGame(mode) }
         } message: { _ in
             Text("Your current score and moves will be lost.")
         }
@@ -43,15 +56,25 @@ struct MatchThreeView: View {
         }
     }
 
-    private func requestNewGame(_ d: MatchThreeDifficulty) {
+    private func requestNewGame(_ mode: MatchThreeMode) {
         if game.newGameNeedsConfirmation {
-            confirmDifficulty = d
+            confirmMode = mode
         } else {
-            game.newGame(d)
+            game.newGame(mode)
         }
     }
 
-    private var difficultyPicker: some View {
+    private func resumeSummary(_ save: MatchThreeEngine) -> String {
+        save.isUnlimited
+            ? "Unlimited · \(save.score.formatted()) pts · \(movesText(save.movesPlayed))"
+            : "\(save.difficulty.title) · \(save.score.formatted()) pts · \(save.movesLeft) moves left"
+    }
+
+    private func movesText(_ n: Int) -> String {
+        n == 1 ? "1 move" : "\(n) moves"
+    }
+
+    private var modePicker: some View {
         VStack(spacing: 16) {
             Image(systemName: "circle.hexagongrid.fill")
                 .font(.system(size: 56))
@@ -63,7 +86,7 @@ struct MatchThreeView: View {
                 } label: {
                     VStack {
                         Text("Resume").font(.headline)
-                        Text("\(save.difficulty.title) · \(save.score) pts · \(save.movesLeft) moves left").font(.caption)
+                        Text(resumeSummary(save)).font(.caption)
                     }
                     .frame(maxWidth: 240)
                 }
@@ -72,19 +95,20 @@ struct MatchThreeView: View {
                 .controlSize(.large)
                 Text("or start a new game").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                Text("Choose a difficulty").font(.title2.bold())
+                Text("Choose a mode").font(.title2.bold())
             }
-            ForEach(MatchThreeDifficulty.allCases) { d in
+            ForEach(MatchThreeMode.all) { mode in
                 Button {
-                    requestNewGame(d)
+                    requestNewGame(mode)
                 } label: {
                     VStack {
-                        Text(d.title).font(.headline)
-                        Text("\(d.targetScore) points in \(d.moves) moves").font(.caption)
+                        Text(mode.title).font(.headline)
+                        Text(mode.detail).font(.caption)
                     }
                     .frame(maxWidth: 240)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(mode == .unlimited ? .purple : nil)
                 .controlSize(.large)
             }
         }
@@ -101,38 +125,91 @@ struct MatchThreeView: View {
                         .contentTransition(.numericText())
                 }
                 Spacer()
+                if engine.isUnlimited {
+                    Text("Unlimited")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.purple.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.purple)
+                    Spacer()
+                }
                 VStack(alignment: .trailing) {
-                    Text("Moves").font(.caption).foregroundStyle(.secondary)
-                    Text("\(engine.movesLeft)").font(.title.bold().monospacedDigit())
+                    Text(engine.isUnlimited ? "Moves Played" : "Moves Left").font(.caption).foregroundStyle(.secondary)
+                    Text("\(engine.isUnlimited ? engine.movesPlayed : engine.movesLeft)")
+                        .font(.title.bold().monospacedDigit())
+                        .contentTransition(.numericText())
                 }
             }
             .accessibilityElement(children: .combine)
 
-            ProgressView(value: min(Double(game.displayedScore) / Double(engine.difficulty.targetScore), 1)) {
-                Text("Target \(engine.difficulty.targetScore)").font(.caption)
+            if !engine.isUnlimited {
+                ProgressView(value: min(Double(game.displayedScore) / Double(engine.difficulty.targetScore), 1)) {
+                    Text("Target \(engine.difficulty.targetScore.formatted())").font(.caption)
+                }
             }
 
             MatchThreeBoardView(game: game)
+                .overlay {
+                    if let callout = game.cascadeCallout {
+                        CascadeCalloutView(multiplier: callout.multiplier)
+                            .id(callout.id)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
+                }
 
             Spacer(minLength: 0)
         }
         .padding()
+        // Separate view from the New Game dialog: two dialogs on one view
+        // means only one of them can present.
+        .confirmationDialog("End this game?", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("End Game", role: .destructive) { game.endUnlimitedGame() }
+        } message: {
+            Text("You'll see your final score. The game can't be resumed afterwards.")
+        }
         .overlay {
-            if engine.isFinished && !game.isAnimating { endCard(engine) }
+            if game.isOver && !game.isAnimating {
+                if game.runEnded { summaryCard(engine) } else { endCard(engine) }
+            }
         }
     }
 
     private func endCard(_ engine: MatchThreeEngine) -> some View {
-        VStack(spacing: 12) {
+        card {
             Text(engine.didWin ? "You Win!" : "Out of Moves").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(engine.score) / \(engine.difficulty.targetScore)")
+            Text("\(engine.difficulty.title) · \(engine.score.formatted()) / \(engine.difficulty.targetScore.formatted())")
                 .foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
+            if engine.didWin {
+                Button("Keep Playing") { game.keepPlaying() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.purple)
+                Text("Same board, no move limit").font(.caption).foregroundStyle(.secondary)
+            }
+            Button("Play Again") { game.newGame(.standard(engine.difficulty)) }
+                .buttonStyle(.bordered)
         }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
+    }
+
+    /// Shown when the player ends an unlimited game.
+    private func summaryCard(_ engine: MatchThreeEngine) -> some View {
+        card {
+            Text("Game Over").font(.largeTitle.bold())
+            Text("\(engine.score.formatted()) points").font(.title2.bold().monospacedDigit())
+            Text("\(movesText(engine.movesPlayed)) played").foregroundStyle(.secondary)
+            Button("Play Again") { game.newGame(.unlimited) }
+                .buttonStyle(.borderedProminent)
+                .tint(.purple)
+            Button("Change Mode") { game.returnToStart() }
+        }
+    }
+
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 12, content: content)
+            .padding(32)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+            .shadow(radius: 20)
     }
 }
 
@@ -148,7 +225,7 @@ struct MatchThreeBoardView: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 12).fill(.quaternary)
                 ForEach(placedGems, id: \.gem.id) { item in
-                    GemView(kind: item.gem.kind, isSelected: game.selected == item.index)
+                    GemView(gem: item.gem, isSelected: game.selected == item.index)
                         .frame(width: cs, height: cs)
                         .contentShape(Rectangle())
                         .offset(x: CGFloat(item.index % Self.size) * cs, y: CGFloat(item.index / Self.size) * cs)
@@ -159,7 +236,7 @@ struct MatchThreeBoardView: View {
                         .onTapGesture { game.tap(item.index) }
                         .gesture(swipe(from: item.index, cellSize: cs))
                         .accessibilityElement()
-                        .accessibilityLabel("\(GemView.names[item.gem.kind]), row \(item.index / Self.size + 1), column \(item.index % Self.size + 1)")
+                        .accessibilityLabel("\(GemView.name(of: item.gem)), row \(item.index / Self.size + 1), column \(item.index % Self.size + 1)")
                         .accessibilityAddTraits(game.selected == item.index ? [.isButton, .isSelected] : .isButton)
                 }
             }
@@ -190,19 +267,27 @@ struct MatchThreeBoardView: View {
 }
 
 /// Each kind has its own shape and color, so it is readable without color.
+/// Powerups add a marker on top (or, for the color clearer, their own look).
 struct GemView: View {
-    let kind: Int
+    let gem: MatchThreeEngine.Gem
     let isSelected: Bool
 
     static let symbols = ["circle.fill", "diamond.fill", "triangle.fill", "square.fill", "hexagon.fill", "star.fill"]
     static let colors: [Color] = [.red, .blue, .green, .yellow, .purple, .orange]
     static let names = ["Red circle", "Blue diamond", "Green triangle", "Yellow square", "Purple hexagon", "Orange star"]
 
+    static func name(of gem: MatchThreeEngine.Gem) -> String {
+        switch gem.special {
+        case nil: names[gem.kind]
+        case .rowClearer: "\(names[gem.kind]), row clearer"
+        case .columnClearer: "\(names[gem.kind]), column clearer"
+        case .bomb: "\(names[gem.kind]), bomb"
+        case .colorClearer: "Color clearer"
+        }
+    }
+
     var body: some View {
-        Image(systemName: Self.symbols[kind])
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(Self.colors[kind].gradient)
+        gemBody
             .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
             .padding(6)
             .scaleEffect(isSelected ? 1.15 : 1)
@@ -212,6 +297,68 @@ struct GemView: View {
                 }
             }
             .animation(.spring(duration: 0.2), value: isSelected)
+            .animation(.spring(duration: 0.35, bounce: 0.5), value: gem.special)
+    }
+
+    @ViewBuilder
+    private var gemBody: some View {
+        if gem.special == .colorClearer {
+            Image(systemName: "sparkles")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(AngularGradient(colors: Self.colors + [Self.colors[0]], center: .center))
+                .padding(2)
+                .background(Circle().fill(.white.opacity(0.85)))
+                .overlay(Circle().strokeBorder(AngularGradient(colors: Self.colors + [Self.colors[0]], center: .center), lineWidth: 2.5))
+        } else {
+            Image(systemName: Self.symbols[gem.kind])
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Self.colors[gem.kind].gradient)
+                .overlay { marker }
+                .background {
+                    if gem.special == .bomb {
+                        Circle()
+                            .strokeBorder(.white, lineWidth: 2.5)
+                            .shadow(color: Self.colors[gem.kind], radius: 4)
+                            .shadow(color: .white, radius: 2)
+                            .padding(-5)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var marker: some View {
+        switch gem.special {
+        case .rowClearer: markerSymbol("arrow.left.and.right")
+        case .columnClearer: markerSymbol("arrow.up.and.down")
+        case .bomb: markerSymbol("burst.fill")
+        default: EmptyView()
+        }
+    }
+
+    private func markerSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 14, weight: .black))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.6), radius: 1)
+    }
+}
+
+/// Floating "Cascade ×N!" label over the board.
+struct CascadeCalloutView: View {
+    let multiplier: Int
+
+    var body: some View {
+        Text("Cascade ×\(multiplier)!")
+            .font(.system(size: 30 + CGFloat(min(multiplier, 6)) * 3, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(.orange.gradient))
+            .shadow(radius: 8)
+            .accessibilityHidden(true)
     }
 }
 

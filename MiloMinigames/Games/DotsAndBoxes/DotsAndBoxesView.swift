@@ -2,7 +2,9 @@ import SwiftUI
 
 struct DotsAndBoxesView: View {
     @State private var game = DotsAndBoxesGame()
-    @State private var size = 4
+    @State private var useCustomSize = false
+    @AppStorage("dotsAndBoxes.customRows") private var customRows = 6
+    @AppStorage("dotsAndBoxes.customCols") private var customCols = 5
     @State private var vsComputer = true
     @State private var level: DotsAndBoxesAILevel = .medium
     @State private var confirmAbandon = false
@@ -46,6 +48,21 @@ struct DotsAndBoxesView: View {
 
     private var opponent: DotsAndBoxesOpponent { vsComputer ? .computer(level) : .friend }
 
+    /// Keeps a stored size inside `range` even if the stepper overshoots.
+    private func clamped(_ value: Binding<Int>, to range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(
+            get: { min(max(value.wrappedValue, range.lowerBound), range.upperBound) },
+            set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }
+        )
+    }
+
+    /// Custom sizes are clamped in case stored values predate a limit change.
+    private var chosenSize: (rows: Int, cols: Int) {
+        guard useCustomSize else { return (DotsAndBoxesGame.standardSize, DotsAndBoxesGame.standardSize) }
+        return (min(max(customRows, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxRows),
+                min(max(customCols, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxCols))
+    }
+
     private var setup: some View {
         Form {
             if let save = game.pendingSave {
@@ -63,7 +80,7 @@ struct DotsAndBoxesView: View {
             Section("Opponent") {
                 Picker("Opponent", selection: $vsComputer) {
                     Text("Computer").tag(true)
-                    Text("Friend").tag(false)
+                    Text("2 Players").tag(false)
                 }
                 .pickerStyle(.segmented)
                 if vsComputer {
@@ -74,17 +91,30 @@ struct DotsAndBoxesView: View {
                 }
             }
             Section("Board") {
-                Picker("Size", selection: $size) {
-                    ForEach(DotsAndBoxesGame.boardSizes, id: \.self) { Text("\($0) × \($0)").tag($0) }
+                Picker("Size", selection: $useCustomSize) {
+                    Text("\(DotsAndBoxesGame.standardSize) × \(DotsAndBoxesGame.standardSize)").tag(false)
+                    Text("Custom").tag(true)
                 }
                 .pickerStyle(.segmented)
+                if useCustomSize {
+                    Stepper("Rows: \(chosenSize.rows)",
+                            value: clamped($customRows, to: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxRows),
+                            in: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxRows)
+                    Stepper("Columns: \(chosenSize.cols)",
+                            value: clamped($customCols, to: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxCols),
+                            in: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxCols)
+                    BoardSizePreview(rows: chosenSize.rows, cols: chosenSize.cols)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .accessibilityHidden(true)
+                }
             }
             Section {
                 Button {
                     if game.newGameNeedsConfirmation {
                         confirmAbandon = true
                     } else {
-                        game.newGame(size: size, opponent: opponent)
+                        game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent)
                     }
                 } label: {
                     Text(game.pendingSave == nil ? "Start" : "Start New Game")
@@ -100,7 +130,7 @@ struct DotsAndBoxesView: View {
         ), titleVisibility: .visible) {
             Button("Start New Game", role: .destructive) {
                 game.abandon()
-                game.newGame(size: size, opponent: opponent)
+                game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent)
             }
         }
     }
@@ -110,7 +140,7 @@ struct DotsAndBoxesView: View {
         let who: String
         switch save.opponent {
         case let .computer(level): who = "vs Computer (\(level.title))"
-        case .friend: who = "vs Friend"
+        case .friend: who = "2 Players"
         }
         return "\(who) · \(e.rows)×\(e.cols) · \(e.score(of: 0))–\(e.score(of: 1))"
     }
@@ -177,7 +207,7 @@ struct DotsAndBoxesView: View {
         return VStack(spacing: 12) {
             Text(title).font(.largeTitle.bold())
             Text("\(engine.score(of: 0)) – \(engine.score(of: 1))").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(size: engine.rows, opponent: game.opponent) }
+            Button("Play Again") { game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent) }
                 .buttonStyle(.borderedProminent)
             Button("Change Settings") { game.abandon() }
         }
@@ -191,11 +221,14 @@ struct DotsAndBoxesBoardView: View {
     let game: DotsAndBoxesGame
     let engine: DotsAndBoxesEngine
 
+    static let marginRatio: CGFloat = 0.3
+
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let margin = side * 0.06
-            let s = (side - 2 * margin) / CGFloat(engine.cols)
+            // Margin is a fraction of a box so dots on the edge stay tappable.
+            let s = min(geo.size.width / (CGFloat(engine.cols) + 2 * Self.marginRatio),
+                        geo.size.height / (CGFloat(engine.rows) + 2 * Self.marginRatio))
+            let margin = s * Self.marginRatio
             let point = { (r: Int, c: Int) in CGPoint(x: margin + CGFloat(c) * s, y: margin + CGFloat(r) * s) }
 
             ZStack(alignment: .topLeading) {
@@ -232,10 +265,11 @@ struct DotsAndBoxesBoardView: View {
                     }
                 }
             }
-            .frame(width: side, height: side)
+            .frame(width: CGFloat(engine.cols) * s + 2 * margin, height: CGFloat(engine.rows) * s + 2 * margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeOut(duration: 0.2), value: engine)
         }
-        .aspectRatio(1, contentMode: .fit)
+        .aspectRatio((CGFloat(engine.cols) + 2 * Self.marginRatio) / (CGFloat(engine.rows) + 2 * Self.marginRatio), contentMode: .fit)
     }
 
     @ViewBuilder
@@ -269,6 +303,39 @@ struct DotsAndBoxesBoardView: View {
             ? "Horizontal line, row \(p.row + 1), columns \(p.col + 1) to \(p.col + 2)"
             : "Vertical line, column \(p.col + 1), rows \(p.row + 1) to \(p.row + 2)"
         return owner.map { "\(where_), drawn by \(game.playerName($0))" } ?? where_
+    }
+}
+
+/// Small dot grid showing the chosen custom size on the setup screen.
+struct BoardSizePreview: View {
+    let rows: Int
+    let cols: Int
+
+    var body: some View {
+        Canvas { ctx, size in
+            let d: CGFloat = 5
+            // Inset by the dot size so edge dots aren't clipped.
+            let step = min((size.width - d) / CGFloat(cols), (size.height - d) / CGFloat(rows))
+            let origin = CGPoint(x: (size.width - step * CGFloat(cols)) / 2, y: (size.height - step * CGFloat(rows)) / 2)
+            var grid = Path()
+            for r in 0...rows {
+                grid.move(to: CGPoint(x: origin.x, y: origin.y + CGFloat(r) * step))
+                grid.addLine(to: CGPoint(x: origin.x + CGFloat(cols) * step, y: origin.y + CGFloat(r) * step))
+            }
+            for c in 0...cols {
+                grid.move(to: CGPoint(x: origin.x + CGFloat(c) * step, y: origin.y))
+                grid.addLine(to: CGPoint(x: origin.x + CGFloat(c) * step, y: origin.y + CGFloat(rows) * step))
+            }
+            ctx.stroke(grid, with: .color(.secondary.opacity(0.25)), lineWidth: 1)
+            for r in 0...rows {
+                for c in 0...cols {
+                    let p = CGPoint(x: origin.x + CGFloat(c) * step, y: origin.y + CGFloat(r) * step)
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), with: .color(.primary))
+                }
+            }
+        }
+        .frame(width: 140, height: 160)
+        .animation(.default, value: rows * 100 + cols)
     }
 }
 

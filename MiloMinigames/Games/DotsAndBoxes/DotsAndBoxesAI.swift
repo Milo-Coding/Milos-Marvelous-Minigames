@@ -60,47 +60,54 @@ struct DotsAndBoxesAI: Player {
     }
 }
 
-// MARK: - Bitmask board for fast lookahead
+// MARK: - Lookahead board
 
 extension DotsAndBoxesAI {
+    /// Lines drawn plus how many sides each box has, so "does this give a box
+    /// away" checks are cheap on any board size.
     struct Board {
         let lineCount: Int
-        let boxMasks: [UInt64]
+        let linesOfBox: [[Int]]
         let boxesOfLine: [[Int]]
-        var drawn: UInt64
+        private(set) var drawn: [Bool]
+        private(set) var sides: [Int]
 
         init(_ e: DotsAndBoxesEngine) {
             lineCount = e.lineCount
-            boxMasks = (0..<(e.rows * e.cols)).map { box in
-                e.lines(ofBox: box).reduce(UInt64(0)) { $0 | (1 << UInt64($1)) }
-            }
+            linesOfBox = (0..<(e.rows * e.cols)).map { e.lines(ofBox: $0) }
             boxesOfLine = (0..<e.lineCount).map { e.boxes(touching: $0) }
-            drawn = (0..<e.lineCount).reduce(UInt64(0)) { e.isDrawn($1) ? $0 | (1 << UInt64($1)) : $0 }
+            drawn = (0..<e.lineCount).map { e.isDrawn($0) }
+            sides = (0..<(e.rows * e.cols)).map { e.sidesDrawn($0) }
         }
 
-        var openLines: [Int] { (0..<lineCount).filter { drawn & (1 << UInt64($0)) == 0 } }
+        var openLines: [Int] { (0..<lineCount).filter { !drawn[$0] } }
+
+        mutating func draw(_ line: Int) {
+            guard !drawn[line] else { return }
+            drawn[line] = true
+            for box in boxesOfLine[line] { sides[box] += 1 }
+        }
 
         /// Boxes that drawing `line` would complete.
         func completes(_ line: Int) -> Int {
-            let bit = UInt64(1) << UInt64(line)
-            return boxesOfLine[line].count { (boxMasks[$0] & ~drawn) == bit }
+            boxesOfLine[line].count { sides[$0] == 3 }
         }
 
         /// Drawing `line` leaves some box with three sides for the opponent.
         func givesBox(_ line: Int) -> Bool {
-            let after = drawn | (1 << UInt64(line))
-            return boxesOfLine[line].contains { (boxMasks[$0] & ~after).nonzeroBitCount == 1 }
+            boxesOfLine[line].contains { sides[$0] == 2 }
         }
 
         /// Boxes the opponent can grab in a row after we draw `line` without
         /// scoring (greedy chain capture).
         func boxesConceded(by line: Int) -> Int {
             var b = self
-            b.drawn |= 1 << UInt64(line)
+            b.draw(line)
             var taken = 0
-            while let next = b.openLines.first(where: { b.completes($0) > 0 }) {
-                taken += b.completes(next)
-                b.drawn |= 1 << UInt64(next)
+            while let box = b.sides.firstIndex(of: 3) {
+                let missing = b.linesOfBox[box].first { !b.drawn[$0] }!
+                taken += b.completes(missing)
+                b.draw(missing)
             }
             return taken
         }
@@ -109,11 +116,16 @@ extension DotsAndBoxesAI {
     /// Exact negamax over the remaining lines with a transposition table.
     /// Value = boxes the player to move will net from here (theirs - opponent's).
     /// The drawn-lines mask fully determines the position, so it is the key.
+    /// Only the still-open lines take part, renumbered 0..<n so the position
+    /// fits a 64-bit mask whatever the board size.
     struct Search {
-        private var drawn: UInt64
+        private var drawn: UInt64 = 0
         private let full: UInt64
+        /// Engine line index for each search bit.
+        private let lineOfBit: [Int]
+        /// Per box touched by an open line: the bits of its open lines.
         private let boxMasks: [UInt64]
-        /// Up to two boxes per line; -1 when the line is on the edge.
+        /// Up to two boxes per open line; -1 when there's no box there.
         private let boxA: [Int]
         private let boxB: [Int]
         private let budget: Int
@@ -122,11 +134,20 @@ extension DotsAndBoxesAI {
         private var aborted = false
 
         init(board: Board, budget: Int) {
-            drawn = board.drawn
-            full = board.lineCount == 64 ? .max : (UInt64(1) << UInt64(board.lineCount)) - 1
-            boxMasks = board.boxMasks
-            boxA = board.boxesOfLine.map { $0.first ?? -1 }
-            boxB = board.boxesOfLine.map { $0.count > 1 ? $0[1] : -1 }
+            let open = board.openLines
+            precondition(open.count <= 64, "Search needs 64 or fewer open lines")
+            lineOfBit = open
+            full = open.count == 64 ? .max : (UInt64(1) << UInt64(open.count)) - 1
+            let bitOfLine = Dictionary(uniqueKeysWithValues: open.enumerated().map { ($1, $0) })
+            let boxes = Array(Set(open.flatMap { board.boxesOfLine[$0] })).sorted()
+            let slot = Dictionary(uniqueKeysWithValues: boxes.enumerated().map { ($1, $0) })
+            boxMasks = boxes.map { box in
+                board.linesOfBox[box].reduce(UInt64(0)) { mask, line in
+                    bitOfLine[line].map { mask | (UInt64(1) << UInt64($0)) } ?? mask
+                }
+            }
+            boxA = open.map { line in board.boxesOfLine[line].first.map { slot[$0]! } ?? -1 }
+            boxB = open.map { line in board.boxesOfLine[line].count > 1 ? slot[board.boxesOfLine[line][1]]! : -1 }
             self.budget = budget
             memo.reserveCapacity(min(budget, 1 << 16))
         }
@@ -141,7 +162,7 @@ extension DotsAndBoxesAI {
                 if aborted { return nil }
                 if best == nil || v > best!.value { best = (line, v) }
             }
-            return best?.move
+            return best.map { lineOfBit[$0.move] }
         }
 
         private func gained(by line: Int, after: UInt64) -> Int {
