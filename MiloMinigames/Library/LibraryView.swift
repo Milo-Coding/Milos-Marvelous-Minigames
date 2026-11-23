@@ -12,6 +12,14 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                // Custom header so the long title shrinks to fit instead of truncating.
+                Text("Milo's Marvelous Minigames")
+                    .font(.largeTitle.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.top, 8)
                 if games.isEmpty {
                     ContentUnavailableView(
                         "No games yet",
@@ -39,7 +47,8 @@ struct LibraryView: View {
                     .padding()
                 }
             }
-            .navigationTitle("Minigames")
+            .navigationTitle("Milo's Marvelous Minigames")
+            .toolbar(.hidden, for: .navigationBar)
             .alert(
                 "Delete your \(confirmDelete?.title ?? "") game in progress?",
                 isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
