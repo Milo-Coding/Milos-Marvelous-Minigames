@@ -1,0 +1,277 @@
+import Foundation
+
+/// Grill Sort: food sits on Grills of 3 Spots. Move one item at a time to an
+/// empty Spot on another Grill; three of the same item on one Grill clears
+/// them. A Grill left empty is refilled from its Plate Stack. Some Grills are
+/// locked until a given item has been cleared. Clear everything before the
+/// timer runs out.
+struct GrillSortEngine: Codable, Equatable, Sendable {
+    static let spotsPerGrill = 3
+
+    struct Config: Equatable, Sendable {
+        let grills: Int
+        let kinds: Int
+        /// Plates under each Grill.
+        let plateDepth: Int
+        let lockedGrills: Int
+        let seconds: Int
+        /// Empty Spots on the board at the start.
+        let freeSpots: Int
+
+        static func of(_ d: PuzzleDifficulty) -> Config {
+            switch d {
+            case .easy: Config(grills: 6, kinds: 6, plateDepth: 1, lockedGrills: 0, seconds: 300, freeSpots: 6)
+            case .medium: Config(grills: 9, kinds: 9, plateDepth: 2, lockedGrills: 1, seconds: 300, freeSpots: 6)
+            case .hard: Config(grills: 12, kinds: 12, plateDepth: 3, lockedGrills: 2, seconds: 240, freeSpots: 6)
+            }
+        }
+    }
+
+    struct Grill: Codable, Equatable, Sendable {
+        /// Food kinds on the Grill (nil = empty Spot).
+        var spots: [Int?]
+        /// Plates waiting underneath, the next one first.
+        var plates: [[Int]]
+        /// Locked until this kind has been cleared once.
+        var lockKey: Int?
+
+        var isLocked: Bool { lockKey != nil }
+        var isEmpty: Bool { spots.allSatisfy { $0 == nil } }
+        var hasRoom: Bool { spots.contains(nil) }
+    }
+
+    struct Spot: Codable, Hashable, Sendable {
+        let grill: Int
+        let index: Int
+    }
+
+    enum MoveError: Error, Equatable { case finished, illegal }
+
+    private struct Snapshot: Codable, Equatable, Sendable {
+        var grills: [Grill]
+        var cleared: Int
+    }
+
+    let difficulty: PuzzleDifficulty
+    private(set) var grills: [Grill]
+    /// Sets of three cleared so far.
+    private(set) var cleared = 0
+    let totalTriples: Int
+    private(set) var timeLeft: Double
+    private(set) var undosLeft = 1
+    private(set) var shufflesLeft = 1
+    private(set) var moveCount = 0
+    private var rng: SeededGenerator
+    private var undoSnapshot: Snapshot?
+    /// The last Grill that cleared a set, for the UI to celebrate.
+    private(set) var lastClear: Int?
+
+    // MARK: - Setup
+
+    init(difficulty: PuzzleDifficulty, seed: UInt64) {
+        self.difficulty = difficulty
+        var rng = SeededGenerator(seed: seed)
+        let config = Config.of(difficulty)
+        while true {
+            let grills = Self.deal(config, rng: &rng)
+            if Self.isSolvable(grills, attempts: 12, rng: &rng) {
+                self.grills = grills
+                break
+            }
+        }
+        totalTriples = (config.grills * Self.spotsPerGrill * (1 + config.plateDepth) - config.freeSpots) / 3
+        timeLeft = Double(config.seconds)
+        self.rng = rng
+    }
+
+    /// A game on hand-made Grills (for tests).
+    init(grills: [Grill], seconds: Double = 300, seed: UInt64 = 1) {
+        difficulty = .easy
+        self.grills = grills
+        let items = grills.reduce(0) { $0 + $1.spots.count { $0 != nil } + $1.plates.reduce(0) { $0 + $1.count } }
+        totalTriples = items / 3
+        timeLeft = seconds
+        rng = SeededGenerator(seed: seed)
+    }
+
+    /// Deals shuffled triples onto Grills and Plates, leaving `freeSpots`
+    /// empty on top, with no ready-made triple anywhere.
+    private static func deal(_ c: Config, rng: inout SeededGenerator) -> [Grill] {
+        let capacity = c.grills * spotsPerGrill * (1 + c.plateDepth)
+        let triples = (capacity - c.freeSpots) / 3
+        var items = (0..<triples).flatMap { t in [Int](repeating: t % c.kinds, count: 3) }
+        while true {
+            items.shuffle(using: &rng)
+            // Which top Spots stay empty (never on locked Grills).
+            let lockedIDs = Set((0..<c.grills).shuffled(using: &rng).prefix(c.lockedGrills))
+            let openSpots = (0..<c.grills).filter { !lockedIDs.contains($0) }.flatMap { g in (0..<spotsPerGrill).map { g * spotsPerGrill + $0 } }
+            let empty = Set(openSpots.shuffled(using: &rng).prefix(c.freeSpots))
+            var next = items.makeIterator()
+            var grills: [Grill] = (0..<c.grills).map { g in
+                let spots: [Int?] = (0..<spotsPerGrill).map { empty.contains(g * spotsPerGrill + $0) ? nil : next.next()! }
+                let plates = (0..<c.plateDepth).map { _ in (0..<spotsPerGrill).map { _ in next.next()! } }
+                return Grill(spots: spots, plates: plates, lockKey: nil)
+            }
+            let layers = grills.flatMap { [$0.spots.compactMap { $0 }] + $0.plates }
+            guard !layers.contains(where: { $0.count == 3 && Set($0).count == 1 }) else { continue }
+            // Each lock opens on a kind that also appears outside locked Grills.
+            for g in lockedIDs {
+                let outside = grills.indices.filter { !lockedIDs.contains($0) }.flatMap { grills[$0].spots.compactMap { $0 } }
+                grills[g].lockKey = outside.randomElement(using: &rng)
+            }
+            return grills
+        }
+    }
+
+    // MARK: - State
+
+    var isWon: Bool { cleared == totalTriples }
+    var isOutOfTime: Bool { timeLeft <= 0 }
+    /// No move left, and no booster that could help.
+    var isStuck: Bool { !isWon && !hasMove && shufflesLeft == 0 }
+    var isFinished: Bool { isWon || isOutOfTime || isStuck }
+    var hasStarted: Bool { moveCount > 0 }
+    var canUndo: Bool { undosLeft > 0 && undoSnapshot != nil && !isFinished }
+    var canShuffle: Bool { shufflesLeft > 0 && !isFinished }
+
+    func item(at s: Spot) -> Int? { grills[s.grill].spots[s.index] }
+
+    var hasMove: Bool {
+        let open = grills.indices.filter { !grills[$0].isLocked }
+        let withRoom = open.filter { grills[$0].hasRoom }
+        return open.contains { g in
+            !grills[g].isEmpty && withRoom.contains { $0 != g }
+        }
+    }
+
+    /// Whether an item can go from `from` to Grill `to`.
+    func canMove(from: Spot, toGrill to: Int) -> Bool {
+        guard !isFinished, from.grill != to, grills.indices.contains(to) else { return false }
+        guard item(at: from) != nil, !grills[from.grill].isLocked, !grills[to].isLocked else { return false }
+        return grills[to].hasRoom
+    }
+
+    // MARK: - Moves
+
+    /// Moves the item on `from` to Grill `to`: into `index` if given and
+    /// free, otherwise its first empty Spot.
+    mutating func move(from: Spot, toGrill to: Int, index: Int? = nil) throws {
+        guard canMove(from: from, toGrill: to) else { throw isFinished ? MoveError.finished : MoveError.illegal }
+        let target = index.flatMap { grills[to].spots[$0] == nil ? $0 : nil } ?? grills[to].spots.firstIndex(of: nil)!
+        undoSnapshot = Snapshot(grills: grills, cleared: cleared)
+        let kind = grills[from.grill].spots[from.index]!
+        grills[from.grill].spots[from.index] = nil
+        grills[to].spots[target] = kind
+        moveCount += 1
+        lastClear = nil
+        settle([to, from.grill])
+    }
+
+    /// Clears finished triples and refills empty Grills, until nothing changes.
+    private mutating func settle(_ touched: [Int]) {
+        var queue = touched
+        while let g = queue.popLast() {
+            let spots = grills[g].spots
+            if let k = spots[0], spots.allSatisfy({ $0 == k }) {
+                grills[g].spots = Array(repeating: nil, count: Self.spotsPerGrill)
+                cleared += 1
+                lastClear = g
+                for i in grills.indices where grills[i].lockKey == k {
+                    grills[i].lockKey = nil
+                    queue.append(i)
+                }
+            }
+            if grills[g].isEmpty, !grills[g].plates.isEmpty {
+                grills[g].spots = grills[g].plates.removeFirst().map(Optional.some)
+                queue.append(g)
+            }
+        }
+    }
+
+    mutating func undo() {
+        guard canUndo, let s = undoSnapshot else { return }
+        grills = s.grills
+        cleared = s.cleared
+        undoSnapshot = nil
+        undosLeft -= 1
+        lastClear = nil
+    }
+
+    /// Mixes up the items on every open Grill, keeping which Spots are filled.
+    mutating func shuffle() {
+        guard canShuffle else { return }
+        let spots = grills.indices.filter { !grills[$0].isLocked }.flatMap { g in
+            (0..<Self.spotsPerGrill).compactMap { grills[g].spots[$0] == nil ? nil : Spot(grill: g, index: $0) }
+        }
+        var items = spots.map { item(at: $0)! }
+        items.shuffle(using: &rng)
+        for (s, k) in zip(spots, items) { grills[s.grill].spots[s.index] = k }
+        shufflesLeft -= 1
+        undoSnapshot = nil
+        lastClear = nil
+        settle(Array(Set(spots.map(\.grill))))
+    }
+
+    mutating func tick(_ seconds: Double) {
+        guard !isFinished else { return }
+        timeLeft = max(0, timeLeft - seconds)
+    }
+
+    // MARK: - Solvability
+
+    /// All moves as (from, to-grill).
+    func moves() -> [(Spot, Int)] {
+        var result: [(Spot, Int)] = []
+        for g in grills.indices where !grills[g].isLocked {
+            for i in 0..<Self.spotsPerGrill where grills[g].spots[i] != nil {
+                for t in grills.indices where canMove(from: Spot(grill: g, index: i), toGrill: t) {
+                    result.append((Spot(grill: g, index: i), t))
+                }
+            }
+        }
+        return result
+    }
+
+    /// Plays greedily (finish sets, build pairs, empty Grills) with random
+    /// tie-breaks; a deal any attempt clears is solvable.
+    static func isSolvable(_ grills: [Grill], attempts: Int, rng: inout SeededGenerator) -> Bool {
+        for _ in 0..<attempts {
+            var e = GrillSortEngine(grills: grills, seconds: .infinity)
+            var steps = 0
+            while !e.isWon, steps < 600 {
+                guard let m = e.greedyMove(rng: &rng) else { break }
+                try? e.move(from: m.0, toGrill: m.1)
+                e.undosLeft = 1
+                steps += 1
+            }
+            if e.isWon { return true }
+        }
+        return false
+    }
+
+    /// A sensible move for the solver (and a hint, if one is ever wanted).
+    func greedyMove(rng: inout SeededGenerator) -> (Spot, Int)? {
+        let all = moves()
+        guard !all.isEmpty else { return nil }
+        func count(_ k: Int, on g: Int) -> Int { grills[g].spots.count { $0 == k } }
+        func score(_ m: (Spot, Int)) -> Int {
+            let k = item(at: m.0)!
+            let src = grills[m.0.grill]
+            var s = 0
+            let there = count(k, on: m.1)
+            if there == 2 { s += 100 }                       // completes a set
+            if there == 1 { s += 20 }                        // builds a pair
+            if count(k, on: m.0.grill) >= 2 { s -= 30 }      // breaks a pair
+            if src.spots.count(where: { $0 != nil }) == 1 { s += src.plates.isEmpty ? 5 : 15 } // empties a Grill
+            // Don't fill a Grill with mismatched food.
+            let others = grills[m.1].spots.compactMap { $0 }.filter { $0 != k }
+            if !others.isEmpty { s -= 10 }
+            return s
+        }
+        let scored = all.map { ($0, score($0)) }
+        let best = scored.map(\.1).max()!
+        // Mostly the best move, sometimes a near one, so retries explore.
+        let pool = scored.filter { $0.1 >= best - (Int.random(in: 0..<4, using: &rng) == 0 ? 15 : 0) }
+        return pool.randomElement(using: &rng)!.0
+    }
+}

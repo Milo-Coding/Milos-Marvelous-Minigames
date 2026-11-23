@@ -45,6 +45,8 @@ final class MatchThreeGame {
     /// The "Cascade ×N!" label currently showing, if any.
     private(set) var cascadeCallout: CascadeCallout?
     private var calloutCount = 0
+    /// Powerups going off in the clear step on screen (cell -> powerup).
+    private(set) var blasts: [Int: MatchThreeEngine.Special] = [:]
 
     struct CascadeCallout: Equatable {
         /// Changes with every callout, so repeats still animate and buzz.
@@ -178,10 +180,14 @@ final class MatchThreeGame {
                 withAnimation(.easeInOut(duration: step.kind == .fall ? 0.3 : 0.2)) {
                     cells = step.board
                     displayedScore = step.score
+                    blasts = step.blasts
                 }
                 if step.kind == .clear, step.cascade >= 2 { showCallout(step.cascade) }
-                try? await Task.sleep(for: .milliseconds(step.kind == .fall ? 320 : 220))
+                // Linger a little on clears with a blast, so it can be seen.
+                let pause = step.kind == .fall ? 320 : (step.blasts.isEmpty ? 220 : 380)
+                try? await Task.sleep(for: .milliseconds(pause))
             }
+            withAnimation(.easeOut(duration: 0.2)) { blasts = [:] }
             hideCalloutSoon()
         } catch MatchThreeEngine.MoveError.noMatch {
             rejectedSwap = .init(a, b)
