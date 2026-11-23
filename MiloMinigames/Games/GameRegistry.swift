@@ -1,8 +1,11 @@
 import Foundation
 
 /// The single place games are registered. Order here is the order in the
-/// library. Planned for v1: Sudoku, then MatchThree, then DotsAndBoxes.
+/// library. Puzzles and two-player games are mixed in the order they were added.
 @MainActor
 enum GameRegistry {
-    static let all: [any MinigameDescriptor] = [SudokuDescriptor(), MatchThreeDescriptor(), DotsAndBoxesDescriptor()]
+    static let all: [any MinigameDescriptor] = [
+        SudokuDescriptor(), MatchThreeDescriptor(), DotsAndBoxesDescriptor(),
+        TicTacToeDescriptor(),
+    ]
 }
