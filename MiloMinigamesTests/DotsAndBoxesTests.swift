@@ -205,3 +205,34 @@ struct DotsAndBoxesGameTests {
         #expect(!store.hasSave(for: DotsAndBoxesGame.gameID))
     }
 }
+
+@MainActor
+struct DotsAndBoxesFirstMoveTests {
+    private func tempStore() -> SaveStore {
+        SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    }
+
+    @Test func computerDrawsFirstWhenYouGoSecond() async {
+        let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
+        game.newGame(rows: 2, cols: 2, opponent: .computer(.easy), firstMove: .second)
+        #expect(game.player1Seat == 1)
+        #expect(game.playerName(0) == "Computer")
+        await game.waitForComputer()
+        #expect(game.engine?.drawnBy.contains(0) == true)
+        #expect(game.canHumanMove)
+    }
+
+    @Test func oldSavesWithoutFirstMoveStillLoad() throws {
+        let store = tempStore()
+        struct OldSave: Codable { var engine: DotsAndBoxesEngine; var opponent: DotsAndBoxesOpponent }
+        var engine = DotsAndBoxesEngine(rows: 2, cols: 2)
+        try engine.draw(0)
+        store.save(OldSave(engine: engine, opponent: .friend), for: DotsAndBoxesGame.gameID)
+        let game = DotsAndBoxesGame(store: store, aiDelay: .zero)
+        game.loadSave()
+        game.resumeSave()
+        #expect(game.engine == engine)
+        #expect(game.player1Seat == 0)
+        #expect(game.firstMove == .first)
+    }
+}

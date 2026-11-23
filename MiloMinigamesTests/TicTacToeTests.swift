@@ -94,7 +94,7 @@ struct TwoPlayerSessionTests {
 
     @Test func computerMovesFirstWhenPlayerOneSitsSecond() async {
         let s = session(tempStore())
-        s.newGame(TicTacToeEngine(), opponent: .computer(.easy), player1Seat: 1)
+        s.newGame(TicTacToeEngine(), opponent: .computer(.easy), firstMove: .second)
         #expect(s.isComputerTurn)
         await s.waitForComputer()
         #expect(s.engine?.cells.count { $0 == 0 } == 1)
@@ -105,15 +105,24 @@ struct TwoPlayerSessionTests {
     @Test func savesAndResumes() async {
         let store = tempStore()
         let s = session(store)
-        s.newGame(TicTacToeEngine(), opponent: .friend, player1Seat: 1)
+        s.newGame(TicTacToeEngine(), opponent: .friend, firstMove: .random, player1Seat: 1)
         s.play(0)
         let reopened = session(store)
         reopened.loadSave()
         #expect(reopened.pendingSave?.opponent == .friend)
         #expect(reopened.pendingSave?.player1Seat == 1)
+        #expect(reopened.pendingSave?.firstMove == .random)
         reopened.resumeSave()
         #expect(reopened.engine?.cells[0] == 0)
         #expect(reopened.newGameNeedsConfirmation)
+    }
+
+    @Test func firstMoveChoosesSeats() {
+        var rng = SeededGenerator(seed: 7)
+        #expect(FirstMove.first.player1Seat(using: &rng) == 0)
+        #expect(FirstMove.second.player1Seat(using: &rng) == 1)
+        let draws = Set((0..<40).map { _ in FirstMove.random.player1Seat(using: &rng) })
+        #expect(draws == [0, 1])
     }
 
     @Test func finishedGameClearsSave() {

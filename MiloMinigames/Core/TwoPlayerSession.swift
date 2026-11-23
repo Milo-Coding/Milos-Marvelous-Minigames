@@ -13,6 +13,28 @@ enum TwoPlayerOpponent: Codable, Hashable, Sendable {
     case friend
 }
 
+/// Who starts a two-player game: Player 1 (You), Player 2 (the computer),
+/// or a coin flip for every new game.
+enum FirstMove: String, CaseIterable, Codable, Sendable, Identifiable {
+    case first, second, random
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    /// The seat Player 1 sits in; seat 0 moves first.
+    func player1Seat<G: RandomNumberGenerator>(using rng: inout G) -> Int {
+        switch self {
+        case .first: 0
+        case .second: 1
+        case .random: Int.random(in: 0...1, using: &rng)
+        }
+    }
+
+    func player1Seat() -> Int {
+        var rng = SystemRandomNumberGenerator()
+        return player1Seat(using: &rng)
+    }
+}
+
 /// A two-player engine. Seat 0 always moves first; who sits in which seat is
 /// the session's business, not the engine's.
 protocol TwoPlayerEngine: TurnBasedEngine where PlayerID == Int {
@@ -36,6 +58,8 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
         var opponent: TwoPlayerOpponent
         /// The seat Player 1 sits in (0 = moves first).
         var player1Seat: Int
+        /// The choice that set `player1Seat`, so Play Again can redraw Random.
+        var firstMove: FirstMove
     }
 
     typealias ChooseMove = @Sendable (Engine, AILevel, UInt64) -> Engine.Move
@@ -49,6 +73,7 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
     private(set) var engine: Engine?
     private(set) var opponent: TwoPlayerOpponent = .computer(.medium)
     private(set) var player1Seat = 0
+    private(set) var firstMove: FirstMove = .first
     /// A saved game found on disk, offered to resume before play starts.
     private(set) var pendingSave: Save?
     private(set) var isThinking = false
@@ -74,10 +99,17 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
         (engine ?? pendingSave?.engine).map { $0.hasStarted && !$0.isFinished } ?? false
     }
 
-    func newGame(_ engine: Engine, opponent: TwoPlayerOpponent, player1Seat: Int = 0) {
+    /// Starts a game; a Random first move is drawn here, fresh every game.
+    func newGame(_ engine: Engine, opponent: TwoPlayerOpponent, firstMove: FirstMove = .first) {
+        newGame(engine, opponent: opponent, firstMove: firstMove, player1Seat: firstMove.player1Seat())
+    }
+
+    /// Starts a game with Player 1 in a given seat (tests use this to pin Random).
+    func newGame(_ engine: Engine, opponent: TwoPlayerOpponent, firstMove: FirstMove, player1Seat: Int) {
         stopAI()
         pendingSave = nil
         self.opponent = opponent
+        self.firstMove = firstMove
         self.player1Seat = player1Seat
         self.engine = engine
         persist()
@@ -90,6 +122,7 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
         pendingSave = nil
         opponent = save.opponent
         player1Seat = save.player1Seat
+        firstMove = save.firstMove
         engine = save.engine
         startAIIfNeeded()
     }
@@ -209,7 +242,7 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
         if engine.isFinished {
             store.delete(gameID)
         } else {
-            store.save(Save(engine: engine, opponent: opponent, player1Seat: player1Seat), for: gameID)
+            store.save(Save(engine: engine, opponent: opponent, player1Seat: player1Seat, firstMove: firstMove), for: gameID)
         }
     }
 }

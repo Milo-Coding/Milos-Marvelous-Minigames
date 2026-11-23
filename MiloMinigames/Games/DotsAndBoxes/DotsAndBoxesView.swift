@@ -7,10 +7,14 @@ struct DotsAndBoxesView: View {
     @AppStorage("dotsAndBoxes.customCols") private var customCols = 5
     @State private var vsComputer = true
     @State private var level: DotsAndBoxesAILevel = .medium
+    @AppStorage("dotsAndBoxes.firstMove") private var firstMove: FirstMove = .first
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
-    static let playerColors: [Color] = [.blue, .orange]
+    /// The color of whoever sits in `seat`: blue for Player 1 / You.
+    static func color(ofSeat seat: Int, in game: DotsAndBoxesGame) -> Color {
+        PlayerColors.of(player: game.player(ofSeat: seat))
+    }
 
     var body: some View {
         Group {
@@ -90,6 +94,7 @@ struct DotsAndBoxesView: View {
                     .pickerStyle(.segmented)
                 }
             }
+            FirstMoveSection(firstMove: $firstMove, vsComputer: vsComputer)
             Section("Board") {
                 Picker("Size", selection: $useCustomSize) {
                     Text("\(DotsAndBoxesGame.standardSize) × \(DotsAndBoxesGame.standardSize)").tag(false)
@@ -114,7 +119,7 @@ struct DotsAndBoxesView: View {
                     if game.newGameNeedsConfirmation {
                         confirmAbandon = true
                     } else {
-                        game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent)
+                        game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent, firstMove: firstMove)
                     }
                 } label: {
                     Text(game.pendingSave == nil ? "Start" : "Start New Game")
@@ -130,7 +135,7 @@ struct DotsAndBoxesView: View {
         ), titleVisibility: .visible) {
             Button("Start New Game", role: .destructive) {
                 game.abandon()
-                game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent)
+                game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent, firstMove: firstMove)
             }
         }
     }
@@ -142,7 +147,8 @@ struct DotsAndBoxesView: View {
         case let .computer(level): who = "vs Computer (\(level.title))"
         case .friend: who = "2 Players"
         }
-        return "\(who) · \(e.rows)×\(e.cols) · \(e.score(of: 0))–\(e.score(of: 1))"
+        let p1 = save.player1Seat ?? 0
+        return "\(who) · \(e.rows)×\(e.cols) · \(e.score(of: p1))–\(e.score(of: 1 - p1))"
     }
 
     // MARK: - Playing
@@ -150,12 +156,12 @@ struct DotsAndBoxesView: View {
     private func playing(_ engine: DotsAndBoxesEngine) -> some View {
         VStack(spacing: 16) {
             HStack(spacing: 12) {
-                scoreCard(player: 0, engine: engine)
-                scoreCard(player: 1, engine: engine)
+                scoreCard(player: game.player1Seat, engine: engine)
+                scoreCard(player: 1 - game.player1Seat, engine: engine)
             }
             Text(status(engine))
                 .font(.headline)
-                .foregroundStyle(engine.isFinished ? .primary : Self.playerColors[engine.currentPlayer])
+                .foregroundStyle(engine.isFinished ? .primary : Self.color(ofSeat: engine.currentPlayer, in: game))
                 .contentTransition(.opacity)
                 .animation(.default, value: engine.currentPlayer)
 
@@ -179,10 +185,10 @@ struct DotsAndBoxesView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(Self.playerColors[player].opacity(active ? 0.25 : 0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(Self.color(ofSeat: player, in: game).opacity(active ? 0.25 : 0.08), in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Self.playerColors[player], lineWidth: active ? 2 : 0)
+                .strokeBorder(Self.color(ofSeat: player, in: game), lineWidth: active ? 2 : 0)
         }
         .animation(.default, value: active)
         .accessibilityElement(children: .combine)
@@ -198,16 +204,16 @@ struct DotsAndBoxesView: View {
 
     private func endCard(_ engine: DotsAndBoxesEngine) -> some View {
         let title: String
-        switch (engine.winner, game.opponent) {
+        switch (engine.winner.map(game.player(ofSeat:)), game.opponent) {
         case (nil, _): title = "It's a Tie"
         case (0, .computer): title = "You Win!"
         case (1, .computer): title = "Computer Wins"
-        case let (w?, _): title = "\(game.playerName(w)) Wins!"
+        case (_?, _): title = "\(game.playerName(engine.winner!)) Wins!"
         }
         return VStack(spacing: 12) {
             Text(title).font(.largeTitle.bold())
-            Text("\(engine.score(of: 0)) – \(engine.score(of: 1))").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent) }
+            Text("\(engine.score(of: game.player1Seat)) – \(engine.score(of: 1 - game.player1Seat))").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
+            Button("Play Again") { game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent, firstMove: game.firstMove) }
                 .buttonStyle(.borderedProminent)
             Button("Change Settings") { game.abandon() }
         }
@@ -235,7 +241,7 @@ struct DotsAndBoxesBoardView: View {
                 ForEach(0..<(engine.rows * engine.cols), id: \.self) { box in
                     if let owner = engine.owners[box] {
                         let r = box / engine.cols, c = box % engine.cols
-                        let color = DotsAndBoxesView.playerColors[owner]
+                        let color = DotsAndBoxesView.color(ofSeat: owner, in: game)
                         Rectangle()
                             .fill(color.opacity(0.3))
                             .overlay {
@@ -284,9 +290,9 @@ struct DotsAndBoxesBoardView: View {
 
         ZStack {
             Capsule()
-                .fill(owner.map { DotsAndBoxesView.playerColors[$0] } ?? Color.secondary.opacity(0.15))
+                .fill(owner.map { DotsAndBoxesView.color(ofSeat: $0, in: game) } ?? Color.secondary.opacity(0.15))
                 .frame(width: p.horizontal ? length : thickness, height: p.horizontal ? thickness : length)
-                .shadow(color: isLast ? (owner.map { DotsAndBoxesView.playerColors[$0] } ?? .clear) : .clear, radius: 6)
+                .shadow(color: isLast ? (owner.map { DotsAndBoxesView.color(ofSeat: $0, in: game) } ?? .clear) : .clear, radius: 6)
         }
         .frame(width: p.horizontal ? s * 0.6 : s * 0.4, height: p.horizontal ? s * 0.4 : s * 0.6)
         .contentShape(Rectangle())

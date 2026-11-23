@@ -19,6 +19,9 @@ final class DotsAndBoxesGame {
     struct Save: Codable, Equatable {
         var engine: DotsAndBoxesEngine
         var opponent: DotsAndBoxesOpponent
+        /// Optional so saves from before First Move still load (Player 1 in seat 0).
+        var player1Seat: Int?
+        var firstMove: FirstMove?
     }
 
     private let store: SaveStore
@@ -27,6 +30,9 @@ final class DotsAndBoxesGame {
 
     private(set) var engine: DotsAndBoxesEngine?
     private(set) var opponent: DotsAndBoxesOpponent = .computer(.medium)
+    /// The engine seat Player 1 (You) sits in; seat 0 draws first.
+    private(set) var player1Seat = 0
+    private(set) var firstMove: FirstMove = .first
     /// A saved game found on disk, offered to resume before play starts.
     private(set) var pendingSave: Save?
     private(set) var isThinking = false
@@ -50,12 +56,20 @@ final class DotsAndBoxesGame {
         (engine ?? pendingSave?.engine).map { $0.hasStarted && !$0.isFinished } ?? false
     }
 
-    func newGame(rows: Int, cols: Int, opponent: DotsAndBoxesOpponent) {
+    /// Starts a game; a Random first move is drawn here, fresh every game.
+    func newGame(rows: Int, cols: Int, opponent: DotsAndBoxesOpponent, firstMove: FirstMove = .first) {
+        newGame(rows: rows, cols: cols, opponent: opponent, firstMove: firstMove, player1Seat: firstMove.player1Seat())
+    }
+
+    func newGame(rows: Int, cols: Int, opponent: DotsAndBoxesOpponent, firstMove: FirstMove, player1Seat: Int) {
         stopAI()
         pendingSave = nil
         self.opponent = opponent
+        self.firstMove = firstMove
+        self.player1Seat = player1Seat
         engine = DotsAndBoxesEngine(rows: rows, cols: cols)
         persist()
+        startAIIfNeeded()
     }
 
     func resumeSave() {
@@ -63,6 +77,8 @@ final class DotsAndBoxesGame {
         stopAI()
         pendingSave = nil
         opponent = save.opponent
+        player1Seat = save.player1Seat ?? 0
+        firstMove = save.firstMove ?? .first
         engine = save.engine
         startAIIfNeeded()
     }
@@ -77,16 +93,21 @@ final class DotsAndBoxesGame {
 
     // MARK: - Turns
 
-    func playerName(_ player: Int) -> String {
-        switch opponent {
+    /// 0 for Player 1 / You, 1 for Player 2 / the computer.
+    func player(ofSeat seat: Int) -> Int { seat == player1Seat ? 0 : 1 }
+
+    func playerName(_ seat: Int) -> String {
+        let player = player(ofSeat: seat)
+        return switch opponent {
         case .computer: player == 0 ? "You" : "Computer"
         case .friend: "Player \(player + 1)"
         }
     }
 
     /// Letter shown inside a claimed box.
-    func playerInitial(_ player: Int) -> String {
-        switch opponent {
+    func playerInitial(_ seat: Int) -> String {
+        let player = player(ofSeat: seat)
+        return switch opponent {
         case .computer: player == 0 ? "Y" : "C"
         case .friend: "\(player + 1)"
         }
@@ -94,7 +115,7 @@ final class DotsAndBoxesGame {
 
     var isComputerTurn: Bool {
         guard case .computer = opponent, let engine, !engine.isFinished else { return false }
-        return engine.currentPlayer == 1
+        return player(ofSeat: engine.currentPlayer) == 1
     }
 
     var canHumanMove: Bool {
@@ -157,7 +178,7 @@ final class DotsAndBoxesGame {
         if engine.isFinished {
             store.delete(Self.gameID)
         } else {
-            store.save(Save(engine: engine, opponent: opponent), for: Self.gameID)
+            store.save(Save(engine: engine, opponent: opponent, player1Seat: player1Seat, firstMove: firstMove), for: Self.gameID)
         }
     }
 }

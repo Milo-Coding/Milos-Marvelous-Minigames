@@ -7,6 +7,29 @@ enum PlayerColors {
     static func of(player: Int) -> Color { all[player] }
 }
 
+/// Who goes first, shared by every two-player setup screen.
+struct FirstMoveSection: View {
+    @Binding var firstMove: FirstMove
+    let vsComputer: Bool
+
+    var body: some View {
+        Section {
+            Picker("First Move", selection: $firstMove) {
+                ForEach(FirstMove.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("First Move")
+        } footer: {
+            switch firstMove {
+            case .first: Text(vsComputer ? "You go first." : "Player 1 goes first.")
+            case .second: Text(vsComputer ? "The computer goes first." : "Player 2 goes first.")
+            case .random: Text("A coin flip decides, every game.")
+            }
+        }
+    }
+}
+
 /// The screens every two-player board game shares: a setup form (resume,
 /// opponent, start), the player chips and turn status above the board, and
 /// the end card. Each game supplies only its board and piece marker.
@@ -23,6 +46,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
 
     @AppStorage private var vsComputer: Bool
     @AppStorage private var level: AILevel
+    @AppStorage private var firstMove: FirstMove
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -44,6 +68,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
         self.board = board
         _vsComputer = AppStorage(wrappedValue: true, "\(session.gameID).vsComputer")
         _level = AppStorage(wrappedValue: .medium, "\(session.gameID).aiLevel")
+        _firstMove = AppStorage(wrappedValue: .first, "\(session.gameID).firstMove")
     }
 
     var body: some View {
@@ -82,7 +107,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
     private var opponent: TwoPlayerOpponent { vsComputer ? .computer(level) : .friend }
 
     private func start() {
-        session.newGame(makeEngine(), opponent: opponent)
+        session.newGame(makeEngine(), opponent: opponent, firstMove: firstMove)
     }
 
     private var setup: some View {
@@ -112,6 +137,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
                     .pickerStyle(.segmented)
                 }
             }
+            FirstMoveSection(firstMove: $firstMove, vsComputer: vsComputer)
             Section {
                 Button {
                     if session.newGameNeedsConfirmation { confirmAbandon = true } else { start() }
@@ -189,7 +215,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
     private func endCard(_ engine: Engine) -> some View {
         VStack(spacing: 12) {
             Text(session.resultTitle).font(.largeTitle.bold())
-            Button("Play Again") { session.newGame(makeEngine(), opponent: session.opponent, player1Seat: session.player1Seat) }
+            Button("Play Again") { session.newGame(makeEngine(), opponent: session.opponent, firstMove: session.firstMove) }
                 .buttonStyle(.borderedProminent)
             Button("Change Settings") { session.abandon() }
         }
