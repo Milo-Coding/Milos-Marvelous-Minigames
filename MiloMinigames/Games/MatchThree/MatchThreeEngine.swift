@@ -79,6 +79,9 @@ struct MatchThreeEngine: TurnBasedEngine {
         let score: Int
         /// 1 for the move's own clear, 2+ for cascades after it.
         var cascade = 1
+        /// Powerups that went off in this clear (cell index -> powerup), so
+        /// the UI can show each blast, including ones set off by a cascade.
+        var blasts: [Int: Special] = [:]
     }
 
     let difficulty: MatchThreeDifficulty
@@ -159,7 +162,7 @@ struct MatchThreeEngine: TurnBasedEngine {
                 let gem = cells[i]!
                 cells[i] = Gem(id: gem.id, kind: gem.kind, special: special)
             }
-            steps.append(Step(kind: .clear, board: cells, score: score, cascade: cascade))
+            steps.append(Step(kind: .clear, board: cells, score: score, cascade: cascade, blasts: result.fired))
             dropAndRefill(&cells)
             steps.append(Step(kind: .fall, board: cells, score: score, cascade: cascade))
             cascade += 1
@@ -269,23 +272,27 @@ struct MatchThreeEngine: TurnBasedEngine {
     /// them fires (and can set off more), and big matches leave a powerup
     /// behind. `swapped` cells are preferred spots for new powerups.
     static func resolve(_ cells: [Gem?], forced: Set<Int>, fired alreadyFired: Set<Int>, swapped: [Int])
-        -> (cleared: Set<Int>, created: [Int: Special])
+        -> (cleared: Set<Int>, created: [Int: Special], fired: [Int: Special])
     {
         let found = runs(in: cells)
         let created = powerupsCreated(by: found, in: cells, swapped: swapped)
         var cleared = forced.union(found.flatMap(\.cells))
         var fired = alreadyFired
+        var blasts: [Int: Special] = [:]
         var pending = Array(cleared)
         while let i = pending.popLast() {
             guard let special = cells[i]?.special, !fired.contains(i) else { continue }
             fired.insert(i)
+            blasts[i] = special
             for hit in blast(of: special, at: i, in: cells) where !cleared.contains(hit) && cells[hit] != nil {
                 cleared.insert(hit)
                 pending.append(hit)
             }
         }
         cleared.subtract(created.keys)
-        return (cleared, created)
+        // A color clearer used up by the swap itself still shows its blast.
+        for i in alreadyFired where cells[i]?.special == .colorClearer { blasts[i] = .colorClearer }
+        return (cleared, created, blasts)
     }
 
     /// Where new powerups appear: 5 in a line makes a color clearer, runs that

@@ -150,11 +150,13 @@ struct MatchThreeView: View {
             }
 
             MatchThreeBoardView(game: game)
-                .overlay {
+                // Above the board, so it never hides a blast going off.
+                .overlay(alignment: .top) {
                     if let callout = game.cascadeCallout {
                         CascadeCalloutView(multiplier: callout.multiplier)
                             .id(callout.id)
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
+                            .alignmentGuide(.top) { $0[.bottom] - 8 }
                             .allowsHitTesting(false)
                     }
                 }
@@ -238,6 +240,10 @@ struct MatchThreeBoardView: View {
                         .accessibilityElement()
                         .accessibilityLabel("\(GemView.name(of: item.gem)), row \(item.index / Self.size + 1), column \(item.index % Self.size + 1)")
                         .accessibilityAddTraits(game.selected == item.index ? [.isButton, .isSelected] : .isButton)
+                }
+                ForEach(game.blasts.sorted { $0.key < $1.key }, id: \.key) { index, special in
+                    BlastView(special: special, index: index, cellSize: cs)
+                        .transition(.opacity)
                 }
             }
             .frame(width: side, height: side)
@@ -343,6 +349,57 @@ struct GemView: View {
             .font(.system(size: 14, weight: .black))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.6), radius: 1)
+    }
+}
+
+/// The flash of a powerup going off: a beam along its row or column, a
+/// burst over a bomb's 3x3, or a ring for a color clearer.
+struct BlastView: View {
+    let special: MatchThreeEngine.Special
+    let index: Int
+    let cellSize: CGFloat
+
+    @State private var grown = false
+    private static let size = MatchThreeEngine.size
+
+    var body: some View {
+        let r = CGFloat(index / Self.size), c = CGFloat(index % Self.size)
+        let board = cellSize * CGFloat(Self.size)
+        Group {
+            switch special {
+            case .rowClearer:
+                beam.frame(width: board, height: cellSize * 0.7)
+                    .scaleEffect(x: grown ? 1 : 0.1, y: 1)
+                    .offset(x: 0, y: r * cellSize + cellSize * 0.15)
+            case .columnClearer:
+                beam.frame(width: cellSize * 0.7, height: board)
+                    .scaleEffect(x: 1, y: grown ? 1 : 0.1)
+                    .offset(x: c * cellSize + cellSize * 0.15, y: 0)
+            case .bomb:
+                RoundedRectangle(cornerRadius: cellSize * 0.4)
+                    .fill(RadialGradient(colors: [.white, .yellow, .orange.opacity(0)], center: .center,
+                                         startRadius: 0, endRadius: cellSize * 1.6))
+                    .frame(width: cellSize * 3, height: cellSize * 3)
+                    .scaleEffect(grown ? 1 : 0.3)
+                    .offset(x: (c - 1) * cellSize, y: (r - 1) * cellSize)
+            case .colorClearer:
+                Circle()
+                    .strokeBorder(AngularGradient(colors: GemView.colors + [GemView.colors[0]], center: .center), lineWidth: 6)
+                    .frame(width: cellSize * 3, height: cellSize * 3)
+                    .scaleEffect(grown ? 1.2 : 0.3)
+                    .offset(x: (c - 1) * cellSize, y: (r - 1) * cellSize)
+            }
+        }
+        .opacity(grown ? 0.9 : 0.4)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { withAnimation(.easeOut(duration: 0.18)) { grown = true } }
+    }
+
+    private var beam: some View {
+        Capsule().fill(LinearGradient(colors: [.white.opacity(0.2), .white, .yellow, .white, .white.opacity(0.2)],
+                                      startPoint: .leading, endPoint: .trailing))
+            .shadow(color: .yellow, radius: 8)
     }
 }
 
