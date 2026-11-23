@@ -6,6 +6,6 @@ import Foundation
 enum GameRegistry {
     static let all: [any MinigameDescriptor] = [
         SudokuDescriptor(), MatchThreeDescriptor(), DotsAndBoxesDescriptor(),
-        TicTacToeDescriptor(),
+        TicTacToeDescriptor(), FourInARowDescriptor(),
     ]
 }
