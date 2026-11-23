@@ -41,7 +41,7 @@ Drop discs into a 7-column, 6-row grid; four in a line wins.
 _Avoid_: Connect Four (trademark)
 
 **Mills**:
-Nine Men's Morris: each side places 9 pieces, then moves them; a side reduced to 2 pieces or with no legal move loses.
+Nine Men's Morris: each side places 9 pieces, then moves them; a side reduced to 2 pieces or with no legal move loses. 50 moves each without a removal is a draw.
 _Avoid_: Morris, Nine Men's Morris (as the title)
 
 **Mill**:
@@ -101,3 +101,7 @@ _Avoid_: Traffic Escape
 
 **Bump**:
 Tapping a blocked car in Jam Buster: it hits whatever is in its way and costs a Heart; losing 3 Hearts ends the game.
+
+**Heart**:
+One of Jam Buster's 3 lives; each Bump costs one.
+_Avoid_: Life, strike
