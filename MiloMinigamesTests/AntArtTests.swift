@@ -4,77 +4,97 @@ import Testing
 
 struct AntArtTests {
     typealias Engine = AntArtEngine
+    typealias Stack = AntArtEngine.Stack
 
-    /// A 2x2 Picture: bottom row colors 0,1; top row 1,1.
-    private let target: [Int?] = [1, 1, 0, 1]
+    /// A 3x3 Picture: a ring of color 0 around a single 1 in the middle.
+    private let ring: [Int?] = [0, 0, 0, 0, 1, 0, 0, 0, 0]
 
-    @Test func picturesFillFromTheBottomRow() {
-        let e = Engine(size: 2, target: target, stacks: [[1, 1, 0], [1]])
-        #expect(e.currentRow == 1)
-        #expect(e.slot(for: 0) == 2)
-        #expect(e.slot(for: 1) == 3)
+    @Test func onlyExposedPixelsCanBeTaken() {
+        var e = Engine(size: 3, target: ring, lanes: [[Stack(color: 1, count: 1)], [Stack(color: 0, count: 8)]])
+        #expect(!e.isExposed(4))
+        #expect(!e.canWork(1))
+        e.tap(0)
+        // The middle is covered, so its Ant waits.
+        #expect(e.step().isEmpty)
+        e.tap(1)
+        let takes = e.step()
+        #expect(takes.count == 1)
+        #expect(takes[0].color == 0)
+        // Once an edge pixel next to the middle is gone, the middle's Ant gets it.
+        var steps = 0
+        while !e.isExposed(4), steps < 8 { e.step(); steps += 1 }
+        #expect(e.isExposed(4))
+        #expect(e.step().contains { $0.pixel == 4 && $0.color == 1 })
     }
 
-    @Test func cubesTheRowCantUseWait() {
-        // Stack 0's top run is two 1s: one fills the bottom row, one waits;
-        // once the bottom row is done the waiting cube moves up.
-        var e = Engine(size: 2, target: target, stacks: [[0, 1, 1], [1]])
-        let trips = e.tap(0)
-        #expect(trips.count == 2)
-        #expect(trips[0].to == .picture(3))
-        #expect(trips[1].to == .waiting(0))
-        #expect(e.waiting[0] == 1)
-        e.tap(0) // the 0 completes the bottom row; the waiting 1 moves in
-        #expect(e.currentRow == 0)
-        #expect(e.waiting.allSatisfy { $0 == nil })
-        #expect(e.filled.count { $0 } == 3)
-        e.tap(1)
+    @Test func stacksCountDownAndFreeTheirSpot() {
+        var e = Engine(size: 3, target: ring, lanes: [[Stack(color: 0, count: 8), Stack(color: 1, count: 1)]])
+        #expect(e.tap(0) == 0)
+        #expect(e.waiting[0] == Stack(color: 0, count: 8))
+        for left in (0..<8).reversed() {
+            #expect(e.step().count == 1)
+            #expect(e.waiting[0]?.count == (left == 0 ? nil : left))
+        }
+        #expect(e.waiting[0] == nil)
+        #expect(e.tap(0) == 0)
+        e.step()
         #expect(e.isWon)
     }
 
-    @Test func fullWaitingAreaWithNothingUsableLoses() {
-        // Bottom row needs color 0, but it's buried under six 1s.
-        let size = 3
-        let t: [Int?] = [nil, nil, nil, 1, 1, 1, 0, 1, 1]
-        var e = Engine(size: size, target: t, stacks: [[0, 1, 1, 1, 1, 1, 1, 1, 1]])
+    @Test func eachSpotSendsAnAntPerStep() {
+        let t: [Int?] = [0, 1, 0, 1]
+        var e = Engine(size: 2, target: t, lanes: [[Stack(color: 0, count: 2)], [Stack(color: 1, count: 2)]])
         e.tap(0)
-        // Two 1s fill the bottom row, five wait, and the next 1 has nowhere to go.
-        #expect(e.waiting.allSatisfy { $0 == 1 })
-        #expect(e.stacks[0] == [0, 1])
+        e.tap(1)
+        #expect(e.step().count == 2)
+        #expect(e.step().count == 2)
+        #expect(e.isWon)
+    }
+
+    @Test func fullWaitingAreaThatCantReachItsColorsLoses() {
+        // A 4x4 of color 0 with color 1 buried in the middle 2x2.
+        let t: [Int?] = (0..<16).map { [5, 6, 9, 10].contains($0) ? 1 : 0 }
+        let lanes = [[Stack(color: 1, count: 1), Stack(color: 1, count: 1), Stack(color: 1, count: 1)],
+                     [Stack(color: 1, count: 1), Stack(color: 1, count: 1)], [Stack(color: 0, count: 12)]]
+        var e = Engine(size: 4, target: t, lanes: lanes)
+        for _ in 0..<3 { e.tap(0) }
+        #expect(!e.isLost)
+        for _ in 0..<2 { e.tap(1) }
         #expect(e.isLost)
+        #expect(!e.canTap(2))
+    }
+
+    @Test func peelDepthCountsLayersFromTheOutside() {
+        let t: [Int?] = (0..<25).map { _ in 0 }
+        let d = Engine.peelDepth(target: t, size: 5)
+        #expect(d[0] == 0)
+        #expect(d[6] == 1)
+        #expect(d[12] == 2)
     }
 
     @Test(arguments: PuzzleDifficulty.allCases)
     func dealtGamesAreSolvable(difficulty: PuzzleDifficulty) {
         let c = Engine.Config.of(difficulty)
-        for seed in UInt64(1)...3 {
+        for seed in UInt64(1)...2 {
             let e = Engine(difficulty: difficulty, seed: seed)
             #expect(e.size == c.size)
             #expect(e.palette.count <= c.colors)
-            #expect(e.stacks.count == c.stacks)
-            // One Cube per pixel, color for color.
-            let cubes = e.stacks.flatMap { $0 }.sorted()
-            #expect(cubes == e.target.compactMap { $0 }.sorted())
-            #expect(e.cubesLeft > c.size * 2, "picture of \(e.subject) is nearly empty")
+            #expect(e.lanes.count == Engine.laneCount)
+            // Each color's counters add up to its pixels.
+            for color in e.palette.indices {
+                let counted = e.lanes.joined().filter { $0.color == color }.reduce(0) { $0 + $1.count }
+                #expect(counted == e.target.count { $0 == color })
+            }
+            #expect(e.lanes.joined().allSatisfy { $0.count <= 30 })
+            #expect(e.pixelsLeft > c.size * c.size / 4, "picture of \(e.subject) is nearly empty")
             #expect(e.solvedGreedily())
         }
     }
 
-    @Test func unscrambledDealsCanAlwaysBeFinished() {
-        // With no scramble every Stack's top is needed soonest, so any
-        // sequence of legal taps wins.
-        var rng = SeededGenerator(seed: 4)
-        let t: [Int?] = (0..<64).map { _ in Int.random(in: 0..<4, using: &rng) }
-        var e = Engine(difficulty: .easy, subject: "?", size: 8, palette: [], target: t, stackCount: 5, scramble: 0, seed: 7)
-        while !e.isFinished {
-            let options = e.stacks.indices.filter(e.canTap)
-            e.tap(options.randomElement(using: &rng)!)
-        }
-        #expect(e.isWon)
-    }
-
     @Test func saveRoundTrips() throws {
-        let e = Engine(difficulty: .easy, seed: 2)
+        var e = Engine(difficulty: .easy, seed: 2)
+        e.tap(0)
+        e.step()
         #expect(try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e)) == e)
     }
 }

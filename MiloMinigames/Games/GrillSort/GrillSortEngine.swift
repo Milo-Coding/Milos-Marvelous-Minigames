@@ -65,6 +65,10 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
     private var undoSnapshot: Snapshot?
     /// The last Grill that cleared a set, for the UI to celebrate.
     private(set) var lastClear: Int?
+    /// The board and time it started with, for Restart. Optional so older
+    /// saves still load (they can't be restarted).
+    private var start: Snapshot?
+    private var startSeconds: Double?
 
     // MARK: - Setup
 
@@ -82,6 +86,8 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         totalTriples = (config.grills * Self.spotsPerGrill * (1 + config.plateDepth) - config.freeSpots) / 3
         timeLeft = Double(config.seconds)
         self.rng = rng
+        start = Snapshot(grills: grills, cleared: 0)
+        startSeconds = timeLeft
     }
 
     /// A game on hand-made Grills (for tests).
@@ -92,6 +98,8 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         totalTriples = items / 3
         timeLeft = seconds
         rng = SeededGenerator(seed: seed)
+        start = Snapshot(grills: grills, cleared: 0)
+        startSeconds = seconds
     }
 
     /// Deals shuffled triples onto Grills and Plates, leaving `freeSpots`
@@ -210,6 +218,21 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         undoSnapshot = nil
         lastClear = nil
         settle(Array(Set(spots.map(\.grill))))
+    }
+
+    var canRestart: Bool { start != nil }
+
+    /// Back to the board this game was dealt, with full time and Boosters.
+    mutating func restart() {
+        guard let start, let startSeconds else { return }
+        grills = start.grills
+        cleared = 0
+        timeLeft = startSeconds
+        undosLeft = 1
+        shufflesLeft = 1
+        moveCount = 0
+        undoSnapshot = nil
+        lastClear = nil
     }
 
     mutating func tick(_ seconds: Double) {

@@ -1,6 +1,6 @@
 import UIKit
 
-/// Turns an emoji into a small pixel Picture with a few readable colors.
+/// Turns an emoji into a pixel Picture with a few readable colors.
 enum EmojiPixelArt {
     /// Emoji that read well as pixel art.
     static let subjects = ["🍎", "🐸", "🐙", "🌻", "🍉", "🐞", "🦊", "🐳", "🍄", "🐢", "🍓", "🐥", "🚀", "🌵", "🐝", "🍒", "🐟", "🦋", "🌈", "🐧"]
@@ -96,6 +96,6 @@ extension AntArtEngine {
         let subject = EmojiPixelArt.subjects.randomElement(using: &rng)!
         let pic = EmojiPixelArt.picture(of: subject, size: c.size, maxColors: c.colors)
         self.init(difficulty: difficulty, subject: subject, size: c.size, palette: pic.palette, target: pic.target,
-                  stackCount: c.stacks, scramble: c.scramble, seed: rng.next())
+                  scramble: c.scramble, seed: rng.next())
     }
 }
