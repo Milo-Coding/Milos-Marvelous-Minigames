@@ -14,8 +14,8 @@ struct AntArtView: View {
             } else {
                 PuzzleSetupView(
                     gameID: AntArtGame.gameID,
-                    rules: "Tap a stack and ants carry its top cubes of one color up to the picture. The picture fills one row at a time from the bottom, and only that row takes cubes. Cubes it can't use yet wait in the 5 spots below and move in by themselves once their color is needed. If those spots are full and no stack has a cube the row needs, the game is lost.",
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.subject) · \($0.cubesLeft) cubes to go" },
+                    rules: "Clear the whole picture. Tap the front stack in a lane to send it to one of the 5 waiting spots. Its ants then carry off pixels of its color, one each, until its counter reaches zero and the spot frees up. Ants can only reach pixels on the outside of what's left, so peel the picture from the outside in. If all 5 spots are full and none can reach its color, the game is lost.",
+                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.subject) · \($0.pixelsLeft) pixels left" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
                     onStart: { game.abandon(); game.newGame($0) }
@@ -34,9 +34,16 @@ struct AntArtView: View {
         .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
             Button("Abandon Game", role: .destructive) { game.abandon() }
         }
-        .onAppear { game.loadSave() }
-        .onDisappear { game.persist() }
+        .onAppear {
+            game.loadSave()
+            game.isOnScreen = scenePhase == .active
+        }
+        .onDisappear {
+            game.isOnScreen = false
+            game.persist()
+        }
         .onChange(of: scenePhase) { _, phase in
+            game.isOnScreen = phase == .active
             if phase != .active { game.persist() }
         }
     }
@@ -51,150 +58,149 @@ struct AntArtBoard: View {
     let engine: AntArtEngine
 
     @State private var pictureFrame: CGRect = .zero
-    @State private var stackFrames: [Int: CGRect] = [:]
-    @State private var waitingFrames: [Int: CGRect] = [:]
+    @State private var spotFrames: [Int: CGRect] = [:]
+    @State private var boardWidth: CGFloat = 0
 
     private static let space = "antArt"
-    /// Cubes shown per Stack; deeper ones are counted instead.
-    private static let shownCubes = 6
+    /// Stacks shown behind the front one in each Lane.
+    private static let shownBehind = 2
 
     var body: some View {
         VStack(spacing: 14) {
             HStack {
                 Text(engine.subject).font(.title)
                 Spacer()
-                Text("\(engine.cubesLeft) cubes to go")
+                Text("\(engine.pixelsLeft) pixels left")
                     .font(.headline.monospacedDigit())
                     .contentTransition(.numericText())
                     .foregroundStyle(.secondary)
             }
             picture
             waitingArea
-            stacks
+            lanes
             Spacer(minLength: 0)
         }
         .padding()
         .coordinateSpace(.named(Self.space))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boardWidth = $0 }
         .overlay(alignment: .topLeading) {
             ForEach(game.ants) { ant in
-                if let from = stackFrames[ant.trip.from], let to = destination(ant.trip.to) {
-                    MarchingAnt(color: engine.palette[ant.trip.color].color, from: CGPoint(x: from.midX, y: from.minY), to: to, delay: ant.delay)
+                if let from = spotFrames[ant.take.spot], pictureFrame != .zero {
+                    let to = pixelCenter(ant.take.pixel)
+                    MarchingAnt(color: engine.palette[ant.take.color].color,
+                                from: CGPoint(x: from.midX, y: from.minY),
+                                to: to,
+                                exit: CGPoint(x: ant.exitsLeft ? -30 : boardWidth + 30, y: to.y),
+                                pixel: pictureFrame.width / CGFloat(engine.size))
                 }
             }
             .allowsHitTesting(false)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: engine.taps)
-        .sensoryFeedback(.success, trigger: engine.currentRow)
         .overlay {
-            if engine.isFinished { endCard }
+            if engine.isFinished && game.ants.isEmpty {
+                endCard.transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
         }
+        .animation(.spring(duration: 0.5, bounce: 0.4), value: engine.isFinished && game.ants.isEmpty)
     }
 
-    private func destination(_ landing: AntArtEngine.Landing) -> CGPoint? {
-        switch landing {
-        case let .picture(p):
-            guard pictureFrame != .zero else { return nil }
-            let cell = pictureFrame.width / CGFloat(engine.size)
-            return CGPoint(x: pictureFrame.minX + (CGFloat(p % engine.size) + 0.5) * cell,
-                           y: pictureFrame.minY + (CGFloat(p / engine.size) + 0.5) * cell)
-        case let .waiting(w):
-            return waitingFrames[w].map { CGPoint(x: $0.midX, y: $0.midY) }
-        }
+    private func pixelCenter(_ p: Int) -> CGPoint {
+        let cell = pictureFrame.width / CGFloat(engine.size)
+        return CGPoint(x: pictureFrame.minX + (CGFloat(p % engine.size) + 0.5) * cell,
+                       y: pictureFrame.minY + (CGFloat(p / engine.size) + 0.5) * cell)
     }
 
+    /// Pixels still there are solid; carried-off ones leave a faint outline.
     private var picture: some View {
         Canvas { ctx, size in
             let cell = size.width / CGFloat(engine.size)
-            let row = engine.currentRow
             for i in engine.target.indices {
                 guard let c = engine.target[i] else { continue }
                 let rect = CGRect(x: CGFloat(i % engine.size) * cell, y: CGFloat(i / engine.size) * cell, width: cell, height: cell)
                 let color = engine.palette[c].color
-                if engine.filled[i] {
-                    ctx.fill(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(color))
+                if !engine.removed[i] || game.claimed.contains(i) {
+                    ctx.fill(Path(rect), with: .color(color))
                 } else {
-                    let active = i / engine.size == row
-                    ctx.fill(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(color.opacity(active ? 0.45 : 0.25)))
-                    if active {
-                        ctx.stroke(Path(rect.insetBy(dx: 1, dy: 1)), with: .color(color), lineWidth: 1.5)
-                    }
+                    ctx.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(color.opacity(0.22)), lineWidth: 0.75)
                 }
-            }
-            if let row {
-                let y = (CGFloat(row) + 0.5) * cell
-                ctx.fill(Path(ellipseIn: CGRect(x: -cell * 0.9, y: y - cell * 0.25, width: cell * 0.5, height: cell * 0.5)), with: .color(.primary.opacity(0.5)))
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .padding(.horizontal, 8)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { pictureFrame = $0 }
-        .animation(.easeOut(duration: 0.2), value: engine.filled)
         .accessibilityElement()
-        .accessibilityLabel("Picture of \(engine.subject), \(engine.cubesLeft) cubes to go")
+        .accessibilityLabel("Picture of \(engine.subject), \(engine.pixelsLeft) pixels left")
     }
 
     private var waitingArea: some View {
         HStack(spacing: 8) {
             ForEach(0..<AntArtEngine.waitingSpots, id: \.self) { w in
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .overlay {
-                        if let c = engine.waiting[w] {
-                            CubeView(color: engine.palette[c].color).padding(4)
+                        if let stack = engine.waiting[w] {
+                            StackView(color: engine.palette[stack.color].color, count: stack.count, big: true)
+                                .opacity(engine.canWork(stack.color) ? 1 : 0.5)
+                                .padding(3)
                                 .transition(.scale.combined(with: .opacity))
                         }
                     }
-                    .frame(width: 34, height: 34)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { waitingFrames[w] = $0 }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { spotFrames[w] = $0 }
             }
         }
-        .animation(.spring(duration: 0.3), value: engine.waiting)
+        .animation(.spring(duration: 0.3), value: engine.waiting.map { $0?.color })
         .accessibilityElement()
         .accessibilityLabel("Waiting area, \(engine.waiting.count { $0 != nil }) of \(AntArtEngine.waitingSpots) spots used")
     }
 
-    private var stacks: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            ForEach(engine.stacks.indices, id: \.self) { s in
-                stack(s)
-            }
+    private var lanes: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(engine.lanes.indices, id: \.self) { lane(engine.lanes[$0], index: $0) }
         }
+        .animation(.spring(duration: 0.3), value: engine.lanes)
     }
 
-    private func stack(_ s: Int) -> some View {
-        let cubes = engine.stacks[s]
-        let shown = Array(cubes.suffix(Self.shownCubes))
-        let usable = engine.canTap(s)
-        let fitsRow = engine.topRun(s).map { engine.slot(for: $0.color) != nil } ?? false
-        return VStack(spacing: 2) {
-            Text(cubes.count > Self.shownCubes ? "+\(cubes.count - Self.shownCubes)" : " ")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-            ForEach(Array(shown.enumerated().reversed()), id: \.offset) { _, c in
-                CubeView(color: engine.palette[c].color).frame(height: 22)
+    private func lane(_ stacks: [AntArtEngine.Stack], index: Int) -> some View {
+        let canTap = engine.canTap(index)
+        return VStack(spacing: 6) {
+            if let front = stacks.first {
+                StackView(color: engine.palette[front.color].color, count: front.count, big: true)
+                    .frame(height: 52)
+                    .opacity(canTap ? 1 : 0.6)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.spring(duration: 0.3)) { game.tap(index) } }
+                    .accessibilityElement()
+                    .accessibilityLabel("Lane \(index + 1), \(front.count) pixels")
+                    .accessibilityAddTraits(canTap ? .isButton : [])
+            } else {
+                RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground)).frame(height: 52)
+            }
+            ForEach(Array(stacks.dropFirst().prefix(Self.shownBehind).enumerated()), id: \.offset) { _, s in
+                StackView(color: engine.palette[s.color].color, count: s.count, big: false)
+                    .frame(height: 30)
+                    .padding(.horizontal, 8)
+                    .opacity(0.65)
+            }
+            if stacks.count > 1 + Self.shownBehind {
+                Text("+\(stacks.count - 1 - Self.shownBehind)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: CGFloat(Self.shownCubes) * 24 + 16, alignment: .bottom)
-        .padding(4)
-        .background(RoundedRectangle(cornerRadius: 8).fill(fitsRow ? Color.green.opacity(0.12) : Color(.secondarySystemBackground)))
-        .opacity(usable || cubes.isEmpty ? 1 : 0.45)
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.spring(duration: 0.3)) { game.tap(s) } }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stackFrames[s] = $0 }
-        .animation(.spring(duration: 0.3), value: cubes)
-        .accessibilityElement()
-        .accessibilityLabel("Stack \(s + 1), \(cubes.count) cubes")
-        .accessibilityAddTraits(usable ? .isButton : [])
+        .frame(maxWidth: .infinity)
     }
 
     private var endCard: some View {
         VStack(spacing: 12) {
-            Text(engine.isWon ? "Masterpiece!" : "Stuck!").font(.largeTitle.bold())
             if engine.isWon {
-                Text(engine.subject).font(.system(size: 64))
-                Text("\(engine.taps) taps").foregroundStyle(.secondary)
+                Text(engine.subject).font(.system(size: 96))
+                Text("Cleared!").font(.largeTitle.bold())
+                Text("Cleared \(engine.subject) in \(engine.taps) taps").foregroundStyle(.secondary)
             } else {
-                Text("The waiting spots are full.").foregroundStyle(.secondary)
+                Text("Stuck!").font(.largeTitle.bold())
+                Text("Every waiting spot is full and none can reach its color.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
             }
             Button("Play Again") { game.newGame(engine.difficulty) }
                 .buttonStyle(.borderedProminent)
@@ -204,38 +210,56 @@ struct AntArtBoard: View {
         .padding(32)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
         .shadow(radius: 20)
+        .padding()
     }
 }
 
-struct CubeView: View {
+/// A Stack: one color with how many pixels it still has to carry off.
+struct StackView: View {
     let color: Color
+    let count: Int
+    let big: Bool
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 4)
+        RoundedRectangle(cornerRadius: big ? 10 : 6)
             .fill(color.gradient)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.35), lineWidth: 1))
-            .aspectRatio(1, contentMode: .fit)
+            .overlay(RoundedRectangle(cornerRadius: big ? 10 : 6).strokeBorder(.white.opacity(0.35), lineWidth: 1))
+            .overlay {
+                Text("×\(count)")
+                    .font((big ? Font.headline : .caption).bold().monospacedDigit())
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 1.5)
+                    .contentTransition(.numericText())
+            }
     }
 }
 
-/// An Ant carrying a Cube from a Stack to its landing spot.
+/// An Ant walking from its spot to a pixel, then carrying it off screen.
 struct MarchingAnt: View {
     let color: Color
     let from: CGPoint
     let to: CGPoint
-    let delay: Double
+    let exit: CGPoint
+    let pixel: CGFloat
 
-    @State private var arrived = false
+    @State private var stage = 0
 
     var body: some View {
-        HStack(spacing: -2) {
-            Text("🐜").font(.system(size: 16))
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
+        HStack(spacing: -1) {
+            Text("🐜").font(.system(size: 13))
+            Rectangle()
+                .fill(color)
+                .frame(width: max(pixel, 6), height: max(pixel, 6))
+                .overlay(Rectangle().strokeBorder(.black.opacity(0.25), lineWidth: 0.5))
+                .opacity(stage == 2 ? 1 : 0)
         }
-        .position(arrived ? to : from)
-        .opacity(arrived ? 0 : 1)
+        .position(stage == 0 ? from : stage == 1 ? to : exit)
         .onAppear {
-            withAnimation(.easeInOut(duration: 0.55).delay(delay)) { arrived = true }
+            withAnimation(.easeOut(duration: AntArtGame.fetchTime)) { stage = 1 }
+            Task {
+                try? await Task.sleep(for: .seconds(AntArtGame.fetchTime))
+                withAnimation(.easeIn(duration: AntArtGame.carryTime)) { stage = 2 }
+            }
         }
     }
 }

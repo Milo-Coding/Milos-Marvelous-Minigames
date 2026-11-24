@@ -30,6 +30,34 @@ struct FirstMoveSection: View {
     }
 }
 
+/// In 2 Players, an option to turn the board toward whoever's turn it is, for
+/// playing across a table. Remembered per game.
+struct FlipBoardToggle: View {
+    @Binding var isOn: Bool
+    /// False when only the names and turn label turn (Four in a Row, where
+    /// an upside-down board would make discs fall up).
+    var flipsBoard = true
+
+    var body: some View {
+        Toggle("Flip board each turn", isOn: $isOn)
+        if isOn {
+            Text(flipsBoard
+                 ? "The board turns to face whoever's turn it is."
+                 : "The names and turn label turn to face whoever's turn it is.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension View {
+    /// Turns the view upside down for Player 2's turn when flipping is on.
+    func flippedForTurn(_ flipped: Bool) -> some View {
+        rotationEffect(.degrees(flipped ? 180 : 0))
+            .animation(.easeInOut(duration: 0.4), value: flipped)
+    }
+}
+
 /// The screens every two-player board game shares: a setup form (resume,
 /// opponent, start), the player chips and turn status above the board, and
 /// the end card. Each game supplies only its board and piece marker.
@@ -43,10 +71,13 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
     /// The piece a seat plays with, drawn in that player's color.
     @ViewBuilder let marker: (_ seat: Int, _ color: Color) -> Marker
     @ViewBuilder let board: (TwoPlayerSession<Engine>, Engine) -> Board
+    /// Whether "Flip board each turn" turns the board too, or only the header.
+    let flipsBoard: Bool
 
     @AppStorage private var vsComputer: Bool
     @AppStorage private var level: AILevel
     @AppStorage private var firstMove: FirstMove
+    @AppStorage private var flipEachTurn: Bool
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -56,6 +87,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
         session: TwoPlayerSession<Engine>,
         makeEngine: @escaping () -> Engine,
         progress: @escaping (Engine) -> String,
+        flipsBoard: Bool = true,
         @ViewBuilder marker: @escaping (_ seat: Int, _ color: Color) -> Marker,
         @ViewBuilder board: @escaping (TwoPlayerSession<Engine>, Engine) -> Board
     ) {
@@ -66,9 +98,11 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
         self.progress = progress
         self.marker = marker
         self.board = board
+        self.flipsBoard = flipsBoard
         _vsComputer = AppStorage(wrappedValue: true, "\(session.gameID).vsComputer")
         _level = AppStorage(wrappedValue: .medium, "\(session.gameID).aiLevel")
         _firstMove = AppStorage(wrappedValue: .first, "\(session.gameID).firstMove")
+        _flipEachTurn = AppStorage(wrappedValue: false, "\(session.gameID).flipBoard")
     }
 
     var body: some View {
@@ -135,6 +169,8 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
                         ForEach(AILevel.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                } else {
+                    FlipBoardToggle(isOn: $flipEachTurn, flipsBoard: flipsBoard)
                 }
             }
             FirstMoveSection(firstMove: $firstMove, vsComputer: vsComputer)
@@ -171,23 +207,33 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
 
     // MARK: - Playing
 
+    /// Player 2 is up in a 2 Players game with flipping on.
+    private func isFlipped(_ engine: Engine) -> Bool {
+        flipEachTurn && !session.vsComputer && session.player(ofSeat: engine.currentPlayer) == 1
+    }
+
     private func playing(_ engine: Engine) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                playerChip(seat: session.player1Seat, engine: engine)
-                playerChip(seat: 1 - session.player1Seat, engine: engine)
+        let flipped = isFlipped(engine)
+        return VStack(spacing: 16) {
+            VStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    playerChip(seat: session.player1Seat, engine: engine)
+                    playerChip(seat: 1 - session.player1Seat, engine: engine)
+                }
+                Text(session.status)
+                    .font(.headline)
+                    .foregroundStyle(engine.isFinished ? .primary : PlayerColors.of(player: session.player(ofSeat: engine.currentPlayer)))
+                    .contentTransition(.opacity)
+                    .animation(.default, value: engine.currentPlayer)
             }
-            Text(session.status)
-                .font(.headline)
-                .foregroundStyle(engine.isFinished ? .primary : PlayerColors.of(player: session.player(ofSeat: engine.currentPlayer)))
-                .contentTransition(.opacity)
-                .animation(.default, value: engine.currentPlayer)
+            .flippedForTurn(!flipsBoard && flipped)
 
             board(session, engine)
 
             Spacer(minLength: 0)
         }
         .padding()
+        .flippedForTurn(flipsBoard && flipped)
         .overlay {
             if engine.isFinished { endCard(engine) }
         }

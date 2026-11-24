@@ -40,6 +40,10 @@ _Avoid_: Noughts and crosses
 Drop discs into a 7-column, 6-row grid; four in a line wins.
 _Avoid_: Connect Four (trademark)
 
+**Flip Board**:
+A 2 Players option that turns the board to face whoever's turn it is, for playing across a table. In Four in a Row only the names and turn label turn, so discs never fall upward.
+_Avoid_: Rotate, table mode
+
 **Mills**:
 Nine Men's Morris: each side places 9 pieces, then moves them; a side reduced to 2 pieces or with no legal move loses. 50 moves each without a removal is a draw.
 _Avoid_: Morris, Nine Men's Morris (as the title)
@@ -78,22 +82,30 @@ A Grill that opens once a specific food item has been cleared.
 A limited-use Grill Sort helper: Undo or Shuffle, one of each per game.
 _Avoid_: Powerup (that's Match Three)
 
+**Pause**:
+Stops Grill Sort's clock and hides the board until the player resumes. Leaving the app pauses too. Restart from the pause card replays the same board with fresh Boosters.
+
 **Ant Art**:
-Ants carry colored Cubes from Stacks into a Picture, filling it one row at a time from the bottom.
+The Picture starts complete; Ants carry it off pixel by pixel, from the outside in, until it's gone.
 
 **Picture**:
-The pixel-art goal in Ant Art: an emoji turned into a pixel grid, each pixel an empty outline in its color until a Cube fills it.
+The pixel-art goal in Ant Art: an emoji turned into a pixel grid (24, 32 or 40 pixels a side). A carried-off pixel leaves a faint outline.
 
 **Stack**:
-A column of Cubes in Ant Art. Tapping it sends the same-color Cubes on top, one Ant per Cube.
-_Avoid_: Pile, tower
+One color in Ant Art with a counter: how many pixels of that color its Ants will carry off.
+_Avoid_: Pile, tower, cube
 
-**Current Row**:
-The lowest unfinished row of the Picture, and the only one that accepts Cubes.
+**Lane**:
+One of the 4 lines of Stacks waiting to be tapped. Only the front Stack can be tapped; the next ones show smaller behind it.
+_Avoid_: Queue, column
 
 **Waiting Area**:
-Five spots for Cubes the Current Row can't take yet. Once their color is needed they move into the Picture by themselves. If the Waiting Area is full and no Stack has a usable Cube on top, the game is lost.
+Five spots for Stacks at work. Each Stack there sends Ants one after another, each taking the nearest exposed pixel of its color, until its counter reaches zero and the spot frees up. If every spot is full and none can reach its color, the game is lost.
 _Avoid_: Buffer, queue, holding area
+
+**Exposed**:
+A pixel that touches the outside of what's left of the Picture: the edge, the background, or a pixel already carried off. Only exposed pixels can be taken.
+_Avoid_: Outermost, edge pixel
 
 **Jam Buster**:
 Each car points one way; tapping a car drives it straight out unless something blocks its path. Clear every car.
@@ -105,3 +117,11 @@ Tapping a blocked car in Jam Buster: it hits whatever is in its way and costs a 
 **Heart**:
 One of Jam Buster's 3 lives; each Bump costs one.
 _Avoid_: Life, strike
+
+**Paint Sort**:
+Pour paint between vials until each vial holds one color. A pour moves the whole run of the top color onto the same color or into an empty vial, as much as fits. Undo is unlimited.
+_Avoid_: Water sort, color sort
+
+**Vial**:
+A Paint Sort container holding up to 4 layers of paint.
+_Avoid_: Tube, bottle, glass

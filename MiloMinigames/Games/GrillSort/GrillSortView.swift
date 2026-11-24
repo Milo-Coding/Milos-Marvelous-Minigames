@@ -4,6 +4,10 @@ struct GrillSortView: View {
     @State private var game = GrillSortGame()
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+
+    /// The coordinate space drags and Grill frames are measured in.
+    static let board = "grillSortBoard"
 
     /// One food per kind.
     static let foods = ["🌭", "🍢", "🥩", "🍤", "🌽", "🍄", "🧅", "🥕", "🫑", "🍗", "🧀", "🍕"]
@@ -19,7 +23,7 @@ struct GrillSortView: View {
             } else {
                 PuzzleSetupView(
                     gameID: GrillSortGame.gameID,
-                    rules: "Tap a food, then tap another grill to move it there. Three of the same food on one grill are cooked and cleared, and an empty grill is refilled from the plates beneath it. Locked grills open once the food on their tag is cleared. Clear it all before time runs out.",
+                    rules: "Tap a food, then tap another grill to move it there, or drag it across. Three of the same food on one grill are cooked and cleared, and an empty grill is refilled from the plates beneath it. Locked grills open once the food on their tag is cleared. Clear it all before time runs out.",
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.cleared)/\($0.totalTriples) cleared · \(clockText($0.timeLeft)) left" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -30,7 +34,10 @@ struct GrillSortView: View {
         .navigationTitle("Grill Sort")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if game.engine != nil {
+            if let engine = game.engine {
+                if !engine.isFinished && !game.isPaused {
+                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
+                }
                 Button("New Game") {
                     if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
                 }
@@ -41,15 +48,18 @@ struct GrillSortView: View {
         }
         .onAppear {
             game.loadSave()
-            game.isClockRunning = scenePhase == .active
+            game.isOnScreen = scenePhase == .active
         }
         .onDisappear {
-            game.isClockRunning = false
+            game.isOnScreen = false
             game.persist()
         }
         .onChange(of: scenePhase) { _, phase in
-            game.isClockRunning = phase == .active
-            if phase != .active { game.persist() }
+            game.isOnScreen = phase == .active
+            if phase != .active {
+                game.pause()
+                game.persist()
+            }
         }
     }
 
@@ -82,18 +92,66 @@ struct GrillSortView: View {
                 .padding(.vertical, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(game.drag != nil)
 
             HStack(spacing: 24) {
                 boosterButton("Undo", icon: "arrow.uturn.backward", count: engine.undosLeft, enabled: engine.canUndo, action: game.undo)
                 boosterButton("Shuffle", icon: "shuffle", count: engine.shufflesLeft, enabled: engine.canShuffle, action: game.shuffle)
             }
         }
+        .coordinateSpace(.named(Self.board))
+        .overlay { draggedFood(engine) }
         .padding()
         .sensoryFeedback(.success, trigger: engine.cleared)
         .sensoryFeedback(.selection, trigger: game.selected)
+        .sensoryFeedback(.selection, trigger: game.drag?.spot)
         .overlay {
-            if engine.isFinished { endCard(engine) }
+            if game.isPaused && !engine.isFinished {
+                pauseCard(engine)
+            } else if engine.isFinished {
+                endCard(engine)
+            }
         }
+    }
+
+    /// The food under the finger while dragging.
+    @ViewBuilder
+    private func draggedFood(_ engine: GrillSortEngine) -> some View {
+        if let d = game.drag, let kind = engine.item(at: d.spot) {
+            Text(Self.foods[kind])
+                .font(.system(size: 44))
+                .shadow(color: .orange, radius: 8)
+                .position(x: d.location.x, y: d.location.y - 24)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Covers the board so a paused game can't be studied.
+    private func pauseCard(_ engine: GrillSortEngine) -> some View {
+        ZStack {
+            Rectangle().fill(.background).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(.orange)
+                Text("Paused").font(.largeTitle.bold())
+                Text("\(engine.difficulty.title) · \(clockText(engine.timeLeft)) left · \(engine.cleared)/\(engine.totalTriples) cleared")
+                    .foregroundStyle(.secondary)
+                Button("Resume") { withAnimation { game.resume() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .font(.headline)
+                if engine.canRestart {
+                    Button("Restart") { withAnimation { game.restart() } }
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+                }
+                Button("Quit to Library") {
+                    game.persist()
+                    dismiss()
+                }
+            }
+            .padding(32)
+        }
+        .transition(.opacity)
     }
 
     private func boosterButton(_ title: String, icon: String, count: Int, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -138,7 +196,7 @@ struct GrillView: View {
     private var grill: GrillSortEngine.Grill { engine.grills[index] }
 
     var body: some View {
-        let canDrop = game.selected.map { engine.canMove(from: $0, toGrill: index) } ?? false
+        let canDrop = (game.drag?.spot ?? game.selected).map { engine.canMove(from: $0, toGrill: index) } ?? false
         VStack(spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
@@ -154,6 +212,7 @@ struct GrillView: View {
                 }
             }
             .frame(height: 64)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(GrillSortView.board)) } action: { game.grillFrames[index] = $0 }
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(canDrop ? Color.orange : .clear, lineWidth: 3)
@@ -203,12 +262,29 @@ struct GrillView: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
+        .opacity(game.drag?.spot == s ? 0 : 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.spring(duration: 0.3)) { game.tap(s) } }
+        .gesture(dragGesture(s))
         .accessibilityElement()
         .accessibilityLabel(kind.map { GrillSortView.foodNames[$0] } ?? "Empty spot")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func dragGesture(_ s: GrillSortEngine.Spot) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named(GrillSortView.board))
+            .onChanged { v in game.dragChanged(s, start: v.startLocation, location: v.location) }
+            .onEnded { v in
+                guard let d = game.drag, d.spot == s else { return }
+                if withAnimation(.spring(duration: 0.3), { game.dragEnded(at: v.location) }) { return }
+                // Not allowed here: spring back, then let go.
+                withAnimation(.spring(duration: 0.25)) { game.drag?.location = d.start }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if game.drag?.spot == s { game.drag = nil }
+                }
+            }
     }
 
     private func lid(key: Int) -> some View {

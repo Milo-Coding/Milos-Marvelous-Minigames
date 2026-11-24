@@ -97,4 +97,73 @@ struct GrillSortTests {
         let data = try JSONEncoder().encode(e)
         #expect(try JSONDecoder().decode(Engine.self, from: data) == e)
     }
+
+    @Test func restartDealsTheSameBoardWithFreshBoosters() throws {
+        var e = Engine(difficulty: .easy, seed: 3)
+        let start = e.grills
+        let m = try #require(e.moves().first)
+        try e.move(from: m.0, toGrill: m.1)
+        e.shuffle()
+        e.tick(30)
+        e.restart()
+        #expect(e.grills == start)
+        #expect(e.shufflesLeft == 1)
+        #expect(e.undosLeft == 1)
+        #expect(e.timeLeft == Double(Engine.Config.of(.easy).seconds))
+        #expect(!e.hasStarted)
+    }
+}
+
+@MainActor
+struct GrillSortGameTests {
+    typealias Grill = GrillSortEngine.Grill
+    typealias Spot = GrillSortEngine.Spot
+
+    private func game(_ grills: [Grill]) -> GrillSortGame {
+        let store = SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        store.save(GrillSortEngine(grills: grills), for: GrillSortGame.gameID)
+        let g = GrillSortGame(store: store)
+        g.loadSave()
+        g.resumeSave()
+        return g
+    }
+
+    @Test func dropLandsOnTheSpotOrTheNearestFreeOne() {
+        let g = game([
+            Grill(spots: [0, 1, 2], plates: [], lockKey: nil),
+            Grill(spots: [nil, 3, nil], plates: [], lockKey: nil),
+            Grill(spots: [3, 3, nil], plates: [], lockKey: nil),
+        ])
+        // Spot 1 is taken; spot 2 is nearer than 0 when aiming at 2.
+        #expect(g.drop(Spot(grill: 0, index: 2), onGrill: 1, near: 2))
+        #expect(g.engine?.grills[1].spots == [nil, 3, 2])
+        #expect(g.drop(Spot(grill: 0, index: 0), onGrill: 1, near: 0))
+        #expect(g.engine?.grills[1].spots == [0, 3, 2])
+    }
+
+    @Test func dropOnAFullOrLockedGrillIsRefused() {
+        let g = game([
+            Grill(spots: [0, 1, 2], plates: [], lockKey: nil),
+            Grill(spots: [0, 1, 2], plates: [], lockKey: nil),
+            Grill(spots: [nil, nil, nil], plates: [[0, 1, 2]], lockKey: 0),
+        ])
+        #expect(!g.drop(Spot(grill: 0, index: 0), onGrill: 1, near: 0))
+        #expect(!g.drop(Spot(grill: 0, index: 0), onGrill: 2, near: 0))
+    }
+
+    @Test func pausingStopsDragsAndBlocksNewOnes() {
+        let g = game([
+            Grill(spots: [0, 1, nil], plates: [], lockKey: nil),
+            Grill(spots: [1, 0, nil], plates: [], lockKey: nil),
+        ])
+        let s = Spot(grill: 0, index: 0)
+        g.dragChanged(s, start: .zero, location: CGPoint(x: 5, y: 5))
+        #expect(g.drag?.spot == s)
+        g.pause()
+        #expect(g.isPaused)
+        #expect(g.drag == nil)
+        #expect(!g.canDrag(s))
+        g.resume()
+        #expect(g.canDrag(s))
+    }
 }

@@ -8,6 +8,7 @@ struct DotsAndBoxesView: View {
     @State private var vsComputer = true
     @State private var level: DotsAndBoxesAILevel = .medium
     @AppStorage("dotsAndBoxes.firstMove") private var firstMove: FirstMove = .first
+    @AppStorage("dotsAndBoxes.flipBoard") private var flipEachTurn = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -92,6 +93,8 @@ struct DotsAndBoxesView: View {
                         ForEach(DotsAndBoxesAILevel.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                } else {
+                    FlipBoardToggle(isOn: $flipEachTurn)
                 }
             }
             FirstMoveSection(firstMove: $firstMove, vsComputer: vsComputer)
@@ -170,9 +173,16 @@ struct DotsAndBoxesView: View {
             Spacer(minLength: 0)
         }
         .padding()
+        .flippedForTurn(isFlipped(engine))
         .overlay {
             if engine.isFinished { endCard(engine) }
         }
+    }
+
+    /// Player 2 is up in a 2 Players game with flipping on.
+    private func isFlipped(_ engine: DotsAndBoxesEngine) -> Bool {
+        guard flipEachTurn, case .friend = game.opponent else { return false }
+        return game.player(ofSeat: engine.currentPlayer) == 1
     }
 
     private func scoreCard(player: Int, engine: DotsAndBoxesEngine) -> some View {

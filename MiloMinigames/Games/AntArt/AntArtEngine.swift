@@ -1,46 +1,49 @@
 import Foundation
 
-/// Ant Art: colored Cubes sit in Stacks. Tapping a Stack sends the
-/// same-color Cubes on its top, one Ant each, into the Picture, which fills
-/// one row at a time from the bottom: only the Current Row takes Cubes.
-/// Cubes it can't take yet go to the Waiting Area (5 spots) and move in by
-/// themselves once their color is needed. The game is lost when the Waiting
-/// Area is full and no Stack has a usable Cube on top.
+/// Ant Art: the Picture starts complete. Stacks wait in Lanes, each one color
+/// with a counter. Tapping the front Stack of a Lane moves it into a free spot
+/// in the Waiting Area, and from there its Ants carry off exposed pixels of
+/// its color, one per Ant, until its counter reaches zero and the spot frees
+/// up. Clear the whole Picture. If the Waiting Area is full and none of its
+/// Stacks can reach a pixel of its color, the game is lost.
+///
+/// Time is the UI's business: each `step()` lets every Stack in the Waiting
+/// Area send one Ant.
 struct AntArtEngine: Codable, Equatable, Sendable {
     static let waitingSpots = 5
+    static let laneCount = 4
 
     struct Config: Equatable, Sendable {
         let size: Int
         let colors: Int
-        let stacks: Int
-        /// How far cubes may drift from the order they're needed in.
-        let scramble: Int
+        /// How far Stacks may be dealt out of the order the Picture peels in,
+        /// in pixel layers.
+        let scramble: Double
 
         static func of(_ d: PuzzleDifficulty) -> Config {
             switch d {
-            case .easy: Config(size: 12, colors: 4, stacks: 6, scramble: 6)
-            case .medium: Config(size: 16, colors: 5, stacks: 7, scramble: 10)
-            case .hard: Config(size: 20, colors: 6, stacks: 8, scramble: 14)
+            case .easy: Config(size: 24, colors: 5, scramble: 1)
+            case .medium: Config(size: 32, colors: 7, scramble: 2.5)
+            case .hard: Config(size: 40, colors: 9, scramble: 4)
             }
         }
     }
 
-    /// An sRGB color, 0...1.
     struct RGB: Codable, Equatable, Hashable, Sendable {
-        var r: Double, g: Double, b: Double
+        let r, g, b: Double
     }
 
-    /// Where a tapped Cube went.
-    enum Landing: Equatable, Sendable {
-        case picture(Int)
-        case waiting(Int)
-    }
-
-    /// One Ant trip: a Cube of `color` from Stack `from` to `to`.
-    struct Trip: Equatable, Sendable {
-        let from: Int
+    /// One color and how many of its pixels are still to be carried off.
+    struct Stack: Codable, Equatable, Hashable, Sendable {
         let color: Int
-        let to: Landing
+        var count: Int
+    }
+
+    /// An Ant leaving a Waiting Area spot to carry off a pixel.
+    struct Take: Equatable, Sendable {
+        let spot: Int
+        let pixel: Int
+        let color: Int
     }
 
     let difficulty: PuzzleDifficulty
@@ -48,170 +51,207 @@ struct AntArtEngine: Codable, Equatable, Sendable {
     let subject: String
     let size: Int
     let palette: [RGB]
-    /// The color each pixel needs (nil = background, no Cube needed).
+    /// Each pixel's color (nil = background, nothing to carry off).
     let target: [Int?]
-    private(set) var filled: [Bool]
-    /// Each Stack's Cubes, bottom first.
-    private(set) var stacks: [[Int]]
-    private(set) var waiting: [Int?] = Array(repeating: nil, count: waitingSpots)
+    /// Pixels already carried off.
+    private(set) var removed: [Bool]
+    /// Stacks waiting to be tapped, front first.
+    private(set) var lanes: [[Stack]]
+    /// The Waiting Area: Stacks whose Ants are at work.
+    private(set) var waiting: [Stack?] = Array(repeating: nil, count: waitingSpots)
     private(set) var taps = 0
 
     // MARK: - Setup
 
-    /// A game on a given Picture. Cubes are dealt so the Picture can always
-    /// be finished, then scrambled a little and re-checked.
-    init(difficulty: PuzzleDifficulty, subject: String, size: Int, palette: [RGB], target: [Int?], stackCount: Int, scramble: Int, seed: UInt64) {
+    init(difficulty: PuzzleDifficulty, subject: String, size: Int, palette: [RGB], target: [Int?], scramble: Double, seed: UInt64) {
         self.difficulty = difficulty
         self.subject = subject
         self.size = size
         self.palette = palette
         self.target = target
-        filled = target.map { $0 == nil }
+        removed = target.map { $0 == nil }
         var rng = SeededGenerator(seed: seed)
-        stacks = []
-        var amount = scramble
+        var noise = scramble
+        var tries = 0
         while true {
-            let dealt = Self.deal(target: target, size: size, stackCount: stackCount, scramble: amount, rng: &rng)
-            var trial = self
-            trial.stacks = dealt
-            if trial.solvedGreedily() {
-                stacks = dealt
-                return
-            }
-            amount = max(0, amount - 1)
+            lanes = Self.deal(target: target, size: size, scramble: noise, rng: &rng)
+            if solvedGreedily() { return }
+            tries += 1
+            // A board that keeps failing gets dealt closer to peel order.
+            if tries % 4 == 0 { noise /= 2 }
         }
     }
 
-    /// A game from hand-made Stacks (for tests).
-    init(size: Int, target: [Int?], stacks: [[Int]], palette: [RGB] = []) {
+    /// A game on hand-made Lanes (for tests).
+    init(size: Int, target: [Int?], lanes: [[Stack]], palette: [RGB] = []) {
         difficulty = .easy
-        subject = "?"
+        subject = "🧪"
         self.size = size
-        self.palette = palette
         self.target = target
-        filled = target.map { $0 == nil }
-        self.stacks = stacks
+        self.palette = palette
+        removed = target.map { $0 == nil }
+        self.lanes = lanes
     }
 
-    /// Cubes in the order the Picture needs them (bottom row first), nudged
-    /// out of order by up to `scramble` places, then pushed onto random
-    /// Stacks last-needed first, so every Stack's top is needed soonest.
-    private static func deal(target: [Int?], size: Int, stackCount: Int, scramble: Int, rng: inout SeededGenerator) -> [[Int]] {
-        var order: [Int] = []
-        for row in (0..<size).reversed() {
-            var colors = (0..<size).compactMap { target[row * size + $0] }
-            colors.shuffle(using: &rng)
-            order += colors
-        }
-        if scramble > 0 {
-            for i in order.indices {
-                let j = min(order.count - 1, i + Int.random(in: 0...scramble, using: &rng))
-                order.swapAt(i, j)
+    /// Splits each color into Stacks of 8–30 pixels, orders them by how deep
+    /// in the Picture their pixels sit (plus some noise), and deals them into
+    /// the Lanes in turn.
+    private static func deal(target: [Int?], size: Int, scramble: Double, rng: inout SeededGenerator) -> [[Stack]] {
+        let depth = peelDepth(target: target, size: size)
+        var stacks: [(Stack, Double)] = []
+        let colors = Set(target.compactMap { $0 }).sorted()
+        for c in colors {
+            let pixels = target.indices.filter { target[$0] == c }.sorted { depth[$0] < depth[$1] }
+            var i = 0
+            while i < pixels.count {
+                let left = pixels.count - i
+                var n = left <= 30 ? left : Int.random(in: 8...30, using: &rng)
+                if (1..<8).contains(left - n) { n = left - 8 } // don't leave a tiny last Stack
+                let chunk = pixels[i..<(i + n)]
+                let key = chunk.map { Double(depth[$0]) }.reduce(0, +) / Double(n)
+                stacks.append((Stack(color: c, count: n), key + Double.random(in: 0...max(scramble, 0.001), using: &rng)))
+                i += n
             }
         }
-        var stacks = [[Int]](repeating: [], count: stackCount)
-        for color in order.reversed() {
-            stacks[Int.random(in: 0..<stackCount, using: &rng)].append(color)
+        let ordered = stacks.sorted { $0.1 < $1.1 }.map(\.0)
+        var lanes = [[Stack]](repeating: [], count: laneCount)
+        for (i, s) in ordered.enumerated() { lanes[i % laneCount].append(s) }
+        return lanes
+    }
+
+    /// How many layers in each pixel sits: 0 for pixels touching the outside.
+    static func peelDepth(target: [Int?], size: Int) -> [Int] {
+        var depth = [Int](repeating: Int.max, count: target.count)
+        var queue: [Int] = []
+        for i in target.indices where target[i] != nil {
+            if neighbors(i, size: size).count < 4 || neighbors(i, size: size).contains(where: { target[$0] == nil }) {
+                depth[i] = 0
+                queue.append(i)
+            }
         }
-        return stacks
+        var head = 0
+        while head < queue.count {
+            let i = queue[head]; head += 1
+            for n in neighbors(i, size: size) where target[n] != nil && depth[n] == Int.max {
+                depth[n] = depth[i] + 1
+                queue.append(n)
+            }
+        }
+        return depth.map { $0 == Int.max ? 0 : $0 }
+    }
+
+    private static func neighbors(_ i: Int, size: Int) -> [Int] {
+        let r = i / size, c = i % size
+        var n: [Int] = []
+        if r > 0 { n.append(i - size) }
+        if r < size - 1 { n.append(i + size) }
+        if c > 0 { n.append(i - 1) }
+        if c < size - 1 { n.append(i + 1) }
+        return n
     }
 
     // MARK: - State
 
-    /// The lowest row with an unfilled pixel.
-    var currentRow: Int? {
-        (0..<size).reversed().first { row in (0..<size).contains { !filled[row * size + $0] } }
-    }
-
-    var isWon: Bool { !filled.contains(false) }
-    var isLost: Bool { !isWon && !stacks.indices.contains(where: canTap) }
-    var isFinished: Bool { isWon || isLost }
     var hasStarted: Bool { taps > 0 }
-    var cubesLeft: Int { filled.count { !$0 } }
+    var pixelsLeft: Int { removed.count { !$0 } }
+    var isWon: Bool { pixelsLeft == 0 }
+    /// The Waiting Area is full and none of its Stacks can reach its color.
+    var isLost: Bool {
+        !isWon && waiting.allSatisfy { $0 != nil } && waiting.allSatisfy { !canWork($0!.color) }
+    }
+    var isFinished: Bool { isWon || isLost }
+    var hasFreeSpot: Bool { waiting.contains(nil) }
+    /// Some Stack in the Waiting Area has a pixel to fetch.
+    var isWorking: Bool { waiting.contains { $0.map { canWork($0.color) } ?? false } }
 
-    /// The first unfilled pixel of `color` in the Current Row.
-    func slot(for color: Int) -> Int? {
-        guard let row = currentRow else { return nil }
-        return (0..<size).map { row * size + $0 }.first { !filled[$0] && target[$0] == color }
+    /// A pixel still in the Picture that touches the outside: the edge, the
+    /// background, or a pixel already carried off.
+    func isExposed(_ i: Int) -> Bool {
+        guard !removed[i] else { return false }
+        let r = i / size, c = i % size
+        if r == 0 || c == 0 || r == size - 1 || c == size - 1 { return true }
+        return removed[i - 1] || removed[i + 1] || removed[i - size] || removed[i + size]
     }
 
-    /// The color and count of the same-color run on top of a Stack.
-    func topRun(_ stack: Int) -> (color: Int, count: Int)? {
-        guard let top = stacks[stack].last else { return nil }
-        let run = stacks[stack].reversed().prefix { $0 == top }.count
-        return (top, run)
+    func canWork(_ color: Int) -> Bool {
+        target.indices.contains { target[$0] == color && isExposed($0) }
     }
 
-    /// A Stack can be tapped if its top Cube has somewhere to go.
-    func canTap(_ stack: Int) -> Bool {
-        guard let top = stacks[stack].last else { return false }
-        return slot(for: top) != nil || waiting.contains(nil)
+    func canTap(_ lane: Int) -> Bool {
+        !isFinished && hasFreeSpot && lanes.indices.contains(lane) && !lanes[lane].isEmpty
     }
 
-    // MARK: - Moves
+    // MARK: - Play
 
-    /// Sends the top run of `stack`, Cube by Cube, while each one has
-    /// somewhere to go. Returns the Ant trips, then lets waiting Cubes in.
+    /// Moves a Lane's front Stack into the first free spot; returns the spot.
     @discardableResult
-    mutating func tap(_ stack: Int) -> [Trip] {
-        guard !isFinished, stacks.indices.contains(stack), canTap(stack), let run = topRun(stack) else { return [] }
-        var trips: [Trip] = []
-        for _ in 0..<run.count {
-            if let p = slot(for: run.color) {
-                filled[p] = true
-                trips.append(Trip(from: stack, color: run.color, to: .picture(p)))
-            } else if let w = waiting.firstIndex(of: nil) {
-                waiting[w] = run.color
-                trips.append(Trip(from: stack, color: run.color, to: .waiting(w)))
+    mutating func tap(_ lane: Int) -> Int? {
+        guard canTap(lane), let spot = waiting.firstIndex(of: nil) else { return nil }
+        waiting[spot] = lanes[lane].removeFirst()
+        taps += 1
+        return spot
+    }
+
+    /// Where an Ant from `spot` starts, in pixel units below the Picture.
+    private func anchor(_ spot: Int) -> (x: Double, y: Double) {
+        ((Double(spot) + 0.5) * Double(size) / Double(Self.waitingSpots), Double(size) + 2)
+    }
+
+    /// Every Stack in the Waiting Area sends one Ant to the nearest exposed
+    /// pixel of its color.
+    @discardableResult
+    mutating func step() -> [Take] {
+        guard !isFinished else { return [] }
+        var takes: [Take] = []
+        for spot in waiting.indices {
+            guard let stack = waiting[spot] else { continue }
+            let a = anchor(spot)
+            let pick = target.indices
+                .filter { target[$0] == stack.color && isExposed($0) }
+                .min { p, q in
+                    let dp = pow(Double(p % size) + 0.5 - a.x, 2) + pow(Double(p / size) + 0.5 - a.y, 2)
+                    let dq = pow(Double(q % size) + 0.5 - a.x, 2) + pow(Double(q / size) + 0.5 - a.y, 2)
+                    return dp < dq
+                }
+            guard let pixel = pick else { continue }
+            removed[pixel] = true
+            takes.append(Take(spot: spot, pixel: pixel, color: stack.color))
+            waiting[spot]!.count -= 1
+            if waiting[spot]!.count == 0 { waiting[spot] = nil }
+        }
+        return takes
+    }
+
+    // MARK: - Solvability
+
+    /// Plays it through with `greedyTap`, letting Ants work in between.
+    func solvedGreedily() -> Bool {
+        var e = self
+        var guardSteps = 0
+        while !e.isFinished, guardSteps < 100_000 {
+            guardSteps += 1
+            if let lane = e.greedyTap() {
+                e.tap(lane)
+            } else if e.isWorking {
+                e.step()
+            } else if let lane = e.lanes.indices.first(where: { e.canTap($0) }) {
+                e.tap(lane) // nothing better to do
             } else {
                 break
             }
-            stacks[stack].removeLast()
-            drainWaiting()
-        }
-        taps += 1
-        return trips
-    }
-
-    /// Waiting Cubes move into the Picture whenever the Current Row needs them.
-    private mutating func drainWaiting() {
-        var moved = true
-        while moved {
-            moved = false
-            for w in waiting.indices {
-                guard let c = waiting[w], let p = slot(for: c) else { continue }
-                filled[p] = true
-                waiting[w] = nil
-                moved = true
-            }
-        }
-    }
-
-    // MARK: - Solver
-
-    /// Plays greedily: prefer runs that fit the Current Row entirely, then
-    /// those that waste the fewest Waiting spots. Used to check deals.
-    func solvedGreedily() -> Bool {
-        var e = self
-        while !e.isFinished {
-            guard let s = e.greedyTap() else { return false }
-            e.tap(s)
         }
         return e.isWon
     }
 
+    /// A Lane worth tapping now: one whose front color has an exposed pixel,
+    /// preferring the color with the most exposed. Nil means wait.
     func greedyTap() -> Int? {
-        let options = stacks.indices.filter(canTap)
-        guard !options.isEmpty, let row = currentRow else { return nil }
-        let free = waiting.count { $0 == nil }
-        // How many Cubes of each color the Current Row still needs.
-        var need: [Int: Int] = [:]
-        for i in (0..<size).map({ row * size + $0 }) where !filled[i] { need[target[i]!, default: 0] += 1 }
-        // Prefer runs that fit the row entirely; then those parking the fewest.
-        func parked(_ s: Int) -> Int {
-            let run = topRun(s)!
-            return min(max(0, run.count - need[run.color, default: 0]), free)
-        }
-        return options.min { (parked($0), -topRun($0)!.count) < (parked($1), -topRun($1)!.count) }
+        guard hasFreeSpot else { return nil }
+        let exposedCount = Dictionary(target.indices.compactMap { isExposed($0) ? (target[$0]!, 1) : nil }, uniquingKeysWith: +)
+        let working = Set(waiting.compactMap { $0?.color })
+        let options = lanes.indices.filter { canTap($0) && exposedCount[lanes[$0][0].color, default: 0] > 0 }
+        // Two Stacks of one color would compete for the same pixels.
+        let fresh = options.filter { !working.contains(lanes[$0][0].color) }
+        return (fresh.isEmpty ? options : fresh).max { exposedCount[lanes[$0][0].color]! < exposedCount[lanes[$1][0].color]! }
     }
 }

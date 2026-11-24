@@ -12,6 +12,7 @@ struct FourInARowView: View {
             },
             makeEngine: { FourInARowEngine() },
             progress: { "\($0.discCount) discs played" },
+            flipsBoard: false,
             marker: { _, color in Circle().fill(color.gradient) },
             board: { session, engine in FourInARowBoardView(session: session, engine: engine) }
         )
