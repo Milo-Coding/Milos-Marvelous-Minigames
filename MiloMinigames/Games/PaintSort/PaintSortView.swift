@@ -210,11 +210,19 @@ struct VialView: View {
             tube.fill(Color.secondary.opacity(0.12))
             VStack(spacing: 0) {
                 ForEach(Array(layers.enumerated().reversed()), id: \.offset) { _, color in
+                    // Flat color so layers of one color read as one block.
                     Rectangle()
-                        .fill(PaintSortView.paints[color % PaintSortView.paints.count].gradient)
+                        .fill(PaintSortView.paints[color % PaintSortView.paints.count])
                         .frame(height: Self.layerHeight)
                         .transition(.opacity)
                 }
+            }
+            // One glassy sheen across the whole vial, not per layer.
+            .overlay {
+                LinearGradient(stops: [.init(color: .white.opacity(0.28), location: 0),
+                                       .init(color: .white.opacity(0.05), location: 0.35),
+                                       .init(color: .black.opacity(0.12), location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
             }
             .clipShape(tube)
             tube.strokeBorder(highlighted ? Color.purple : Color.secondary.opacity(0.6), lineWidth: highlighted ? 3 : 2)
