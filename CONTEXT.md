@@ -45,7 +45,7 @@ A 2 Players option that turns the board to face whoever's turn it is, for playin
 _Avoid_: Rotate, table mode
 
 **Mills**:
-Nine Men's Morris: each side places 9 pieces, then moves them; a side reduced to 2 pieces or with no legal move loses. 50 moves each without a removal is a draw.
+Nine Men's Morris: each side places 9 pieces, then moves them; a side reduced to 2 pieces or with no legal move loses. 50 moves each without a removal is a draw, and so is accepting the Draw Offer.
 _Avoid_: Morris, Nine Men's Morris (as the title)
 
 **Mill**:
@@ -53,6 +53,9 @@ Three of one side's pieces in a line on the Mills board; forming one lets that s
 
 **Flying**:
 The Mills rule that a side down to 3 pieces may move a piece to any empty point.
+
+**Draw Offer**:
+In Mills, made once per game on the move that leaves both sides with 3 pieces (all pieces placed). Play pauses until it's answered: accepting ends the game as a draw, declining plays on to the finish. The computer always accepts, so vs the computer the person decides.
 
 ### Match Three
 

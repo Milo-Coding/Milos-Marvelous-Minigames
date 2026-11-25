@@ -6,7 +6,7 @@ struct MillsView: View {
     var body: some View {
         TwoPlayerGameView(
             title: "Mills",
-            rules: "Place your 9 pieces, then move them along the lines. Three in a line is a mill: remove one of the other side's pieces (pieces in a mill are safe while others aren't). Down to 3 pieces, you can fly anywhere. A side left with 2 pieces, or with no move, loses. 50 moves each without a removal is a draw.",
+            rules: "Place your 9 pieces, then move them along the lines. Three in a line is a mill: remove one of the other side's pieces (pieces in a mill are safe while others aren't). Down to 3 pieces, you can fly anywhere. A side left with 2 pieces, or with no move, loses. When both sides are down to 3, you're offered a draw; turn it down and it's a fight to the finish. 50 moves each without a removal is also a draw.",
             session: TwoPlayerSession<MillsEngine>(gameID: Self.gameID) { engine, level, seed in
                 MillsAI.move(in: engine, level: level, seed: seed)
             },
@@ -74,6 +74,12 @@ struct MillsBoardView: View {
         .sensoryFeedback(.selection, trigger: engine.moveCount)
         .sensoryFeedback(.warning, trigger: pending != nil) { _, new in new }
         .onChange(of: engine.moveCount) { selected = nil; pending = nil }
+        .alert("Both sides are down to 3", isPresented: .constant(engine.isDrawOffered)) {
+            Button("Draw") { withAnimation { session.update { $0.answerDrawOffer(accept: true) } } }
+            Button("Keep Playing", role: .cancel) { session.update { $0.answerDrawOffer(accept: false) } }
+        } message: {
+            Text(session.vsComputer ? "The computer will take a draw. Call it one?" : "Call it a draw?")
+        }
     }
 
     private var hint: String {

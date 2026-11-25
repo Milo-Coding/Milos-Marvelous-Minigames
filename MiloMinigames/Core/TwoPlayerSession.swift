@@ -42,6 +42,13 @@ protocol TwoPlayerEngine: TurnBasedEngine where PlayerID == Int {
     var hasStarted: Bool { get }
     /// The winning seat; nil while playing or on a draw.
     var winner: Int? { get }
+    /// Play is paused on a question for the players (Mills' draw offer);
+    /// nobody, the computer included, can move until it's answered.
+    var isAwaitingDecision: Bool { get }
+}
+
+extension TwoPlayerEngine {
+    var isAwaitingDecision: Bool { false }
 }
 
 /// UI-side state for any two-player board game: the opponent, which seat
@@ -154,12 +161,12 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
     func name(ofSeat seat: Int) -> String { Self.name(ofPlayer: player(ofSeat: seat), opponent: opponent) }
 
     var isComputerTurn: Bool {
-        guard vsComputer, let engine, !engine.isFinished else { return false }
+        guard vsComputer, let engine, !engine.isFinished, !engine.isAwaitingDecision else { return false }
         return player(ofSeat: engine.currentPlayer) == 1
     }
 
     var canHumanMove: Bool {
-        guard let engine, !engine.isFinished else { return false }
+        guard let engine, !engine.isFinished, !engine.isAwaitingDecision else { return false }
         return !isComputerTurn && !isThinking
     }
 
@@ -192,6 +199,16 @@ final class TwoPlayerSession<Engine: TwoPlayerEngine> {
         persist()
         startAIIfNeeded()
         return true
+    }
+
+    /// Changes the game outside a move (answering Mills' draw offer), then
+    /// saves and lets the computer play if it's now its turn.
+    func update(_ change: (inout Engine) -> Void) {
+        guard var engine else { return }
+        change(&engine)
+        self.engine = engine
+        persist()
+        startAIIfNeeded()
     }
 
     func startAIIfNeeded() {

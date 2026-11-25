@@ -90,11 +90,76 @@ struct MillsTests {
         #expect(e.moveCount == Engine.quietMoveLimit)
     }
 
+    /// Seat 0 (0, 1, 5) is flying; seat 1 has 4. Flying 5 -> 2 closes 0-1-2.
+    private func fourAgainstThree() -> Engine {
+        Engine(points: board([0: 0, 1: 0, 5: 0, 9: 1, 13: 1, 20: 1, 22: 1]), inHand: [0, 0], currentPlayer: 0)
+    }
+
+    @Test func threeAgainstThreeOffersADraw() throws {
+        var e = fourAgainstThree()
+        try e.apply(Move(from: 5, to: 2, remove: 9))
+        #expect(e.isDrawOffered)
+        #expect(!e.isFinished)
+        #expect(e.legalMoves().isEmpty)
+        #expect(throws: Engine.MoveError.drawOffered) { try e.apply(Move(from: 13, to: 3)) }
+    }
+
+    @Test func acceptingTheOfferIsADraw() throws {
+        var e = fourAgainstThree()
+        try e.apply(Move(from: 5, to: 2, remove: 9))
+        e.answerDrawOffer(accept: true)
+        #expect(e.isDraw)
+        #expect(e.isFinished)
+        #expect(e.winner == nil)
+    }
+
+    @Test func decliningPlaysOnWithoutAnotherOffer() throws {
+        var e = fourAgainstThree()
+        try e.apply(Move(from: 5, to: 2, remove: 9))
+        e.answerDrawOffer(accept: false)
+        #expect(!e.isDrawOffered)
+        #expect(e.currentPlayer == 1)
+        try e.apply(Move(from: 13, to: 3))
+        try e.apply(Move(from: 2, to: 5))
+        #expect(!e.isDrawOffered)
+        #expect(!e.isFinished)
+        #expect(!e.legalMoves().isEmpty)
+    }
+
+    @Test func threeOnBoardWhilePlacingIsNoOffer() throws {
+        var e = Engine(points: board([0: 0, 1: 0, 9: 1, 13: 1, 20: 1, 22: 1]), inHand: [1, 2], currentPlayer: 0)
+        try e.apply(Move(to: 2, remove: 9))
+        #expect(e.onBoard(0) == 3 && e.onBoard(1) == 3)
+        #expect(!e.isDrawOffered)
+        #expect(!e.legalMoves().isEmpty)
+    }
+
+    @Test func oldSavesAtThreeAgainstThreeGetNoOffer() throws {
+        // A save from before the offer existed has no drawOffer key.
+        var e = fourAgainstThree()
+        try e.apply(Move(from: 5, to: 2, remove: 9))
+        e.answerDrawOffer(accept: false)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(e)) as? [String: Any])
+        json["drawOffer"] = nil
+        var old = try JSONDecoder().decode(Engine.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(!old.isDrawOffered)
+        try old.apply(Move(from: 13, to: 3))
+        #expect(!old.isDrawOffered)
+    }
+
+    @Test func aiScoresAnOfferAsADraw() throws {
+        var e = fourAgainstThree()
+        try e.apply(Move(from: 5, to: 2, remove: 9))
+        var search = MillsAI.Search(limit: .max)
+        #expect(search.negamax(e, depth: 3, alpha: -Int.max, beta: Int.max) == 0)
+    }
+
     @Test(arguments: [AILevel.easy, .medium, .hard])
     func aiAlwaysPlaysLegalMoves(level: AILevel) throws {
         var e = Engine()
         var turns = 0
         while !e.isFinished && turns < 30 {
+            if e.isDrawOffered { e.answerDrawOffer(accept: false) }
             let m = MillsAI.move(in: e, level: level, seed: UInt64(turns))
             #expect(e.legalMoves().contains(m))
             try e.apply(m)
@@ -112,11 +177,56 @@ struct MillsTests {
         for seed in UInt64(0)..<2 {
             var e = Engine()
             while !e.isFinished {
+                if e.isDrawOffered { e.answerDrawOffer(accept: false); continue }
                 let level: AILevel = e.currentPlayer == 0 ? .easy : .hard
                 try e.apply(MillsAI.move(in: e, level: level, seed: seed &+ UInt64(e.moveCount)))
             }
             if e.winner == 1 { hardWins += 1 }
         }
         #expect(hardWins == 2)
+    }
+}
+
+@MainActor
+struct MillsDrawOfferSessionTests {
+    private func session(_ store: SaveStore) -> TwoPlayerSession<MillsEngine> {
+        TwoPlayerSession(gameID: MillsView.gameID, store: store, aiDelay: .zero) { e, level, seed in
+            MillsAI.move(in: e, level: level, seed: seed)
+        }
+    }
+
+    private func fourAgainstThree() -> MillsEngine {
+        MillsEngine(points: (0..<24).map { [0: 0, 1: 0, 5: 0, 9: 1, 13: 1, 20: 1, 22: 1][$0] }, inHand: [0, 0], currentPlayer: 0)
+    }
+
+    @Test func offerPausesPlaySavesAndResumes() throws {
+        let store = SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let s = session(store)
+        s.newGame(fourAgainstThree(), opponent: .friend, firstMove: .first, player1Seat: 0)
+        #expect(s.play(.init(from: 5, to: 2, remove: 9)))
+        let offered = try #require(s.engine)
+        #expect(offered.isDrawOffered)
+        #expect(!s.canHumanMove)
+
+        let reopened = session(store)
+        reopened.loadSave()
+        reopened.resumeSave()
+        #expect(reopened.engine == offered)
+        reopened.update { $0.answerDrawOffer(accept: true) }
+        #expect(reopened.resultTitle == "It's a Draw")
+        #expect(!store.hasSave(for: MillsView.gameID))
+    }
+
+    @Test func computerWaitsForTheAnswerThenPlays() async throws {
+        let store = SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let s = session(store)
+        s.newGame(fourAgainstThree(), opponent: .computer(.easy), firstMove: .first, player1Seat: 0)
+        #expect(s.play(.init(from: 5, to: 2, remove: 9)))
+        #expect(!s.isComputerTurn)
+        await s.waitForComputer()
+        #expect(s.engine?.moveCount == 1)
+        s.update { $0.answerDrawOffer(accept: false) }
+        await s.waitForComputer()
+        #expect(s.engine?.moveCount == 2)
     }
 }
