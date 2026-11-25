@@ -56,7 +56,8 @@ enum MillsAI {
         mutating func negamax(_ engine: Engine, depth: Int, alpha: Int, beta: Int) -> Int {
             nodes += 1
             if let w = engine.winner { return w == engine.currentPlayer ? winScore + depth : -winScore - depth }
-            if engine.isFinished { return 0 }
+            // A draw offer counts as a draw: the computer always accepts one.
+            if engine.isFinished || engine.isDrawOffered { return 0 }
             if depth == 0 || outOfTime { return evaluate(engine) }
             var alpha = alpha
             var best = -Int.max

@@ -4,7 +4,9 @@ import Foundation
 /// along the lines to a neighboring point. Three in a line is a Mill, and
 /// forming one removes an enemy piece (not one in a Mill, unless every enemy
 /// piece is in one). A side down to 3 pieces may fly to any empty point. A
-/// side left with 2 pieces, or with no legal move, loses.
+/// side left with 2 pieces, or with no legal move, loses. When both sides
+/// are down to 3 (every piece placed), a draw is offered once; declining it
+/// plays on.
 ///
 /// Points are numbered 0...23, outer square first, top to bottom, left to
 /// right. Seat 0 moves first. A move is one whole turn: the placement or
@@ -26,7 +28,14 @@ struct MillsEngine: TwoPlayerEngine {
     }
 
     enum MoveError: Error, Equatable {
-        case gameFinished, illegal
+        case gameFinished, illegal, drawOffered
+    }
+
+    /// The one-time draw offer when both sides are down to 3 pieces.
+    enum DrawOffer: String, Codable, Sendable {
+        /// Waiting on an answer; no move can be played.
+        case pending
+        case accepted, declined
     }
 
     /// The 16 lines of three.
@@ -66,6 +75,8 @@ struct MillsEngine: TwoPlayerEngine {
     private(set) var winner: Int?
     private(set) var quietMoves = 0
     private(set) var moveCount = 0
+    /// nil until both sides reach 3 pieces (and in saves from before the offer existed).
+    private(set) var drawOffer: DrawOffer?
 
     init() {}
 
@@ -77,8 +88,20 @@ struct MillsEngine: TwoPlayerEngine {
     }
 
     var hasStarted: Bool { moveCount > 0 }
-    var isDraw: Bool { winner == nil && quietMoves >= Self.quietMoveLimit }
+    var isDraw: Bool { winner == nil && (quietMoves >= Self.quietMoveLimit || drawOffer == .accepted) }
     var isFinished: Bool { winner != nil || isDraw }
+    var isDrawOffered: Bool { drawOffer == .pending }
+    var isAwaitingDecision: Bool { isDrawOffered }
+
+    /// Every piece is placed and both sides have exactly 3 left.
+    var isThreeAgainstThree: Bool { inHand == [0, 0] && onBoard(0) == 3 && onBoard(1) == 3 }
+
+    /// Settles a pending draw offer: accepting ends the game as a draw,
+    /// declining plays on with no further offer.
+    mutating func answerDrawOffer(accept: Bool) {
+        guard isDrawOffered else { return }
+        drawOffer = accept ? .accepted : .declined
+    }
 
     func onBoard(_ seat: Int) -> Int { points.count { $0 == seat } }
     func isPlacing(_ seat: Int) -> Bool { inHand[seat] > 0 }
@@ -123,7 +146,7 @@ struct MillsEngine: TwoPlayerEngine {
     }
 
     func legalMoves() -> [Move] {
-        guard !isFinished else { return [] }
+        guard !isFinished, !isDrawOffered else { return [] }
         let seat = currentPlayer
         return plainMoves(for: seat).flatMap { m -> [Move] in
             guard formsMill(from: m.from, to: m.to, seat: seat) else { return [Move(from: m.from, to: m.to)] }
@@ -137,6 +160,7 @@ struct MillsEngine: TwoPlayerEngine {
 
     mutating func apply(_ move: Move) throws {
         guard !isFinished else { throw MoveError.gameFinished }
+        guard !isDrawOffered else { throw MoveError.drawOffered }
         let seat = currentPlayer
         guard points[move.to] == nil, destinations(from: move.from, seat: seat).contains(move.to) else {
             throw MoveError.illegal
@@ -166,6 +190,8 @@ struct MillsEngine: TwoPlayerEngine {
             next.winner = seat
         } else if next.plainMoves(for: enemy).isEmpty {
             next.winner = seat
+        } else if next.drawOffer == nil, next.isThreeAgainstThree, !isThreeAgainstThree {
+            next.drawOffer = .pending
         }
         self = next
     }

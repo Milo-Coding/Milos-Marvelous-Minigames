@@ -195,7 +195,6 @@ struct AntArtBoard: View {
             if engine.isWon {
                 Text(engine.subject).font(.system(size: 96))
                 Text("Cleared!").font(.largeTitle.bold())
-                Text("Cleared \(engine.subject) in \(engine.taps) taps").foregroundStyle(.secondary)
             } else {
                 Text("Stuck!").font(.largeTitle.bold())
                 Text("Every waiting spot is full and none can reach its color.")
