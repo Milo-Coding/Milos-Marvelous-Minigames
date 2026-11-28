@@ -8,6 +8,6 @@ enum GameRegistry {
         SudokuDescriptor(), MatchThreeDescriptor(), DotsAndBoxesDescriptor(),
         TicTacToeDescriptor(), FourInARowDescriptor(), MillsDescriptor(),
         GrillSortDescriptor(), AntArtDescriptor(), JamBusterDescriptor(),
-        PaintSortDescriptor(),
+        PaintSortDescriptor(), GridBlastDescriptor(), StackFallDescriptor(),
     ]
 }

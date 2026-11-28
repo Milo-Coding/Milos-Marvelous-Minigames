@@ -128,3 +128,41 @@ _Avoid_: Water sort, color sort
 **Vial**:
 A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
+
+### Scored games
+
+Grid Blast and Stack Fall have no end to reach: they're played for score. Easy/Medium/Hard change how pieces are dealt (Grid Blast) or how fast they fall (Stack Fall), and each difficulty keeps its own Best.
+
+**Best**:
+The highest score reached in a scored Minigame on one difficulty. A finished game that beats it shows "New Best!".
+_Avoid_: High score, record
+
+**Grid Blast**:
+Drag pieces from the Tray onto an 8×8 grid; a full row or column clears. Pieces never turn. The game ends when nothing left in the Tray fits.
+_Avoid_: Block Blast (another app's name)
+
+**Tray**:
+The 3 Grid Blast pieces waiting to be placed. A new Tray is dealt once all 3 are placed; on Easy at least one of them always fits.
+_Avoid_: Hand, queue
+
+**Streak**:
+Grid Blast placements in a row that each clear something. Every clear is multiplied by the Streak (×2, ×3…); a placement that clears nothing resets it.
+_Avoid_: Combo (Match Three says Cascade)
+
+**Stack Fall**:
+Four-block pieces fall into the Well; full rows clear and every 10 rows the pieces fall faster. The game ends when a new piece has no room to appear.
+_Avoid_: Tetris (trademark)
+
+**Well**:
+The 10-wide, 20-tall Stack Fall board.
+_Avoid_: Board, matrix, playfield
+
+**Bag**:
+Stack Fall deals all seven pieces in a shuffled order before any repeats, so no piece is missing for long.
+
+**Hold**:
+Keeps one Stack Fall piece for later, swapping it with the falling one; once per piece.
+
+**Ghost**:
+The outline in the Well showing where the falling piece would land.
+_Avoid_: Shadow, preview
