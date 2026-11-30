@@ -147,7 +147,7 @@ _Avoid_: Streak (that's Grid Blast)
 
 ### Scored games
 
-Grid Blast and Stack Fall have no end to reach: they're played for score. Easy/Medium/Hard change how pieces are dealt (Grid Blast) or how fast they fall (Stack Fall), and each difficulty keeps its own Best.
+Grid Blast, Stack Fall and Sand Fall have no end to reach: they're played for score. Easy/Medium/Hard change how pieces are dealt (Grid Blast), how fast they fall (Stack Fall) or how many sand colors there are (Sand Fall), and each difficulty keeps its own Best.
 
 **Best**:
 The highest score reached in a scored Minigame on one difficulty. A finished game that beats it shows "New Best!".
@@ -182,3 +182,19 @@ Keeps one Stack Fall piece for later, swapping it with the falling one; once per
 **Ghost**:
 The outline in the Well showing where the falling piece would land.
 _Avoid_: Shadow, preview
+
+**Sand Fall**:
+Four-block pieces of one color fall into the Well and crumble into sand when they land. When one color's sand reaches from the left wall to the right wall, all of that connected sand clears. Every 5 bands the pieces fall faster. Easy, Medium and Hard use 3, 4 and 5 colors. The game ends when a new piece has no room to appear. Sand Fall has no Hold and no Ghost.
+_Avoid_: Sandtrix (another game's name)
+
+**Grain**:
+One speck of Sand Fall sand. Each block of a piece is 6×6 grains. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
+_Avoid_: Pixel, particle
+
+**Band**:
+A patch of one color's sand that touches both walls of the Sand Fall Well, connected through sides or corners. It clears at once and scores one point per grain.
+_Avoid_: Line, row
+
+**Chain**:
+In Sand Fall, the bands cleared since the last piece landed. Each band's points are multiplied by its place in the Chain (×1, ×2, ×3…).
+_Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
