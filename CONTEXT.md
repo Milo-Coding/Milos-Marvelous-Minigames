@@ -129,6 +129,22 @@ _Avoid_: Water sort, color sort
 A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
 
+### Word Guess
+
+**Word Guess**:
+Find the hidden word in 6 tries. Every guess must be a real word, and each letter is marked green (right spot), yellow (in the word, another spot) or gray (not in the word). A letter is only marked as many times as the hidden word holds it. Easy, Medium and Hard use 4, 5 and 6 letters. Every game is a new word; nothing is tied to the date.
+_Avoid_: Wordle (trademark)
+
+**Answer List**:
+The common words Word Guess picks the hidden word from. A guess is checked against the much larger Allowed List.
+
+**Allowed List**:
+Every word a guess may be: Webster's Second International (public domain) plus its -s/-ed/-ing forms, built by `tools/make_word_lists.swift`.
+
+**Win Run**:
+Word Guess games won in a row on one difficulty; a loss resets it. Shown with Played, Win % and the longest Win Run when a game ends.
+_Avoid_: Streak (that's Grid Blast)
+
 ### Scored games
 
 Grid Blast and Stack Fall have no end to reach: they're played for score. Easy/Medium/Hard change how pieces are dealt (Grid Blast) or how fast they fall (Stack Fall), and each difficulty keeps its own Best.
