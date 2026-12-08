@@ -170,7 +170,7 @@ Four-block pieces fall into the Well; full rows clear and every 10 rows the piec
 _Avoid_: Tetris (trademark)
 
 **Well**:
-The 10-wide, 20-tall Stack Fall board.
+The board pieces fall into: 10 wide and 20 tall in Stack Fall, 15 wide and 30 tall in Sand Fall.
 _Avoid_: Board, matrix, playfield
 
 **Bag**:
@@ -188,7 +188,7 @@ Four-block pieces of one color fall into the Well and crumble into sand when the
 _Avoid_: Sandtrix (another game's name)
 
 **Grain**:
-One speck of Sand Fall sand. Each block of a piece is 6×6 grains. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
+One speck of Sand Fall sand. Each block of a piece is 4×4 grains. A grain falls straight down, or slides diagonally only where it could keep falling, so piles stay steep and one piece's sand can't spread from wall to wall by itself. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
 _Avoid_: Pixel, particle
 
 **Band**:

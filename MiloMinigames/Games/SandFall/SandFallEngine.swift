@@ -1,16 +1,19 @@
 import Foundation
 
-/// Sand Fall: four-block pieces of one color fall into a 10×20 Well. A piece
-/// that lands crumbles into sand, 6×6 grains per block, which slides and
+/// Sand Fall: four-block pieces of one color fall into a 15×30 Well. A piece
+/// that lands crumbles into sand, 4×4 grains per block, which slides and
 /// settles. When one color's sand reaches from the left wall to the right
 /// wall, all of that connected sand clears. Every 5 bands the pieces fall
 /// faster; the game ends when a new piece has no room to appear.
 struct SandFallEngine: Codable, Equatable, Sendable {
     typealias Kind = StackFallEngine.Kind
 
-    static let columns = 10
-    static let rows = 20
-    static let grainsPerCell = 6
+    /// Small pieces in a wide Well: a piece holds too little sand to spread
+    /// from wall to wall on its own, so dropping every piece in the middle
+    /// doesn't keep clearing bands.
+    static let columns = 15
+    static let rows = 30
+    static let grainsPerCell = 4
     /// The Well in grains.
     static let width = columns * grainsPerCell
     static let height = rows * grainsPerCell
@@ -21,6 +24,10 @@ struct SandFallEngine: Codable, Equatable, Sendable {
     /// Seconds per step of sand: each loose grain moves one grain a step.
     static let sandStep = 1.0 / 120
     static let bandsPerLevel = 5
+    /// Which set of rules this engine plays. 2: the 15-wide Well with 4×4
+    /// grain blocks and steeper sand. Older Bests are cleared, and older
+    /// Saves don't load since they lack `rulesVersion`.
+    static let rules = 2
     static let previewCount = 2
 
     /// A grain byte: the low 3 bits are the color (1…5, 0 is empty), the
@@ -57,11 +64,12 @@ struct SandFallEngine: Codable, Equatable, Sendable {
             kind.cells(rotation: rotation).map { (col + $0.col, y + $0.row * SandFallEngine.grainsPerCell) }
         }
 
+        /// A new piece, centered at the top of the Well.
         static func spawn(_ next: Next) -> Piece {
+            let mid = SandFallEngine.columns / 2
             switch next.kind {
-            case .i: Piece(kind: next.kind, color: next.color, col: 3, y: -SandFallEngine.grainsPerCell)
-            case .o: Piece(kind: next.kind, color: next.color, col: 4, y: 0)
-            default: Piece(kind: next.kind, color: next.color, col: 3, y: 0)
+            case .i: return Piece(kind: next.kind, color: next.color, col: mid - 2, y: -SandFallEngine.grainsPerCell)
+            default: return Piece(kind: next.kind, color: next.color, col: mid - 1, y: 0)
             }
         }
     }
@@ -77,6 +85,7 @@ struct SandFallEngine: Codable, Equatable, Sendable {
     }
 
     let difficulty: PuzzleDifficulty
+    private(set) var rulesVersion = Self.rules
     /// Row by row from the top, `width` grains a row.
     private(set) var grains: [UInt8]
     private(set) var active: Piece
@@ -315,7 +324,7 @@ struct SandFallEngine: Codable, Equatable, Sendable {
     // MARK: - Sand
 
     /// Moves every loose grain one step: straight down if it can, else
-    /// diagonally down to either side. Returns whether anything moved.
+    /// diagonally down to either side where there's a drop. Returns whether anything moved.
     @discardableResult
     mutating func stepSand() -> Bool {
         let w = Self.width
@@ -330,6 +339,11 @@ struct SandFallEngine: Codable, Equatable, Sendable {
             for b in blocks where x / n == b.col && y >= b.y && y < b.y + n { return false }
             return true
         }
+        // A grain only slides diagonally where it could keep falling, so
+        // piles keep a steep slope instead of spreading flat across the Well.
+        func slides(_ x: Int, _ y: Int) -> Bool {
+            open(x, y + 1) && (y + 2 >= Self.height || open(x, y + 2))
+        }
         for y in stride(from: Self.height - 2, through: 0, by: -1) {
             for i in 0..<w {
                 let x = leftFirst ? i : w - 1 - i
@@ -340,9 +354,9 @@ struct SandFallEngine: Codable, Equatable, Sendable {
                     to = x
                 } else {
                     let first = rng.next() & 1 == 0 ? -1 : 1
-                    if open(x + first, y + 1) {
+                    if slides(x + first, y) {
                         to = x + first
-                    } else if open(x - first, y + 1) {
+                    } else if slides(x - first, y) {
                         to = x - first
                     }
                 }

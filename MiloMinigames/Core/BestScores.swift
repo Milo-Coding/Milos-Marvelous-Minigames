@@ -22,4 +22,14 @@ struct BestScores {
         defaults.set(score, forKey: key(gameID, difficulty))
         return true
     }
+
+    /// Clears a Minigame's Bests once when its rules change enough that old
+    /// scores can't be compared, e.g. `rules: 2` the first time a game runs
+    /// with its second set of rules.
+    func resetIfRulesChanged(for gameID: String, rules: Int) {
+        let key = "\(gameID).bestRules"
+        guard defaults.integer(forKey: key) < rules else { return }
+        for d in PuzzleDifficulty.allCases { defaults.removeObject(forKey: self.key(gameID, d)) }
+        defaults.set(rules, forKey: key)
+    }
 }
