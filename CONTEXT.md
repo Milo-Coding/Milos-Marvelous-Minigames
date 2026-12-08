@@ -198,3 +198,30 @@ _Avoid_: Line, row
 **Chain**:
 In Sand Fall, the bands cleared since the last piece landed. Each band's points are multiplied by its place in the Chain (×1, ×2, ×3…).
 _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
+
+### Hero defense
+
+Bow Rider shares its rules with the hero defense Minigames to come: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Harder difficulties send more, tougher enemies.
+
+**Bow Rider**:
+The hero defense Minigame with a mounted archer who shoots the nearest enemy in range on its own. Enemies drop gold, picked up by riding over it.
+
+**Hero**:
+The one character the player moves in a hero defense Minigame, by dragging anywhere (a floating joystick). It fights on its own. A Hero that falls comes back at the Base after 5 seconds.
+_Avoid_: Player, character, unit
+
+**Base**:
+The walled tower in the middle of the field. Enemies walk in from the edges to attack it; when it falls the game ends.
+_Avoid_: Castle, town, core
+
+**Pad**:
+A circle beside the Base for one upgrade: Archers, Catapult, Frost, Walls or the Hero. Standing on it pours gold in until the next level is paid for; gold already poured in stays there. Levels go up to 6.
+_Avoid_: Shop, slot, button
+
+**Wave**:
+One group of enemies. The next comes 10 seconds after the last is beaten, and beating one pays a little gold. Every fifth Wave brings a Warlord.
+_Avoid_: Round, level
+
+**Warlord**:
+The big, slow enemy that comes with every fifth Wave.
+_Avoid_: Boss (Gate Rush)
