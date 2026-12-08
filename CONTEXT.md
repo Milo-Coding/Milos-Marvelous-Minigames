@@ -198,3 +198,21 @@ _Avoid_: Line, row
 **Chain**:
 In Sand Fall, the bands cleared since the last piece landed. Each band's points are multiplied by its place in the Chain (×1, ×2, ×3…).
 _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
+
+**Arena Draft**:
+The Minigame where the player drafts an Army one Card at a time, then watches it fight a computer Rival's Army on its own. The score is Matches won in a row.
+
+**Army**:
+The units a side has drafted in Arena Draft, with its upgrades. It carries over and grows from Round to Round, and starts empty each Match.
+_Avoid_: Squad (Gate Rush), deck
+
+**Card**:
+One draft choice in Arena Draft, offered in pairs. It brings a band of one unit kind ("+4 Footmen") or upgrades a kind the Army already has (Tougher: more health; Stronger: more damage or healing).
+_Avoid_: Pick (the act of choosing one)
+
+**Rival**:
+The computer side in Arena Draft. It drafts from its own pairs of Cards: at random on Easy, sensibly on Medium, and against the player's Army on Hard. Its units have less health than the player's, more so on easier difficulties, and each new Rival's units are hardier than the last's.
+_Avoid_: Opponent, AI, enemy
+
+**Round** / **Match**:
+A Round is one draft followed by one battle; the side whose Army is wiped out loses a heart, and after 45 seconds the side with more health left wins. A Match lasts until one side has lost all three hearts. Three picks start a Match, two come before each later Round, and the side that lost the last Round gets one more.
