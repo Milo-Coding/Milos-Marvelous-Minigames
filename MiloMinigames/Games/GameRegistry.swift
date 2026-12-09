@@ -9,6 +9,7 @@ enum GameRegistry {
         TicTacToeDescriptor(), FourInARowDescriptor(), MillsDescriptor(),
         GrillSortDescriptor(), AntArtDescriptor(), JamBusterDescriptor(),
         PaintSortDescriptor(), GridBlastDescriptor(), StackFallDescriptor(),
-        SandFallDescriptor(), WordGuessDescriptor(), ArenaDraftDescriptor(),
+        SandFallDescriptor(), WordGuessDescriptor(), GateRushDescriptor(),
+        BowRiderDescriptor(), IceSurviveDescriptor(), ArenaDraftDescriptor(),
     ]
 }
