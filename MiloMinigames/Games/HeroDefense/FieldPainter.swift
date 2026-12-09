@@ -77,7 +77,7 @@ struct FieldPainter {
     private func paintFrost() {
         let frost = engine.level(.frost)
         guard frost > 0 else { return }
-        let r = 26 + 6 * Double(frost)
+        let r = engine.frostRadius()
         let ring = Path(ellipseIn: camera.rect(Engine.baseX, Engine.baseY, r))
         ctx.fill(ring, with: .color(.cyan.opacity(0.10)))
         ctx.stroke(ring, with: .color(.cyan.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
@@ -94,7 +94,8 @@ struct FieldPainter {
             }
             let r = Engine.padRadius
             let circle = Path(ellipseIn: camera.rect(pad.x, pad.y, r))
-            ctx.fill(circle, with: .color(.white.opacity(locked ? 0.35 : 0.75)))
+            // A Pad resting after a level-up is dimmed until it takes more.
+            ctx.fill(circle, with: .color(.white.opacity(locked || pad.rest > 0 ? 0.35 : 0.75)))
             ctx.stroke(circle, with: .color(locked ? .gray : tint.opacity(0.8)),
                        style: StrokeStyle(lineWidth: 2, dash: locked ? [4, 3] : []))
             let price = engine.price(pad)

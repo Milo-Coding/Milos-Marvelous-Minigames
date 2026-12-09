@@ -24,7 +24,12 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// Inside this the Hero heals and, in Ice Survive, banks its Stack.
     static let homeRadius = 22.0
     static let padRadius = 5.5
-    static let maxLevel = 6
+    static let maxLevel = 10
+    /// Ice Survive's Base stops at 6: its levels set the Stack and unlock
+    /// the Build Spots.
+    static let baseMaxLevel = 6
+    /// Seconds a Pad rests after a level is bought before it takes more.
+    static let padRest = 0.75
     static let heroRespawn = 5.0
     /// Seconds over which a wave's enemies arrive.
     static let waveSpread = 10.0
@@ -86,6 +91,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         var hp = 0.0
         /// Seconds until a Post throws again.
         var cooldown = 0.0
+        /// Seconds until the Pad takes resources again after a level-up.
+        var rest = 0.0
     }
 
     // MARK: - Enemies
@@ -257,6 +264,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// Waves fully beaten.
     private(set) var wavesSurvived = 0
     private(set) var kills = 0
+    /// Repairs bought so far: each costs more than the last (Ice Survive).
+    private(set) var repairs = 0
     /// Seconds until the next wave, while between waves.
     private(set) var nextWaveIn: Double
     private(set) var isOver = false
@@ -399,10 +408,15 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
 
     /// What the next level of this Pad costs, or nil at the top (or if it
     /// isn't unlocked yet).
+    static func maxLevel(_ u: Upgrade) -> Int { u == .base ? baseMaxLevel : maxLevel }
+
     func price(_ pad: Pad) -> Price? {
-        guard pad.level < Self.maxLevel, pad.unlockAt <= level(.base) else { return nil }
+        guard pad.level < Self.maxLevel(pad.upgrade), pad.unlockAt <= level(.base) else { return nil }
         let l = Double(pad.level)
-        func grow(_ start: Double) -> Int { Int((start * pow(1.65, l)).rounded()) }
+        // Each of the first 6 levels costs 1.65x the last; levels 7-10, 1.45x.
+        func grow(_ start: Double) -> Int {
+            Int((start * pow(1.65, min(l, 5)) * pow(1.45, max(0, l - 5))).rounded())
+        }
         switch pad.upgrade {
         case .archers: return Price(resource: .gold, amount: grow(20))
         case .catapult: return Price(resource: .gold, amount: grow(35))
@@ -414,20 +428,57 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         case .base: return Price(resource: .wood, amount: Int((25 * pow(1.8, l - 1)).rounded()))
         case .barricade: return Price(resource: .wood, amount: grow(8))
         case .post: return Price(resource: .meat, amount: grow(5))
-        case .repair: return Price(resource: .meat, amount: 6)
+        case .repair: return Price(resource: .meat, amount: 6 + 3 * repairs)
         }
     }
 
     /// The price of the first Pad of this kind, in its resource.
     func cost(_ u: Upgrade) -> Int? { pad(u).flatMap(price)?.amount }
 
-    private var hpScale: Double {
-        let d: Double = switch difficulty {
+    /// How tough enemies start on this difficulty.
+    private var difficultyStart: Double {
+        switch difficulty {
         case .easy: 0.75
         case .medium: 1
         case .hard: 1.2
         }
-        return d * (1 + 0.16 * Double(wave - 1))
+    }
+
+    /// How fast enemies toughen from wave to wave on this difficulty.
+    private var difficultyGrowth: Double {
+        switch difficulty {
+        case .easy: 0.8
+        case .medium: 1
+        case .hard: 1.3
+        }
+    }
+
+    /// Per-game growth: health gains `hpLinear` a wave up to wave
+    /// `HeroDefenseEngine.hpKnee`, then compounds by `hpCompound` a wave;
+    /// damage gains `dpsLinear` a wave throughout.
+    private var hpLinear: Double { variant == .bowRider ? 0.13 : 0.20 }
+    private var hpCompound: Double { variant == .bowRider ? 0.17 : 0.16 }
+    private var dpsLinear: Double { variant == .bowRider ? 0.08 : 0.08 }
+    static let hpKnee = 10
+
+    /// Enemy health against wave `n`'s, as a multiple of each kind's base.
+    func hpScale(wave n: Int) -> Double {
+        let g = difficultyGrowth
+        let w = max(1, n)
+        let early = 1 + hpLinear * g * Double(min(w, Self.hpKnee) - 1)
+        return difficultyStart * early * pow(1 + hpCompound * g, Double(max(0, w - Self.hpKnee)))
+    }
+
+    private var hpScale: Double { hpScale(wave: wave) }
+
+    /// Enemy damage in wave `n`, as a multiple of each kind's base.
+    func dpsScale(wave n: Int) -> Double { 1 + dpsLinear * difficultyGrowth * Double(max(1, n) - 1) }
+
+    private var dpsScale: Double { dpsScale(wave: wave) }
+
+    /// What a fallen enemy drops in wave `n`: a little more each wave.
+    func bounty(_ kind: EnemyKind, wave n: Int) -> Int {
+        Int((Double(kind.bounty) * (1 + 0.04 * Double(max(1, n) - 1))).rounded())
     }
 
     private var countScale: Double {
@@ -624,8 +675,10 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
 
     /// Standing on a Pad pours resources into it, faster for pricier levels.
     private mutating func fund(_ dt: Double) -> [Event] {
+        for j in pads.indices where pads[j].rest > 0 { pads[j].rest = max(0, pads[j].rest - dt) }
         guard isHeroUp,
               let i = pads.firstIndex(where: { hypot($0.x - heroX, $0.y - heroY) < Self.padRadius }),
+              pads[i].rest <= 0,
               let price = price(pads[i]) else { return [] }
         if pads[i].upgrade == .repair && !needsRepair { return [] }
         let have = banked(price.resource)
@@ -636,9 +689,11 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         pads[i].paid += pour
         guard pads[i].paid >= price.amount else { return [] }
         pads[i].paid = 0
+        pads[i].rest = Self.padRest
         let u = pads[i].upgrade
         if u == .repair {
-            baseHP = min(baseMaxHP, baseHP + 60)
+            repairs += 1
+            baseHP = min(baseMaxHP, baseHP + 0.35 * baseMaxHP)
             for j in pads.indices where pads[j].upgrade == .barricade && pads[j].level > 0 {
                 pads[j].hp = min(barricadeMaxHP(pads[j].level), pads[j].hp + barricadeMaxHP(pads[j].level) / 2)
             }
@@ -658,7 +713,13 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         baseHP < baseMaxHP || pads.contains { $0.upgrade == .barricade && $0.level > 0 && $0.hp < barricadeMaxHP($0.level) }
     }
 
-    private func frostRadius() -> Double { 26 + 6 * Double(level(.frost)) }
+    func frostRadius() -> Double { min(60, 26 + 6 * Double(level(.frost))) }
+
+    /// How much Frost slows a chilled enemy: up to 60% by level 6, 70% at 10.
+    private func frostSlow() -> Double {
+        let l = Double(level(.frost))
+        return min(0.6 + 0.025 * max(0, l - 6), 0.25 + 0.06 * l)
+    }
 
     private mutating func moveEnemies(_ dt: Double) {
         let frost = level(.frost)
@@ -667,7 +728,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             var e = enemies[i]
             if frost > 0, hypot(e.x - Self.baseX, e.y - Self.baseY) < frostR { e.chilled = 0.5 }
             e.chilled = max(0, e.chilled - dt)
-            let slow = e.chilled > 0 ? 1 - min(0.6, 0.25 + 0.06 * Double(frost)) : 1
+            let slow = e.chilled > 0 ? 1 - frostSlow() : 1
             let t = target(for: e)
             let dx = t.x - e.x, dy = t.y - e.y
             let d = hypot(dx, dy)
@@ -708,9 +769,9 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             let t = target(for: e)
             guard hypot(t.x - e.x, t.y - e.y) <= t.reach + 0.5 else { continue }
             switch t.kind {
-            case .base: baseDamage += e.kind.dps * dt
-            case .hero: heroHP -= e.kind.dps * dt
-            case .barricade(let i): pads[i].hp = max(0, pads[i].hp - e.kind.dps * dt)
+            case .base: baseDamage += e.kind.dps * dpsScale * dt
+            case .hero: heroHP -= e.kind.dps * dpsScale * dt
+            case .barricade(let i): pads[i].hp = max(0, pads[i].hp - e.kind.dps * dpsScale * dt)
             }
         }
         if baseDamage > 0 {
@@ -871,7 +932,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         for e in enemies where e.hp <= 0 {
             kills += 1
             nextID += 1
-            pickups.append(Pickup(id: nextID, x: e.x, y: e.y, value: e.kind.bounty, resource: e.kind.drop))
+            pickups.append(Pickup(id: nextID, x: e.x, y: e.y, value: bounty(e.kind, wave: wave), resource: e.kind.drop))
         }
         enemies.removeAll { $0.hp <= 0 }
     }

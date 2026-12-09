@@ -224,7 +224,7 @@ The big enemy that comes every 8 waves in Gate Rush, with its health shown acros
 
 ### Hero defense
 
-Bow Rider and Ice Survive share their rules: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Harder difficulties send more, tougher enemies.
+Bow Rider and Ice Survive share their rules: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Each Wave's enemies have more health and hit harder than the last; health grows steadily up to Wave 10 and then compounds. They also drop a little more. Harder difficulties send more enemies, start them tougher, and toughen them faster.
 
 **Bow Rider**:
 The hero defense Minigame with a mounted archer who shoots the nearest enemy in range on its own. Enemies drop gold, picked up by riding over it.
@@ -238,7 +238,7 @@ The walled tower in the middle of the field. Enemies walk in from the edges to a
 _Avoid_: Castle, town, core
 
 **Pad**:
-A circle beside the Base for one upgrade: Archers, Catapult, Frost, Walls or the Hero. Standing on it pours gold in until the next level is paid for; gold already poured in stays there. Levels go up to 6.
+A circle beside the Base for one upgrade: Archers, Catapult, Frost, Walls or the Hero. Standing on it pours gold in until the next level is paid for; gold already poured in stays there. After each level the Pad rests for a moment before taking more. Levels go up to 10 (Ice Survive's Base, to 6).
 _Avoid_: Shop, slot, button
 
 **Wave**:
@@ -262,6 +262,10 @@ Ice Survive's rhythm. A Day lasts 45 seconds (the first, 60) with a few wolves w
 **Build Spot**:
 A Pad in Ice Survive's outer ring where a Wall (wood) or a Spear Post (meat) goes. Enemies stop to break a Wall near them before going on to the Base; a Spear Post throws spears at the nearest enemy. Upgrading the Base unlocks more Build Spots.
 _Avoid_: Plot, slot
+
+**Repair**:
+Ice Survive's Pad that mends the Base by about a third of its health and every Wall by half, for meat. Each Repair costs 3 more meat than the last (6, 9, 12…) for the rest of the game.
+_Avoid_: Heal, fix
 
 **Great Bear**:
 The big animal that comes every fifth Night in Ice Survive.

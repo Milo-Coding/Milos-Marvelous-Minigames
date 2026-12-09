@@ -51,6 +51,56 @@ struct HeroDefenseTests {
         #expect(e.cost(.hero) == nil)
     }
 
+    @Test func aPadRestsAfterALevelBeforeTakingMore() throws {
+        var e = Engine(difficulty: .medium, seed: 1)
+        let pad = try #require(e.pad(.frost))
+        e.addGold(10_000)
+        e.setHero(x: pad.x, y: pad.y)
+        Self.run(&e, for: 3) { $0.level(.frost) == 1 }
+        let gold = e.gold
+        #expect(e.pad(.frost)?.rest ?? 0 > 0)
+        // Still resting: nothing more poured in.
+        Self.run(&e, for: Engine.padRest / 2)
+        #expect(e.gold == gold)
+        #expect(e.pad(.frost)?.paid == 0)
+        // Stepping off and back on doesn't skip the rest.
+        e.setHero(x: 5, y: 5)
+        e.tick(1.0 / 30)
+        e.setHero(x: pad.x, y: pad.y)
+        e.tick(1.0 / 30)
+        #expect(e.gold == gold)
+        Self.run(&e, for: Engine.padRest)
+        #expect(e.gold < gold)
+    }
+
+    @Test func levelsSevenToTenCostLessSteeply() throws {
+        let e = Engine(difficulty: .medium, seed: 1)
+        var pad = try #require(e.pad(.archers))
+        var costs: [Int] = []
+        for l in 0..<Engine.maxLevel {
+            pad.level = l
+            costs.append(try #require(e.price(pad)).amount)
+        }
+        pad.level = Engine.maxLevel
+        #expect(e.price(pad) == nil)
+        #expect(Engine.maxLevel == 10)
+        let early = Double(costs[5]) / Double(costs[4])
+        let late = Double(costs[9]) / Double(costs[8])
+        #expect(abs(early - 1.65) < 0.05)
+        #expect(abs(late - 1.45) < 0.05)
+    }
+
+    @Test func enemiesToughenFasterOnHarderDifficulties() {
+        let easy = Engine(difficulty: .easy, seed: 1)
+        let hard = Engine(difficulty: .hard, seed: 1)
+        for e in [easy, hard] {
+            #expect(e.hpScale(wave: 15) / e.hpScale(wave: 14) > e.hpScale(wave: 5) / e.hpScale(wave: 4))
+            #expect(e.dpsScale(wave: 10) > e.dpsScale(wave: 1))
+        }
+        #expect(hard.hpScale(wave: 12) / hard.hpScale(wave: 1) > easy.hpScale(wave: 12) / easy.hpScale(wave: 1))
+        #expect(easy.bounty(.raider, wave: 20) > easy.bounty(.raider, wave: 1))
+    }
+
     @Test func wallsRaiseAndRepairTheBase() throws {
         var e = Engine(difficulty: .medium, seed: 1)
         let before = e.baseMaxHP
@@ -199,9 +249,11 @@ struct BowRiderBalanceTests {
         for d in PuzzleDifficulty.allCases {
             waves[d] = (1...3).map { Self.botRun(d, seed: UInt64($0)).wavesSurvived }.reduce(0, +) / 3
         }
-        // The bot gets past the first Warlord on every difficulty, and
+        // Hard ends around wave 8, Medium around 12, Easy around 18, and
         // each step up ends sooner.
-        #expect(waves[.hard]! > 5)
+        #expect((6...10).contains(waves[.hard]!))
+        #expect((10...15).contains(waves[.medium]!))
+        #expect((15...21).contains(waves[.easy]!))
         #expect(waves[.medium]! > waves[.hard]!)
         #expect(waves[.easy]! > waves[.medium]!)
     }
