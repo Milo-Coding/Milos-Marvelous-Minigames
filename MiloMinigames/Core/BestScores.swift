@@ -1,7 +1,7 @@
 import Foundation
 
 /// The highest score reached per Minigame and difficulty, for the scored
-/// Minigames (Grid Blast, Stack Fall, Sand Fall).
+/// Minigames (Grid Blast, Stack Fall, Sand Fall, Gate Rush…).
 struct BestScores {
     let defaults: UserDefaults
 

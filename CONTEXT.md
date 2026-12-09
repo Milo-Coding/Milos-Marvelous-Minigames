@@ -198,3 +198,26 @@ _Avoid_: Line, row
 **Chain**:
 In Sand Fall, the bands cleared since the last piece landed. Each band's points are multiplied by its place in the Chain (×1, ×2, ×3…).
 _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
+
+### Gate Rush
+
+**Gate Rush**:
+Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. Harder difficulties scroll faster and have tougher enemies; each keeps its own Best.
+
+**Squad**:
+The crowd of shooters the player steers in Gate Rush. More shooters means more firepower; the run ends when the Squad is down to nobody.
+_Avoid_: Army, crowd, team
+
+**Gate**:
+A sliding sign in Gate Rush that adds to, takes from, multiplies or divides the Squad passing through it. Green Gates help, red ones hurt. Each slides along its own half of the road.
+_Avoid_: Multiplier, door
+
+**Crate**:
+A box in Gate Rush with a number of hits on it. Shooting it open gives its upgrade for the rest of the run: Faster Fire, More Damage, Wider Spread, a Shield or 5 more shooters. Driving into one costs shooters. Upgrades are capped, and full ones stop showing up.
+_Avoid_: Barrel, chest, Booster (Grill Sort), Powerup (Match Three)
+
+**Shield**:
+Blocks the next hit on the Squad in Gate Rush, except a Boss's.
+
+**Boss**:
+The big enemy that comes every 8 waves in Gate Rush, with its health shown across the top of the road. If it reaches the Squad, the run is over.
