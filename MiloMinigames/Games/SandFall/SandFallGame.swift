@@ -50,6 +50,13 @@ final class SandFallGame {
         self.best = best
     }
 
+    /// After a rules change: clears old Bests, and removes a Save from the
+    /// old rules (it no longer decodes) so the Library doesn't offer it.
+    static func dropOutdatedResults(store: SaveStore = .shared, best: BestScores = .shared) {
+        best.resetIfRulesChanged(for: gameID, rules: SandFallEngine.rules)
+        if store.hasSave(for: gameID) { _ = store.load(SandFallEngine.self, for: gameID) }
+    }
+
     private var isClockRunning: Bool { isOnScreen && !isPaused && engine.map { !$0.isOver } ?? false }
 
     func loadSave() {

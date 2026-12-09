@@ -170,7 +170,7 @@ Four-block pieces fall into the Well; full rows clear and every 10 rows the piec
 _Avoid_: Tetris (trademark)
 
 **Well**:
-The 10-wide, 20-tall Stack Fall board.
+The board pieces fall into: 10 wide and 20 tall in Stack Fall, 15 wide and 30 tall in Sand Fall.
 _Avoid_: Board, matrix, playfield
 
 **Bag**:
@@ -188,7 +188,7 @@ Four-block pieces of one color fall into the Well and crumble into sand when the
 _Avoid_: Sandtrix (another game's name)
 
 **Grain**:
-One speck of Sand Fall sand. Each block of a piece is 6×6 grains. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
+One speck of Sand Fall sand. Each block of a piece is 4×4 grains. A grain falls straight down, or slides diagonally only where it could keep falling, so piles stay steep and one piece's sand can't spread from wall to wall by itself. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
 _Avoid_: Pixel, particle
 
 **Band**:
@@ -198,6 +198,29 @@ _Avoid_: Line, row
 **Chain**:
 In Sand Fall, the bands cleared since the last piece landed. Each band's points are multiplied by its place in the Chain (×1, ×2, ×3…).
 _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
+
+### Gate Rush
+
+**Gate Rush**:
+Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. Harder difficulties scroll faster and have tougher enemies; each keeps its own Best.
+
+**Squad**:
+The crowd of shooters the player steers in Gate Rush. More shooters means more firepower; the run ends when the Squad is down to nobody.
+_Avoid_: Army, crowd, team
+
+**Gate**:
+A sliding sign in Gate Rush that adds to, takes from, multiplies or divides the Squad passing through it. Green Gates help, red ones hurt. Each slides along its own half of the road.
+_Avoid_: Multiplier, door
+
+**Crate**:
+A box in Gate Rush with a number of hits on it. Shooting it open gives its upgrade for the rest of the run: Faster Fire, More Damage, Wider Spread, a Shield or 5 more shooters. Driving into one costs shooters. Upgrades are capped, and full ones stop showing up.
+_Avoid_: Barrel, chest, Booster (Grill Sort), Powerup (Match Three)
+
+**Shield**:
+Blocks the next hit on the Squad in Gate Rush, except a Boss's.
+
+**Boss**:
+The big enemy that comes every 8 waves in Gate Rush, with its health shown across the top of the road. If it reaches the Squad, the run is over.
 
 ### Hero defense
 
