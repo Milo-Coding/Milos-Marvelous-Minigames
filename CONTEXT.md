@@ -224,7 +224,7 @@ The big enemy that comes every 8 waves in Gate Rush, with its health shown acros
 
 ### Hero defense
 
-Bow Rider shares its rules with the hero defense Minigames to come: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Harder difficulties send more, tougher enemies.
+Bow Rider and Ice Survive share their rules: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Harder difficulties send more, tougher enemies.
 
 **Bow Rider**:
 The hero defense Minigame with a mounted archer who shoots the nearest enemy in range on its own. Enemies drop gold, picked up by riding over it.
@@ -248,3 +248,21 @@ _Avoid_: Round, level
 **Warlord**:
 The big, slow enemy that comes with every fifth Wave.
 _Avoid_: Boss (Gate Rush)
+
+**Ice Survive**:
+The hero defense Minigame with a woodcutter who swings an ax on its own at animals next to it, and chops a tree when it stands beside one. Its Waves come at night; its score is nights survived.
+
+**Stack**:
+What the Ice Survive Hero carries: wood and meat together, up to a limit the Base sets (10, growing to 50). Walking into the Base's yard banks it all; a Hero that falls loses it.
+_Avoid_: Inventory, backpack, Stack (Ant Art's colors)
+
+**Day** / **Night**:
+Ice Survive's rhythm. A Day lasts 45 seconds (the first, 60) with a few wolves wandering in; then Night falls, the Wave attacks, and the Night lasts until every attacker of that Wave is beaten.
+
+**Build Spot**:
+A Pad in Ice Survive's outer ring where a Wall (wood) or a Spear Post (meat) goes. Enemies stop to break a Wall near them before going on to the Base; a Spear Post throws spears at the nearest enemy. Upgrading the Base unlocks more Build Spots.
+_Avoid_: Plot, slot
+
+**Great Bear**:
+The big animal that comes every fifth Night in Ice Survive.
+_Avoid_: Boss, Warlord (Bow Rider)

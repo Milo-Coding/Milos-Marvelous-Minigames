@@ -33,7 +33,7 @@ struct HeroDefenseView: View {
                 PuzzleSetupView(
                     gameID: style.gameID,
                     rules: style.rules + "\n\n" + bestScoresLine(style.gameID),
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Wave \($0.wave) · \($0.gold) gold" },
+                    savedSummary: game.pendingSave.map { summary($0) },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
                     onStart: { game.abandon(); game.newGame($0) }
@@ -74,9 +74,18 @@ struct HeroDefenseView: View {
         }
     }
 
+    private var isIce: Bool { style.variant == .iceSurvive }
+
+    private func summary(_ e: Engine) -> String {
+        isIce
+            ? "\(e.difficulty.title) · Night \(e.wave) · \(e.wood) wood · \(e.meat) meat"
+            : "\(e.difficulty.title) · Wave \(e.wave) · \(e.gold) gold"
+    }
+
     private func playing(_ engine: Engine) -> some View {
         VStack(spacing: 10) {
             header(engine)
+            if isIce { stores(engine) }
             bars(engine)
             GeometryReader { geo in
                 field(engine, size: geo.size)
@@ -93,7 +102,9 @@ struct HeroDefenseView: View {
             } else if engine.isOver {
                 ScoreCardView(title: "The Base Fell", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
-                              detail: "\(engine.wavesSurvived) waves survived · \(engine.kills) enemies",
+                              detail: isIce
+                                ? "\(engine.wavesSurvived) nights survived · \(engine.kills) animals"
+                                : "\(engine.wavesSurvived) waves survived · \(engine.kills) enemies",
                               tint: style.tint,
                               onPlayAgain: { game.newGame(engine.difficulty) },
                               onBack: { dismiss() })
@@ -105,15 +116,38 @@ struct HeroDefenseView: View {
 
     private func header(_ engine: Engine) -> some View {
         HStack(alignment: .bottom) {
-            stat("Waves", "\(engine.wavesSurvived)", big: true)
-            Spacer()
-            stat("Wave", engine.isBetweenWaves ? "\(engine.wave + 1) in \(Int(engine.nextWaveIn.rounded(.up)))s" : "\(engine.wave)")
-            Spacer()
-            stat("Gold", "\(engine.gold)")
+            if isIce {
+                stat("Nights", "\(engine.wavesSurvived)", big: true)
+                Spacer()
+                stat(engine.isNight ? "Night" : "Day", engine.isNight
+                     ? "\(engine.wave)"
+                     : "Dark in \(Int(engine.nextWaveIn.rounded(.up)))s")
+            } else {
+                stat("Waves", "\(engine.wavesSurvived)", big: true)
+                Spacer()
+                stat("Wave", engine.isBetweenWaves ? "\(engine.wave + 1) in \(Int(engine.nextWaveIn.rounded(.up)))s" : "\(engine.wave)")
+                Spacer()
+                stat("Gold", "\(engine.gold)")
+            }
             Spacer()
             stat("Best · \(engine.difficulty.title)", "\(game.shownBest)")
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Ice Survive's banked wood and meat, and what the Hero carries.
+    private func stores(_ engine: Engine) -> some View {
+        HStack(spacing: 16) {
+            Label("\(engine.wood)", systemImage: "tree.fill").foregroundStyle(.brown)
+                .accessibilityLabel("\(engine.wood) wood")
+            Label("\(engine.meat)", systemImage: "fork.knife").foregroundStyle(.red)
+                .accessibilityLabel("\(engine.meat) meat")
+            Spacer()
+            Label("\(engine.carried)/\(engine.stackSize)", systemImage: "shippingbox.fill")
+                .foregroundStyle(engine.carried >= engine.stackSize ? .orange : .secondary)
+                .accessibilityLabel("Carrying \(engine.carried) of \(engine.stackSize)")
+        }
+        .font(.subheadline.bold().monospacedDigit())
     }
 
     private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {
@@ -128,7 +162,7 @@ struct HeroDefenseView: View {
     private func bars(_ engine: Engine) -> some View {
         HStack(spacing: 12) {
             meter("Base", icon: "building.columns.fill", engine.baseHP, engine.baseMaxHP, .orange)
-            meter("Hero", icon: "figure.equestrian.sports", engine.heroHP, engine.heroMaxHP, .green)
+            meter("Hero", icon: isIce ? "figure.walk" : "figure.equestrian.sports", engine.heroHP, engine.heroMaxHP, .green)
         }
     }
 
@@ -210,7 +244,7 @@ struct HeroDefenseView: View {
             VStack(spacing: 14) {
                 Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(style.tint)
                 Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · Wave \(engine.wave) · \(engine.gold) gold")
+                Text(summary(engine))
                     .foregroundStyle(.secondary)
                 Button("Resume") { withAnimation { game.resume() } }
                     .buttonStyle(.borderedProminent)

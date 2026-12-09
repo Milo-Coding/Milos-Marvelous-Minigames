@@ -150,12 +150,29 @@ final class HeroDefenseGame {
     }
 
     private func handle(_ e: Engine.Event) {
+        let night = variant == .iceSurvive
         switch e {
-        case .waveStarted(let n): show(n % 5 == 0 ? "Wave \(n): a Warlord comes!" : "Wave \(n)")
-        case .waveCleared(let n): show("Wave \(n) cleared!"); cheer += 1
-        case .levelUp(let u, let level): show("\(Self.name(u)) level \(level)"); cheer += 1
-        case .heroDown: show("Hero down! Back in \(Int(Engine.heroRespawn)) seconds"); hurt += 1
+        case .waveStarted(let n):
+            if night {
+                show(n % 5 == 0 ? "Night \(n): the Great Bear is out!" : "Night \(n) falls")
+            } else {
+                show(n % 5 == 0 ? "Wave \(n): a Warlord comes!" : "Wave \(n)")
+            }
+        case .waveCleared(let n):
+            show(night ? "Dawn! Night \(n) survived" : "Wave \(n) cleared!")
+            cheer += 1
+        case .levelUp(let u, let level):
+            show(u == .barricade || u == .post ? "\(Self.name(u)) \(level == 1 ? "built" : "level \(level)")" : "\(Self.name(u)) level \(level)")
+            cheer += 1
+        case .repaired: show("Repaired"); cheer += 1
+        case .heroDown:
+            show(night ? "Hero down! What it carried is lost" : "Hero down! Back in \(Int(Engine.heroRespawn)) seconds")
+            hurt += 1
         case .baseHit: hurt += 1
+        case .banked(let wood, let meat):
+            show([wood > 0 ? "+\(wood) wood" : nil, meat > 0 ? "+\(meat) meat" : nil].compactMap { $0 }.joined(separator: " · "))
+        case .stackFull:
+            if banner == nil { show("Stack full: head home") }
         case .splash: break
         }
     }
@@ -167,6 +184,11 @@ final class HeroDefenseGame {
         case .frost: "Frost"
         case .walls: "Walls"
         case .hero: "Hero"
+        case .tower: "Spear Tower"
+        case .base: "Base"
+        case .repair: "Repair"
+        case .barricade: "Wall"
+        case .post: "Spear Post"
         }
     }
 
