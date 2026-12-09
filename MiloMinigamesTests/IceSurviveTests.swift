@@ -145,11 +145,41 @@ struct IceSurviveTests {
         Self.run(&e, for: 2) { $0.meat == 0 }
         #expect(e.baseHP > before)
         // Nothing to mend: no meat spent.
-        e.add(.meat, 6)
+        e.add(.meat, 100)
         Self.run(&e, for: 10) { $0.baseHP == $0.baseMaxHP }
         let left = e.meat
         Self.run(&e, for: 2)
         #expect(e.meat == left)
+    }
+
+    @Test func eachRepairCostsMoreThanTheLast() throws {
+        var e = Self.game()
+        let pad = try #require(e.pad(.repair))
+        #expect(e.price(pad)?.amount == 6)
+        e.add(.meat, 200)
+        e.setHero(x: pad.x, y: pad.y)
+        for n in 1...3 {
+            // Down to 30% health, then stand on the Pad until it's mended once more.
+            e.damageBase(e.baseHP - e.baseMaxHP * 0.3)
+            let before = e.baseHP
+            Self.run(&e, for: 3) { $0.repairs == n }
+            #expect(e.repairs == n)
+            #expect(e.baseHP - before > e.baseMaxHP * 0.3)
+            #expect(e.price(try #require(e.pad(.repair)))?.amount == 6 + 3 * n)
+        }
+    }
+
+    @Test func theBaseStopsAtSixWhileOtherPadsGoToTen() throws {
+        var e = Self.game()
+        let pad = try #require(e.pad(.base))
+        e.add(.wood, 100_000)
+        e.setHero(x: pad.x, y: pad.y)
+        Self.run(&e, for: 20) { $0.cost(.base) == nil }
+        #expect(e.level(.base) == Engine.baseMaxLevel)
+        let tower = try #require(e.pad(.tower))
+        e.setHero(x: tower.x, y: tower.y)
+        Self.run(&e, for: 30) { $0.cost(.tower) == nil }
+        #expect(e.level(.tower) == Engine.maxLevel)
     }
 
     @Test func daysHaveAFewWolvesAndNightsBringTheWave() {
@@ -269,9 +299,11 @@ struct IceSurviveBalanceTests {
         for d in PuzzleDifficulty.allCases {
             nights[d] = (1...3).map { Self.botRun(d, seed: UInt64($0)).wavesSurvived }.reduce(0, +) / 3
         }
-        // The bot gets past the first Great Bear on every difficulty, and
+        // Hard ends around night 9, Medium around 13, Easy around 18, and
         // each step up ends sooner.
-        #expect(nights[.hard]! > 5)
+        #expect((7...11).contains(nights[.hard]!))
+        #expect((11...16).contains(nights[.medium]!))
+        #expect((15...21).contains(nights[.easy]!))
         #expect(nights[.medium]! > nights[.hard]!)
         #expect(nights[.easy]! > nights[.medium]!)
     }
