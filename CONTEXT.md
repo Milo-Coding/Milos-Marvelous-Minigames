@@ -115,11 +115,27 @@ Each car points one way; tapping a car drives it straight out unless something b
 _Avoid_: Traffic Escape
 
 **Bump**:
-Tapping a blocked car in Jam Buster: it hits whatever is in its way and costs a Heart; losing 3 Hearts ends the game.
+Tapping a blocked Vehicle in Jam Buster or Rush Rescue: it hits whatever is in its way and costs a Heart; losing 3 Hearts ends the game.
 
 **Heart**:
-One of Jam Buster's 3 lives; each Bump costs one.
+One of the 3 lives in Jam Buster and Rush Rescue; each Bump costs one.
 _Avoid_: Life, strike
+
+**Rush Rescue**:
+Drive Vehicles off a grid into Bays, where a line of Passengers boards them by color. A full Vehicle leaves and frees its Bay. Rescue every Passenger and clear every Vehicle. Easy, Medium and Hard use 3, 4 and 5 colors, 5, 5 and 4 Bays, and 6×6, 7×7 and 8×8 boards, with more vans and buses the harder it gets. Restart from the pause card, or after a loss, replays the same board.
+_Avoid_: Rush Hour (trademark)
+
+**Vehicle**:
+A car (2 cells, 4 seats), van (3 cells, 6 seats) or bus (4 cells, 8 seats) on the Rush Rescue board, in one color and pointing one way. Tapping one with a clear path drives it off the edge it faces and into the next free Bay. If every Bay is full it wiggles and stays put, at no cost.
+_Avoid_: Car (unless it's a car), bus (unless it's a bus)
+
+**Bay**:
+One of the parking spots above the Rush Rescue board where escaped Vehicles wait for their Passengers. If every Bay is full and none can take the front Passenger, the game is lost.
+_Avoid_: Slot, spot, Waiting Area (that's Ant Art)
+
+**Passenger**:
+One person in Rush Rescue's single line, in one color; the next 12 show beside the Bays. The front Passenger boards the earliest-parked Vehicle of their color, and the line stalls until there is one. Each color has exactly as many Passengers as its Vehicles have seats.
+_Avoid_: Rider, person
 
 **Paint Sort**:
 Pour paint between vials until each vial holds one color. A pour moves the whole run of the top color onto the same color or into an empty vial, as much as fits. Undo is unlimited.
