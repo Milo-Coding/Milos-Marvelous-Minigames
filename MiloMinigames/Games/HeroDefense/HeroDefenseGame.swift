@@ -29,6 +29,8 @@ final class HeroDefenseGame {
     /// Bumps for haptics.
     private(set) var hurt = 0
     private(set) var cheer = 0
+    /// Particles, hit flashes and shake for the field.
+    @ObservationIgnored let fx = GameFX()
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var sinceSave = 0.0
@@ -72,6 +74,7 @@ final class HeroDefenseGame {
         isNewBest = false
         previousBest = best.best(for: gameID, e.difficulty)
         engine = e
+        fx.reset()
         isPaused = false
         updateClock()
     }
@@ -168,12 +171,20 @@ final class HeroDefenseGame {
         case .heroDown:
             show(night ? "Hero down! What it carried is lost" : "Hero down! Back in \(Int(Engine.heroRespawn)) seconds")
             hurt += 1
-        case .baseHit: hurt += 1
+        case .baseHit:
+            hurt += 1
+            fx.shake(3)
         case .banked(let wood, let meat):
             show([wood > 0 ? "+\(wood) wood" : nil, meat > 0 ? "+\(meat) meat" : nil].compactMap { $0 }.joined(separator: " · "))
         case .stackFull:
             if banner == nil { show("Stack full: head home") }
-        case .splash: break
+        case .splash(let x, let y):
+            fx.ring(x, y, radius: 10, color: .white.opacity(0.9), life: 0.35)
+            fx.burst(x, y, color: Color(red: 0.72, green: 0.64, blue: 0.5), count: 10, speed: 6...16, size: 0.8...1.4,
+                     life: 0.4...0.7, look: .smoke, drag: 4)
+            fx.burst(x, y, color: Color(red: 0.45, green: 0.42, blue: 0.4), count: 6, speed: 10...22, size: 0.3...0.5,
+                     life: 0.3...0.5, look: .chunk, gravity: 50, upward: 10)
+            fx.shake(1.5, for: 0.15)
         }
     }
 

@@ -34,6 +34,8 @@ final class GateRushGame {
     private(set) var hurt = 0
     /// Where the squad was when the current drag began.
     @ObservationIgnored private var dragStartX: Double?
+    /// Particles, hit flashes and shake for the road.
+    @ObservationIgnored let fx = GameFX()
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var popupID = 0
     @ObservationIgnored private var sinceSave = 0.0
@@ -73,6 +75,7 @@ final class GateRushGame {
         isNewBest = false
         previousBest = best.best(for: Self.gameID, e.difficulty)
         engine = e
+        fx.reset()
         isPaused = false
         updateClock()
     }
@@ -139,10 +142,23 @@ final class GateRushGame {
     private func show(_ e: GateRushEngine.Event) {
         let text: String, good: Bool
         switch e.kind {
-        case .gate(let op): text = op.label; good = op.isGood
-        case .reward(let r): text = Self.rewardName(r); good = true
-        case .lost(let n): text = "−\(n)"; good = false; hurt += 1
-        case .shieldBlocked: text = "Blocked!"; good = true
+        case .gate(let op):
+            text = op.label; good = op.isGood
+            let c: Color = good ? .green : .red
+            fx.burst(e.x, e.y, color: c, count: 14, speed: 10...30, size: 0.4...0.8, life: 0.3...0.6, look: .spark, drag: 3)
+            fx.ring(e.x, e.y, radius: 14, color: c, life: 0.4)
+            if !good { fx.shake(2, for: 0.15) }
+        case .reward(let r):
+            text = Self.rewardName(r); good = true
+            fx.burst(e.x, e.y, color: .yellow, count: 10, speed: 10...24, size: 0.4...0.7, life: 0.4...0.7, look: .dot, drag: 3)
+        case .lost(let n):
+            text = "−\(n)"; good = false; hurt += 1
+            fx.burst(e.x, e.y, color: Color(red: 0.25, green: 0.55, blue: 1), count: min(20, 4 + n), speed: 8...20, size: 0.4...0.7,
+                     life: 0.35...0.6, look: .chunk, gravity: 60, upward: 10)
+            fx.shake(n >= 5 ? 5 : 3, for: 0.3)
+        case .shieldBlocked:
+            text = "Blocked!"; good = true
+            fx.ring(e.x, e.y, radius: 10, color: .cyan, life: 0.45)
         case .killed(let kind):
             guard kind != .runner else { return }
             text = "+\(kind.points)"; good = true

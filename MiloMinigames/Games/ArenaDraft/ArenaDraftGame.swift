@@ -25,6 +25,8 @@ final class ArenaDraftGame {
     }
     private(set) var isNewBest = false
     private(set) var previousBest = 0
+    /// Particles, hit flashes and shake for the arena.
+    @ObservationIgnored let fx = GameFX()
     @ObservationIgnored private var clockTask: Task<Void, Never>?
 
     init(store: SaveStore = .shared, best: BestScores = .shared) {

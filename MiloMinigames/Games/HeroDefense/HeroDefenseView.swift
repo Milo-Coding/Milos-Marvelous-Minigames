@@ -182,8 +182,14 @@ struct HeroDefenseView: View {
     private func field(_ engine: Engine, size: CGSize) -> some View {
         let camera = Camera(engine: engine, size: size)
         return ZStack {
-            Canvas { ctx, size in
-                FieldPainter(ctx: ctx, camera: camera, engine: engine, tint: style.tint).paint()
+            TimelineView(.animation(paused: game.isPaused)) { timeline in
+                Canvas { ctx, size in
+                    let fx = game.fx
+                    fx.advance(to: timeline.date)
+                    var ctx = ctx
+                    ctx.translateBy(x: fx.shakeOffset.width, y: fx.shakeOffset.height)
+                    FieldPainter(ctx: ctx, camera: camera, engine: engine, tint: style.tint, fx: fx).paint()
+                }
             }
             if let banner = game.banner {
                 Text(banner)
@@ -267,11 +273,16 @@ struct Camera {
     let scale: CGFloat
     let originX: Double
     let originY: Double
+    /// How much of the field shows, in units.
+    let viewW: Double
+    let viewH: Double
 
     init(engine: HeroDefenseEngine, size: CGSize) {
         typealias E = HeroDefenseEngine
         scale = size.width / 100
-        let viewW = Double(size.width / scale), viewH = Double(size.height / scale)
+        let viewW = Double(size.width / max(1, scale)), viewH = Double(size.height / max(1, scale))
+        self.viewW = viewW
+        self.viewH = viewH
         func clamp(_ v: Double, _ view: Double, _ field: Double) -> Double {
             view >= field ? (field - view) / 2 : min(max(0, v - view / 2), field - view)
         }
