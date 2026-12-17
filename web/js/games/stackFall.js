@@ -35,7 +35,7 @@ export default {
     function play(fn) {
       if (!engine || engine.isOver || paused) return;
       const clr = fn(engine);
-      if (clr && clr.rows.length) {
+      if (clr?.rows?.length) {
         flash = { rows: clr.rows, points: clr.points, t: performance.now() };
         haptic(clr.rows.length === 4 ? [40, 30, 40, 30, 40] : 25);
       }
