@@ -142,16 +142,21 @@ export function puzzleSetup(root, { gameID, rules, savedSummary, onResume, onSta
 }
 
 /** End-of-game card for scored Minigames. */
-export function scoreCard(container, { title = "Game Over", score, best, isNewBest, extra = [], onAgain, onMenu, againLabel = "Play Again" }) {
-  return overlayCard(container,
+export function scoreCard(container, { title = "Game Over", score, best, isNewBest, detail = "", tint = "var(--accent)", onAgain, onBack }) {
+  const ov = overlayCard(container,
     h("h2", title),
-    isNewBest && h("div", { style: { color: "var(--orange)", fontWeight: 800, fontSize: "20px" } }, "New Best!"),
-    h("div.stats",
-      h("div.stat", h("b.mono", String(score)), h("small", "Score")),
-      h("div.stat", h("b.mono", String(best)), h("small", "Best"))),
-    extra,
-    h("button.btn.prominent", { on: { click: onAgain } }, againLabel),
-    onMenu && h("button.btn", { on: { click: onMenu } }, "Change Difficulty"));
+    isNewBest && h("div", { style: { color: "#d4a400", background: "rgba(255,204,0,.18)", fontWeight: 700, padding: "4px 12px", borderRadius: "99px" } }, "★ New Best!"),
+    h("div.mono", { style: { fontSize: "48px", fontWeight: 900, lineHeight: 1.1 } }, String(score)),
+    h("p", `Best ${best}${detail ? " · " + detail : ""}`),
+    h("button.btn.prominent", { style: { background: tint }, on: { click: onAgain } }, "Play Again"),
+    h("button.btn", { on: { click: onBack ?? (() => { location.hash = "#/"; }) } }, "Back to Library"));
+  ov.classList.add("clear");
+  return ov;
+}
+
+/** "Best — Easy 120 · Medium 80 · Hard 40" */
+export function bestScoresLine(gameID) {
+  return "Best — " + DIFFICULTIES.map((d) => `${cap(d)} ${bests.best(gameID, d)}`).join(" · ");
 }
 
 /**
