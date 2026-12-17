@@ -1,0 +1,13 @@
+{
+  "name": "Milo's Marvelous Minigames",
+  "short_name": "Minigames",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#12053A",
+  "theme_color": "#3A1478",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

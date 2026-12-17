@@ -1,0 +1,22 @@
+// The single place games are registered. Order here is the order in the Library.
+export const GAMES = [
+  { id: "sudoku", title: "Sudoku", icon: "🔢", load: () => import("./games/sudoku.js") },
+  { id: "matchThree", title: "Match Three", icon: "💎", load: () => import("./games/matchThree.js") },
+  { id: "dotsAndBoxes", title: "Dots and Boxes", icon: "⬚", load: () => import("./games/dotsAndBoxes.js") },
+  { id: "ticTacToe", title: "Tic Tac Toe", icon: "#️⃣", load: () => import("./games/ticTacToe.js") },
+  { id: "fourInARow", title: "Four in a Row", icon: "🔴", load: () => import("./games/fourInARow.js") },
+  { id: "mills", title: "Mills", icon: "⚪️", load: () => import("./games/mills.js") },
+  { id: "grillSort", title: "Grill Sort", icon: "🔥", load: () => import("./games/grillSort.js") },
+  { id: "antArt", title: "Ant Art", icon: "🐜", load: () => import("./games/antArt.js") },
+  { id: "jamBuster", title: "Jam Buster", icon: "🚗", load: () => import("./games/jamBuster.js") },
+  { id: "paintSort", title: "Paint Sort", icon: "🧪", load: () => import("./games/paintSort.js") },
+  { id: "gridBlast", title: "Grid Blast", icon: "🟦", load: () => import("./games/gridBlast.js") },
+  { id: "stackFall", title: "Stack Fall", icon: "🧱", load: () => import("./games/stackFall.js") },
+  { id: "sandFall", title: "Sand Fall", icon: "⏳", load: () => import("./games/sandFall.js") },
+  { id: "wordGuess", title: "Word Guess", icon: "🔤", load: () => import("./games/wordGuess.js") },
+  { id: "gateRush", title: "Gate Rush", icon: "🏃", load: () => import("./games/gateRush.js") },
+  { id: "bowRider", title: "Bow Rider", icon: "🏹", load: () => import("./games/bowRider.js") },
+  { id: "iceSurvive", title: "Ice Survive", icon: "❄️", load: () => import("./games/iceSurvive.js") },
+  { id: "arenaDraft", title: "Arena Draft", icon: "⚔️", load: () => import("./games/arenaDraft.js") },
+  { id: "rushRescue", title: "Rush Rescue", icon: "🚌", load: () => import("./games/rushRescue.js") },
+];
