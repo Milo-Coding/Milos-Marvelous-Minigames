@@ -1,7 +1,7 @@
 // Stack Fall view: drag sideways to move, tap to turn, drag down to drop
 // faster, flick down to drop at once. Arrow keys / space / C work too.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, cap } from "../core/store.js";
+import { saves, bests, cap, plural } from "../core/store.js";
 import { drawBlock, blockColor } from "./blocks.js";
 import * as S from "./stackFallEngine.js";
 
@@ -14,7 +14,7 @@ export default {
   mount(ctx) {
     const root = ctx.root;
     let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
-    let cv, holdCv, nextCv, scoreEl, levelEl, linesEl, cell = 20, flash = null, swipe = null;
+    let cv, holdCv, nextCv, scoreEl, levelEl, linesEl, bestEl, cell = 20, flash = null, swipe = null;
     const persist = () => { if (!engine) return; if (engine.isOver) saves.delete(ID); else saves.save(ID, engine); };
     ctx.onHide(() => { if (engine && !engine.isOver && !paused) { paused = true; render(); } persist(); });
     ctx.onCleanup(() => { stop?.(); persist(); document.removeEventListener("keydown", onKey); });
@@ -60,6 +60,7 @@ export default {
       scoreEl.textContent = engine.score;
       levelEl.textContent = S.level(engine);
       linesEl.textContent = engine.lines;
+      bestEl.textContent = Math.max(previousBest, engine.score);
     }
 
     function drawMini(c, kinds, dim = false) {
@@ -130,7 +131,7 @@ export default {
           saves.delete(ID); engine = null; render();
         } },
       ].filter(Boolean));
-      const avH = window.innerHeight - 170, avW = Math.min(window.innerWidth - 32, 528) - 76;
+      const avH = window.innerHeight - 170, avW = Math.min(window.innerWidth - 32, 528) - 90;
       cell = Math.floor(Math.min(avH / S.ROWS, avW / S.COLS));
       cv = makeCanvas(cell * S.COLS, cell * S.ROWS);
       cv.canvas.style.touchAction = "none";
@@ -140,14 +141,18 @@ export default {
       scoreEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 800 } });
       levelEl = h("div.mono", { style: { fontWeight: 700 } });
       linesEl = h("div.mono", { style: { fontWeight: 700 } });
+      bestEl = h("div.mono", { style: { fontWeight: 700 } });
       const box = (label, c, onClick) => h("div", {
         style: { background: "rgba(120,120,128,.12)", borderRadius: "10px", padding: "6px", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", cursor: onClick ? "pointer" : "default", border: onClick ? `2px solid ${TINT}` : "none" },
         on: onClick ? { click: onClick } : undefined,
       }, h("div", { style: { fontSize: "11px", fontWeight: 700, color: "var(--text2)" } }, label), c.canvas);
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-        h("div.hud", stat("Score", scoreEl), stat("Level", levelEl), stat("Rows", linesEl), stat(`Best · ${cap(e.difficulty)}`, h("div.mono", { style: { fontWeight: 700 } }, String(Math.max(previousBest, e.score))))),
+        h("div.hud", stat("Score", scoreEl), stat("Level", levelEl), stat("Rows", linesEl), stat(`Best · ${cap(e.difficulty)}`, bestEl)),
         h("div", { style: { display: "flex", gap: "10px", justifyContent: "center", alignItems: "flex-start" } },
-          box("Hold", holdCv, () => play((x) => S.hold(x))), cv.canvas, box("Next", nextCv))));
+          cv.canvas,
+          // As on iOS: Hold and Next share one column beside the well.
+          h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
+            box("Hold", holdCv, () => play((x) => S.hold(x))), box("Next", nextCv)))));
       hud();
 
       cv.canvas.addEventListener("pointerdown", (ev) => {
@@ -199,7 +204,7 @@ export default {
         if (engine.isOver && !ended) {
           ended = true;
           scoreCard(root, { title: "Game Over", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, tint: TINT,
-            detail: `Level ${S.level(engine)} · ${engine.lines} rows`, onAgain: () => start(S.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
+            detail: `Level ${S.level(engine)} · ${plural(engine.lines, "row")}`, onAgain: () => start(S.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
         }
       });
     }

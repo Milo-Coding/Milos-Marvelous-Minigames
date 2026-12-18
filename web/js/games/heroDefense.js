@@ -1,7 +1,7 @@
 // Hero Defense view, shared by Bow Rider and Ice Survive. Drag anywhere on
 // the field for a joystick; the camera follows the Hero, 100 units wide.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, cap } from "../core/store.js";
+import { saves, bests, cap, plural } from "../core/store.js";
 import { FX, shadedCircle, shadow, healthBar, lighten, rgb } from "./fx.js";
 import * as E from "./heroDefenseEngine.js";
 
@@ -382,7 +382,7 @@ export function heroDefense(style) {
           if (engine.isOver && !ended) {
             ended = true;
             setTimeout(() => scoreCard(root, { title: "The Base Fell", score: E.score(engine), best: Math.max(previousBest, E.score(engine)), isNewBest, tint: TINT,
-              detail: ice ? `${engine.wavesSurvived} nights survived · ${engine.kills} animals` : `${engine.wavesSurvived} waves survived · ${engine.kills} enemies`,
+              detail: ice ? `${plural(engine.wavesSurvived, "night")} survived · ${plural(engine.kills, "animal")}` : `${plural(engine.wavesSurvived, "wave")} survived · ${plural(engine.kills, "enemy", "enemies")}`,
               onAgain: () => start(E.create(variant, engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) }), 400);
           }
         });

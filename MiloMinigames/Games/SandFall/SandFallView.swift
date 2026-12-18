@@ -83,7 +83,7 @@ struct SandFallView: View {
             } else if engine.isOver {
                 ScoreCardView(title: "Game Over", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
-                              detail: "Level \(engine.level) · \(engine.bands) bands",
+                              detail: "Level \(engine.level) · \(plural(engine.bands, "band"))",
                               tint: Self.tint,
                               onPlayAgain: { game.newGame(engine.difficulty) },
                               onBack: { dismiss() })

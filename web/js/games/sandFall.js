@@ -1,6 +1,6 @@
 // Sand Fall view: same controls as Stack Fall; the Well is drawn grain by grain.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, prefs, cap, DIFFICULTIES } from "../core/store.js";
+import { saves, bests, prefs, cap, plural, DIFFICULTIES } from "../core/store.js";
 import { kindCells } from "./stackFallEngine.js";
 import * as S from "./sandFallEngine.js";
 
@@ -38,7 +38,7 @@ export default {
     let pending = saves.load(ID);
     if (pending && pending.rulesVersion !== S.RULES_VERSION) { saves.delete(ID); pending = null; }
     let engine = null, paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
-    let cv, nextCv, scoreEl, levelEl, bandsEl, cell = 20, flash = null, swipe = null;
+    let cv, nextCv, scoreEl, levelEl, bandsEl, bestEl, cell = 20, flash = null, swipe = null;
     const off = document.createElement("canvas");
     off.width = S.W; off.height = S.H;
     const offCtx = off.getContext("2d");
@@ -84,7 +84,7 @@ export default {
     }
     document.addEventListener("keydown", onKey);
 
-    function hud() { scoreEl.textContent = engine.score; levelEl.textContent = S.level(engine); bandsEl.textContent = engine.bands; }
+    function hud() { scoreEl.textContent = engine.score; levelEl.textContent = S.level(engine); bandsEl.textContent = engine.bands; bestEl.textContent = Math.max(previousBest, engine.score); }
 
     function draw() {
       const e = engine, d = img.data;
@@ -144,7 +144,7 @@ export default {
           saves.delete(ID); engine = null; render();
         } },
       ].filter(Boolean));
-      const avH = window.innerHeight - 170, avW = Math.min(window.innerWidth - 32, 528) - 76;
+      const avH = window.innerHeight - 170, avW = Math.min(window.innerWidth - 32, 528) - 86;
       cell = Math.max(8, Math.floor(Math.min(avH / S.ROWS, avW / S.COLS)));
       cv = makeCanvas(cell * S.COLS, cell * S.ROWS);
       cv.canvas.style.touchAction = "none";
@@ -153,8 +153,9 @@ export default {
       scoreEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 800 } });
       levelEl = h("div.mono", { style: { fontWeight: 700 } });
       bandsEl = h("div.mono", { style: { fontWeight: 700 } });
+      bestEl = h("div.mono", { style: { fontWeight: 700 } });
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-        h("div.hud", stat("Score", scoreEl), stat("Level", levelEl), stat("Bands", bandsEl), stat(`Best · ${cap(e.difficulty)}`, h("div.mono", { style: { fontWeight: 700 } }, String(Math.max(previousBest, e.score))))),
+        h("div.hud", stat("Score", scoreEl), stat("Level", levelEl), stat("Bands", bandsEl), stat(`Best · ${cap(e.difficulty)}`, bestEl)),
         h("div", { style: { display: "flex", gap: "10px", justifyContent: "center", alignItems: "flex-start" } }, cv.canvas,
           h("div", { style: { background: "rgba(120,120,128,.12)", borderRadius: "10px", padding: "6px", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" } },
             h("div", { style: { fontSize: "11px", fontWeight: 700, color: "var(--text2)" } }, "Next"), nextCv.canvas))));
@@ -208,7 +209,7 @@ export default {
         if (engine.isOver && !ended) {
           ended = true;
           scoreCard(root, { title: "Game Over", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, tint: TINT,
-            detail: `Level ${S.level(engine)} · ${engine.bands} bands`, onAgain: () => start(S.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
+            detail: `Level ${S.level(engine)} · ${plural(engine.bands, "band")}`, onAgain: () => start(S.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
         }
       });
     }

@@ -194,7 +194,7 @@ export default {
       e.grills.forEach((_, gi) => {
         const top = h("div", { style: { position: "absolute", inset: 0 } });
         const box = h("div", {
-          style: { position: "relative", height: "64px", borderRadius: "12px", background: "linear-gradient(#474747, #292929)", cursor: "pointer" },
+          style: { position: "relative", alignSelf: "stretch", height: "64px", borderRadius: "12px", background: "linear-gradient(#474747, #292929)", cursor: "pointer" },
           html: `<svg width="100%" height="100%" style="position:absolute;inset:0" preserveAspectRatio="none" viewBox="0 0 60 64"><g stroke="rgba(255,59,48,.25)" stroke-width="1"><line x1="10" y1="6" x2="10" y2="58"/><line x1="20" y1="6" x2="20" y2="58"/><line x1="30" y1="6" x2="30" y2="58"/><line x1="40" y1="6" x2="40" y2="58"/><line x1="50" y1="6" x2="50" y2="58"/><line x1="4" y1="32" x2="56" y2="32"/></g></svg>`,
           on: { click: (ev) => { if (ev.target === box || ev.target.tagName === "svg" || ev.target.tagName === "line") tapGrill(gi); } },
         });
