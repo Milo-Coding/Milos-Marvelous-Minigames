@@ -207,9 +207,10 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
 
     // MARK: - Playing
 
-    /// Player 2 is up in a 2 Players game with flipping on.
+    /// Player 2 is up in a 2 Players game with flipping on. A finished game
+    /// stays upright, whoever made the last move.
     private func isFlipped(_ engine: Engine) -> Bool {
-        flipEachTurn && !session.vsComputer && session.player(ofSeat: engine.currentPlayer) == 1
+        flipEachTurn && !session.vsComputer && !engine.isFinished && session.player(ofSeat: engine.currentPlayer) == 1
     }
 
     private func playing(_ engine: Engine) -> some View {

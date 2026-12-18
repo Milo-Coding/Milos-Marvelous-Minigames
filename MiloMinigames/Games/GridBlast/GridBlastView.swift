@@ -63,7 +63,7 @@ struct GridBlastView: View {
             if engine.isOver && game.burst == nil {
                 ScoreCardView(title: "No Room Left", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
-                              detail: "\(engine.difficulty.title) · \(engine.linesCleared) lines",
+                              detail: "\(engine.difficulty.title) · \(plural(engine.linesCleared, "line"))",
                               tint: Self.tint,
                               onPlayAgain: { game.newGame(engine.difficulty) },
                               onBack: { dismiss() })

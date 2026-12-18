@@ -156,7 +156,11 @@ export default {
     function drawBoard() {
       const e = engine;
       sortedEl.textContent = `${sorted(e)}/${colorCount(e)}`;
-      const n = e.vials.length, perRow = n <= 7 ? n : Math.ceil(n / 2);
+      // As on iOS (up to 7 a row, else two rows), but never wider than the screen.
+      const n = e.vials.length;
+      const fits = Math.max(1, Math.floor((Math.min(window.innerWidth, 560) - 32 + 12) / (WIDTH + 8 + 12)));
+      const rows = Math.max(n <= 7 ? 1 : 2, Math.ceil(n / fits));
+      const perRow = Math.ceil(n / rows);
       clear(boardEl);
       vialEls = [];
       for (let s = 0; s < n; s += perRow) {

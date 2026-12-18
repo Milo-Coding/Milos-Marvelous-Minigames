@@ -103,8 +103,8 @@ struct HeroDefenseView: View {
                 ScoreCardView(title: "The Base Fell", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
                               detail: isIce
-                                ? "\(engine.wavesSurvived) nights survived · \(engine.kills) animals"
-                                : "\(engine.wavesSurvived) waves survived · \(engine.kills) enemies",
+                                ? "\(plural(engine.wavesSurvived, "night")) survived · \(plural(engine.kills, "animal"))"
+                                : "\(plural(engine.wavesSurvived, "wave")) survived · \(plural(engine.kills, "enemy", "enemies"))",
                               tint: style.tint,
                               onPlayAgain: { game.newGame(engine.difficulty) },
                               onBack: { dismiss() })
@@ -220,7 +220,9 @@ struct HeroDefenseView: View {
         )
         .accessibilityElement()
         .accessibilityLabel("Field")
-        .accessibilityValue("Base \(Int(engine.baseHP)) health, \(engine.gold) gold, \(engine.enemies.count) enemies")
+        .accessibilityValue(isIce
+            ? "Base \(Int(engine.baseHP)) health, \(engine.wood) wood, \(engine.meat) meat, \(engine.enemies.count) enemies"
+            : "Base \(Int(engine.baseHP)) health, \(engine.gold) gold, \(engine.enemies.count) enemies")
         .accessibilityHint("Drag anywhere to move the hero")
         .accessibilityAction(named: "Move up") { game.nudge(dx: 0, dy: -1) }
         .accessibilityAction(named: "Move down") { game.nudge(dx: 0, dy: 1) }

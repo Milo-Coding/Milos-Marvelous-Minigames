@@ -181,7 +181,7 @@ struct DotsAndBoxesView: View {
 
     /// Player 2 is up in a 2 Players game with flipping on.
     private func isFlipped(_ engine: DotsAndBoxesEngine) -> Bool {
-        guard flipEachTurn, case .friend = game.opponent else { return false }
+        guard flipEachTurn, !engine.isFinished, case .friend = game.opponent else { return false }
         return game.player(ofSeat: engine.currentPlayer) == 1
     }
 
