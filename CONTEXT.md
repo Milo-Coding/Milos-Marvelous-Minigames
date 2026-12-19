@@ -145,6 +145,22 @@ _Avoid_: Water sort, color sort
 A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
 
+**Cat Hatch**:
+Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 6×6, 7×7 and 8×8 boards, 3, 4 and 5 colors, and 2:00, 2:30 and 3:00; Medium and Hard add Walls. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
+_Avoid_: Drop the Cat (another app's name)
+
+**Block**:
+A colored, many-celled hatch on the Cat Hatch board, with a number: how many more Cats it takes. Sliding onto Cats of its color drops them in; once the number reaches 0 the Block is gone. It can't slide onto a Cat of another color, a Wall, another Block or off the board.
+_Avoid_: Piece, hole, tile
+
+**Cat**:
+One cat sitting in a Cat Hatch cell, in one color with that color's mark. It stays put; to Blocks of other colors it is in the way.
+_Avoid_: Kitty, pet
+
+**Wall**:
+A stone cell on the Cat Hatch board that nothing can enter. Not to be confused with Ice Survive's Walls, which enemies break.
+_Avoid_: Rock, obstacle
+
 ### Word Guess
 
 **Word Guess**:

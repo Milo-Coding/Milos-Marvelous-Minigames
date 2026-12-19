@@ -1,7 +1,7 @@
 // Grid Blast: drag pieces from the Tray onto an 8x8 grid; full rows and
 // columns clear. Pieces never turn. Ends when nothing in the Tray fits.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, cap } from "../core/store.js";
+import { saves, bests, cap, plural } from "../core/store.js";
 import { makeRng, rnext, rint } from "../core/rng.js";
 import { drawBlock, blockColor } from "./blocks.js";
 
@@ -227,7 +227,7 @@ export default {
         draw();
         if (!hasMove(engine) && !burst && !ended) {
           ended = true;
-          scoreCard(root, { title: "No Room Left", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, detail: `${cap(engine.difficulty)} · ${engine.linesCleared} lines`,
+          scoreCard(root, { title: "No Room Left", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, detail: `${cap(engine.difficulty)} · ${plural(engine.linesCleared, "line")}`,
             tint: "var(--indigo)", onAgain: () => start(create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
         }
       });

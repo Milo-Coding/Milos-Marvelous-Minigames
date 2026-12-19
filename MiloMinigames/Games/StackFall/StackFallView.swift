@@ -98,7 +98,7 @@ struct StackFallView: View {
             } else if engine.isOver {
                 ScoreCardView(title: "Game Over", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
-                              detail: "Level \(engine.level) · \(engine.lines) rows",
+                              detail: "Level \(engine.level) · \(plural(engine.lines, "row"))",
                               tint: Self.tint,
                               onPlayAgain: { game.newGame(engine.difficulty) },
                               onBack: { dismiss() })
