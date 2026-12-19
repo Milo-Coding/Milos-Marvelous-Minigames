@@ -52,6 +52,8 @@ export const prefs = {
 
 export const DIFFICULTIES = ["easy", "medium", "hard"];
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** "1 row", "2 rows". */
+export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 /** "4:05" for a countdown. */
 export function clockText(seconds) {

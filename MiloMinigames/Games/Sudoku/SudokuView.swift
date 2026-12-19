@@ -196,7 +196,7 @@ struct SudokuView: View {
         let seconds = Int(game.elapsed(at: .now))
         return VStack(spacing: 12) {
             Text("Solved!").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(Self.format(seconds)) · \(engine.mistakes) mistakes")
+            Text("\(engine.difficulty.title) · \(Self.format(seconds)) · \(plural(engine.mistakes, "mistake"))")
                 .foregroundStyle(.secondary)
             Button("Play Again") { Task { await game.newGame(engine.difficulty) } }
                 .buttonStyle(.borderedProminent)

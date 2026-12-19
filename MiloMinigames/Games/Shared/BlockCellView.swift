@@ -98,3 +98,8 @@ func bestScoresLine(_ gameID: String) -> String {
     let best = BestScores.shared
     return "Best — " + PuzzleDifficulty.allCases.map { "\($0.title) \(best.best(for: gameID, $0))" }.joined(separator: " · ")
 }
+
+/// "1 row", "2 rows".
+func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {
+    "\(n) \(n == 1 ? one : many ?? one + "s")"
+}

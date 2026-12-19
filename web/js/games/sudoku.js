@@ -1,6 +1,6 @@
 // Single-player Sudoku. Cells are 0..<81, row-major; 0 means empty.
 import { h, clear, confirmDestructive, dialog, overlayCard } from "../core/ui.js";
-import { saves, cap } from "../core/store.js";
+import { saves, cap, plural } from "../core/store.js";
 import { makeRng, rshuffle } from "../core/rng.js";
 
 const ID = "sudoku";
@@ -280,7 +280,7 @@ export default {
       if (isFinished(e)) {
         winShown = true;
         const card = overlayCard(root, h("h2", "Solved!"),
-          h("p", `${cap(e.difficulty)} · ${fmt(Math.floor(elapsed()))} · ${e.mistakes} mistakes`),
+          h("p", `${cap(e.difficulty)} · ${fmt(Math.floor(elapsed()))} · ${plural(e.mistakes, "mistake")}`),
           h("button.btn.prominent", { on: { click: () => newGame(e.difficulty) } }, "Play Again"));
         card.classList.add("clear");
       }

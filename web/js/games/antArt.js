@@ -71,6 +71,7 @@ export default {
           on: { click: () => tapLane(l) },
         });
         lane.slice(0, 3).forEach((st, i) => col.append(stackEl(e.palette[st.color], st.count, i === 0)));
+        if (lane.length > 3) col.append(h("div", { style: { fontSize: "11px", color: "var(--text2)" } }, `+${lane.length - 3}`));
         lanesEl.append(col);
       });
     }
@@ -167,7 +168,7 @@ export default {
         if (e.taps > 0 && !A.isFinished(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
         saves.delete(ID); engine = null; render();
       } }]);
-      const side = Math.min(window.innerWidth - 32, 528, window.innerHeight - 400);
+      const side = Math.max(160, Math.min(window.innerWidth - 32, 528, window.innerHeight - 400));
       pic = makeCanvas(side, side);
       overlay = makeCanvas(10, 10);
       Object.assign(overlay.canvas.style, { position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 5 });
