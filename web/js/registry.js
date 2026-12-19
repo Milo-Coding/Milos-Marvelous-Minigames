@@ -20,4 +20,5 @@ export const GAMES = [
   { id: "arenaDraft", title: "Arena Draft", icon: "⚔️", load: () => import("./games/arenaDraft.js") },
   { id: "rushRescue", title: "Rush Rescue", icon: "🚌", load: () => import("./games/rushRescue.js") },
   { id: "catHatch", title: "Cat Hatch", icon: "🐱", load: () => import("./games/catHatch.js") },
+  { id: "rollingFort", title: "Rolling Fort", icon: "🏰", load: () => import("./games/rollingFort.js") },
 ];
