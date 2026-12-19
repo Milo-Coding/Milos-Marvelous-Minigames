@@ -19,4 +19,5 @@ export const GAMES = [
   { id: "iceSurvive", title: "Ice Survive", icon: "❄️", load: () => import("./games/iceSurvive.js") },
   { id: "arenaDraft", title: "Arena Draft", icon: "⚔️", load: () => import("./games/arenaDraft.js") },
   { id: "rushRescue", title: "Rush Rescue", icon: "🚌", load: () => import("./games/rushRescue.js") },
+  { id: "catHatch", title: "Cat Hatch", icon: "🐱", load: () => import("./games/catHatch.js") },
 ];
