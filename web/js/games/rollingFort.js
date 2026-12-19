@@ -27,7 +27,7 @@ export default {
       stop?.(); stop = null;
       puzzleSetup(root, {
         gameID: ID, rules: RULES + "\n\n" + bestScoresLine(ID),
-        savedSummary: pending && `${cap(pending.difficulty)} · ${R.score(pending)} m · ${R.floorCount(pending)} floors`,
+        savedSummary: pending && `${cap(pending.difficulty)} · ${R.score(pending)} m · ${R.floorCount(pending)} floor${R.floorCount(pending) === 1 ? "" : "s"}`,
         startNeedsConfirmation: !!pending && R.hasStarted(pending),
         onResume: () => { start(pending); paused = true; render(); },
         onStart: (d) => start(R.create(d, (Math.random() * 2 ** 32) >>> 0)),
@@ -319,7 +319,7 @@ export default {
       if (paused && !R.isOver(e)) {
         root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
           h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · ${R.score(e)} m · ${R.floorCount(e)} floors`),
+          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · ${R.score(e)} m · ${R.floorCount(e)} floor${R.floorCount(e) === 1 ? "" : "s"}`),
           h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
           h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
       }

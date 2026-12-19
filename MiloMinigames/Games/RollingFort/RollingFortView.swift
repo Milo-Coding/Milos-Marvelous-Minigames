@@ -38,7 +38,7 @@ struct RollingFortView: View {
                 PuzzleSetupView(
                     gameID: RollingFortGame.gameID,
                     rules: Self.rules + "\n\n" + bestScoresLine(RollingFortGame.gameID),
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.score) m · \($0.floorCount) floors" },
+                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.score) m · \($0.floorCount) floor\($0.floorCount == 1 ? "" : "s")" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
                     onStart: { game.abandon(); game.newGame($0) }
@@ -302,7 +302,7 @@ struct RollingFortView: View {
             VStack(spacing: 14) {
                 Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
                 Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(engine.score) m · \(engine.floorCount) floors").foregroundStyle(.secondary)
+                Text("\(engine.difficulty.title) · \(engine.score) m · \(engine.floorCount) floor\(engine.floorCount == 1 ? "" : "s")").foregroundStyle(.secondary)
                 Button("Resume") { withAnimation { game.resume() } }
                     .buttonStyle(.borderedProminent)
                     .tint(Self.tint)
