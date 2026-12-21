@@ -1,14 +1,17 @@
 // Rolling Fort engine: a fort on wheels rolls right through endless zombies,
-// side-on. The Hero and every Floor's weapon fire on their own; kills pay
-// coins for Floors and upgrades; Energy pays for a Blast or a Repair.
-// Walkers stop the fort and bite the Cart, flyers bite the top Floor, a
-// Brute comes every 250 m. The run ends when the Cart falls. Score is meters.
+// side-on. The Hero and the Floors' Weapons fire on their own; kills pay
+// coins for Floors, Weapons and upgrades; Energy pays for a Blast or a Repair.
+// Walkers stop the fort and bite the bottom Floor, flyers bite the Hero, and a
+// tall Brute, every 250 m, hits the bottom two storeys. A Floor out of health
+// is gone. The run ends when the Hero falls. Score is meters.
 // A port of RollingFortEngine.swift.
 import { makeRng, rnext, rshuffle } from "../core/rng.js";
 
-export const W = 100, H = 130, GROUND = 120, FORT_LEFT = 4, FORT_RIGHT = 24, CART_H = 10, FLOOR_H = 13;
+export const W = 100, H = 130, GROUND = 120, FORT_LEFT = 4, FORT_RIGHT = 24, CART_H = 6, HERO_X = 15, FLOOR_H = 13;
 export const MAX_FLOORS = 5, MAX_LEVEL = 10, ROLL_SPEED = 5, BRUTE_EVERY = 250;
-export const FLOOR_PRICES = [50, 110, 200, 330, 500];
+export const FLOOR_PRICES = [30, 60, 110, 180, 270];
+// By how many Floors already have a Weapon.
+export const WEAPON_PRICES = [30, 60, 100, 160, 240];
 export const ENERGY_RATES = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 export const ENERGY_PRICES = [40, 80, 140, 220, 320, 450];
 export const MAX_ENERGY = 60, BLAST_COST = 30, REPAIR_COST = 20, FLYERS_FROM = 150;
@@ -21,37 +24,39 @@ export const WEAPON = {
   rocket: { name: "Rocket", range: 95, cooldown: 1.4, damage: 13, splash: 6, speed: 80, blurb: "Goes for flyers first" },
 };
 export const KIND = {
-  walker: { radius: 3.5, speed: 4, hp: 20, bite: 6, coins: 10 },
-  runner: { radius: 3, speed: 9, hp: 12, bite: 4, coins: 8 },
-  flyer: { radius: 3, speed: 7, hp: 14, bite: 5, coins: 12, flies: true },
-  brute: { radius: 7, speed: 2.5, hp: 170, bite: 14, coins: 120 },
+  walker: { radius: 3.5, height: 9.5, reach: 1, speed: 4, hp: 20, bite: 6, coins: 10 },
+  runner: { radius: 3, height: 8, reach: 1, speed: 9, hp: 12, bite: 4, coins: 8 },
+  flyer: { radius: 3, height: 6, reach: 0, speed: 7, hp: 14, bite: 5, coins: 12, flies: true },
+  brute: { radius: 7, height: 26, reach: 2, speed: 2.5, hp: 170, bite: 14, coins: 120 },
 };
 const START = { easy: [1.0, 1.0], medium: [1.2, 1.15], hard: [1.4, 1.3] };
 const SPAWN_RATE = { easy: 1.0, medium: 1.15, hard: 1.3 };
 
 export const levelScale = (level) => 1 + 0.35 * (level - 1);
 export const upgradePriceAt = (level) => Math.round(25 * Math.pow(1.45, level - 1));
-export const floorHP = (weapon, level) => (weapon == null ? 150 + 60 * (level - 1) : 60 + 22 * (level - 1));
-export const maxHP = (f) => floorHP(f.weapon, f.level);
-export const floorTop = (i) => (i === 0 ? GROUND - CART_H : GROUND - CART_H - i * FLOOR_H);
-export const floorMidY = (i) => (i === 0 ? GROUND - CART_H / 2 : floorTop(i) + FLOOR_H / 2);
+export const floorHP = (level) => 90 + 40 * (level - 1);
+export const heroMaxHP = (e) => 100 + 40 * (e.heroLevel - 1);
+export const maxHP = (f) => floorHP(f.level);
+/** The top edge of floors[i]; -1 gives the Cart's. */
+export const floorTop = (i) => GROUND - CART_H - (i + 1) * FLOOR_H;
+export const floorMidY = (i) => floorTop(i) + FLOOR_H / 2;
 
 export function create(difficulty, seed) {
   return {
-    difficulty, rng: makeRng(seed), meters: 0, coins: 80, energy: 0, energyLevel: 0, heroLevel: 1, heroCooldown: 0,
-    floors: [{ id: 0, weapon: null, level: 1, hp: floorHP(null, 1), spent: 0, cooldown: 0, sinceShot: 9 }],
-    zombies: [], shots: [], offer: null, offerPrice: 0, kills: 0, brutes: 0, rolling: true, nextID: 1,
+    difficulty, rng: makeRng(seed), meters: 0, coins: 80, energy: 0, energyLevel: 0, heroLevel: 1, heroHP: 100, heroCooldown: 0,
+    floors: [],
+    zombies: [], shots: [], offer: null, offerFloor: null, kills: 0, brutes: 0, rolling: true, nextID: 1,
     spawnTimer: 2, nextBrute: BRUTE_EVERY, started: false,
   };
 }
 
-export const cart = (e) => e.floors[0];
 export const score = (e) => Math.floor(e.meters);
-export const isOver = (e) => e.floors[0].hp <= 0;
+export const isOver = (e) => e.heroHP <= 0;
 export const hasStarted = (e) => e.started;
 export const energyRate = (e) => ENERGY_RATES[e.energyLevel];
-export const floorCount = (e) => e.floors.length - 1;
+export const floorCount = (e) => e.floors.length;
 export const heroFeetY = (e) => floorTop(e.floors.length - 1);
+export const heroMidY = (e) => heroFeetY(e) - 5;
 
 export function toughness(e, meters = e.meters) {
   const [start, growth] = START[e.difficulty];
@@ -69,15 +74,29 @@ export function buyFloor(e) {
   if (!canBuyFloor(e)) return;
   const price = nextFloorPrice(e);
   e.coins -= price;
-  e.offerPrice = price;
+  e.floors.push({ id: e.nextID++, weapon: null, level: 1, hp: floorHP(1), spent: price, cooldown: 0, sinceShot: 9 });
+  e.started = true;
+}
+
+/** The price of a Weapon for a Floor; null if it already has one. */
+export function weaponPrice(e, id) { const f = floorByID(e, id); return f && !f.weapon ? WEAPON_PRICES[e.floors.filter((x) => x.weapon).length] : null; }
+export const canBuyWeapon = (e, id) => open(e) && weaponPrice(e, id) != null && e.coins >= weaponPrice(e, id);
+
+export function buyWeapon(e, id) {
+  if (!canBuyWeapon(e, id)) return;
+  const price = weaponPrice(e, id);
+  e.coins -= price;
+  floorByID(e, id).spent += price;
+  e.offerFloor = id;
   e.offer = rshuffle(e.rng, [...WEAPONS]).slice(0, 3);
   e.started = true;
 }
 
 export function choose(e, weapon) {
   if (!e.offer || !e.offer.includes(weapon)) return;
-  e.floors.push({ id: e.nextID++, weapon, level: 1, hp: floorHP(weapon, 1), spent: e.offerPrice, cooldown: 0, sinceShot: 9 });
+  floorByID(e, e.offerFloor).weapon = weapon;
   e.offer = null;
+  e.offerFloor = null;
 }
 
 const floorByID = (e, id) => e.floors.find((f) => f.id === id);
@@ -94,7 +113,7 @@ export function upgrade(e, id) {
   e.started = true;
 }
 
-export function sellValue(e, id) { const f = floorByID(e, id); return id !== 0 && f ? Math.floor(f.spent / 2) : null; }
+export function sellValue(e, id) { const f = floorByID(e, id); return f ? Math.floor(f.spent / 2) : null; }
 export function sell(e, id) {
   if (!open(e)) return;
   const v = sellValue(e, id);
@@ -106,7 +125,7 @@ export function sell(e, id) {
 
 export const heroUpgradePrice = (e) => (e.heroLevel < MAX_LEVEL ? upgradePriceAt(e.heroLevel) : null);
 export const canUpgradeHero = (e) => open(e) && heroUpgradePrice(e) != null && e.coins >= heroUpgradePrice(e);
-export function upgradeHero(e) { if (!canUpgradeHero(e)) return; e.coins -= heroUpgradePrice(e); e.heroLevel++; e.started = true; }
+export function upgradeHero(e) { if (!canUpgradeHero(e)) return; e.coins -= heroUpgradePrice(e); const before = heroMaxHP(e); e.heroLevel++; e.heroHP += heroMaxHP(e) - before; e.started = true; }
 
 export const energyUpgradePrice = (e) => (e.energyLevel < ENERGY_PRICES.length ? ENERGY_PRICES[e.energyLevel] : null);
 export const canUpgradeEnergy = (e) => open(e) && energyUpgradePrice(e) != null && e.coins >= energyUpgradePrice(e);
@@ -115,7 +134,7 @@ export function upgradeEnergy(e) { if (!canUpgradeEnergy(e)) return; e.coins -= 
 // MARK: Specials
 
 export const canBlast = (e) => open(e) && e.energy >= BLAST_COST;
-export const canRepair = (e) => open(e) && e.energy >= REPAIR_COST && e.floors.some((f) => f.hp < maxHP(f));
+export const canRepair = (e) => open(e) && e.energy >= REPAIR_COST && (e.heroHP < heroMaxHP(e) || e.floors.some((f) => f.hp < maxHP(f)));
 export const blastDamage = (e) => 60 * toughness(e);
 
 export function blast(e) {
@@ -132,6 +151,7 @@ export function repair(e) {
   e.energy -= REPAIR_COST;
   e.started = true;
   for (const f of e.floors) f.hp = Math.min(maxHP(f), f.hp + maxHP(f) / 3);
+  e.heroHP = Math.min(heroMaxHP(e), e.heroHP + heroMaxHP(e) / 3);
   return [{ kind: "repaired" }];
 }
 
@@ -170,12 +190,11 @@ function step(e, dt) {
     events.push({ kind: "bruteComing" });
   }
 
-  const topIndex = e.floors.length - 1, topY = floorMidY(topIndex);
   for (const z of e.zombies) {
     const k = KIND[z.kind];
     z.biteCooldown -= dt;
     if (k.flies) {
-      const tx = FORT_RIGHT + k.radius + 1, ty = topY;
+      const tx = HERO_X + k.radius + 3, ty = heroMidY(e);
       const dx = tx - z.x, dy = ty - z.y, d = Math.hypot(dx, dy);
       z.biting = d < 1.5;
       if (!z.biting) {
@@ -190,14 +209,19 @@ function step(e, dt) {
     }
     if (z.biting && z.biteCooldown <= 0) {
       z.biteCooldown = 1;
-      e.floors[k.flies ? topIndex : 0].hp -= z.bite;
+      if (k.flies) e.heroHP -= z.bite;
+      // The Hero stands one storey above the top Floor.
+      for (let i = 0; i < k.reach; i++) {
+        if (i < e.floors.length) e.floors[i].hp -= z.bite;
+        else if (i === e.floors.length) e.heroHP -= z.bite;
+      }
     }
   }
 
-  for (let i = e.floors.length - 1; i >= 1; i--) {
+  for (let i = e.floors.length - 1; i >= 0; i--) {
     if (e.floors[i].hp <= 0) { e.floors.splice(i, 1); events.push({ kind: "floorLost", index: i }); }
   }
-  if (e.floors[0].hp <= 0) return events;
+  if (isOver(e)) return events;
 
   e.floors.forEach((f, i) => {
     f.cooldown -= dt;
@@ -218,9 +242,9 @@ function step(e, dt) {
   });
   e.heroCooldown -= dt;
   if (e.heroCooldown <= 0) {
-    const target = nearest(e, heroFeetY(e) - 5, 80, () => true);
+    const target = nearest(e, heroMidY(e), 80, () => true);
     if (target) {
-      fire(e, null, FORT_RIGHT - 6, heroFeetY(e) - 5, target, 5 * levelScale(e.heroLevel));
+      fire(e, null, HERO_X + 3, heroMidY(e), target, 5 * levelScale(e.heroLevel));
       e.heroCooldown = 0.6;
     }
   }
@@ -274,7 +298,7 @@ function spawn(e) {
 function add(e, kind, x, y) {
   const k = KIND[kind], t = toughness(e);
   const hp = k.hp * t;
-  e.zombies.push({ id: e.nextID++, kind, x, y: k.flies ? y : GROUND - k.radius, hp, maxHP: hp, bite: k.bite * (1 + (t - 1) * 0.6), biteCooldown: 0.5, biting: false });
+  e.zombies.push({ id: e.nextID++, kind, x, y: k.flies ? y : GROUND - k.height / 2, hp, maxHP: hp, bite: k.bite * (1 + (t - 1) * 0.6), biteCooldown: 0.5, biting: false });
 }
 
 function nearest(e, y, range, ok) {

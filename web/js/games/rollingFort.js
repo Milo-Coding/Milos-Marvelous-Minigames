@@ -1,12 +1,12 @@
 // Rolling Fort view: the fort rolls and fires on its own; buy Floors, tap a
-// Floor to upgrade or sell it, and spend Energy on a Blast or a Repair.
+// Floor to arm, upgrade or sell it, and spend Energy on a Blast or a Repair.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop, localPoint } from "../core/ui.js";
 import { saves, bests, cap } from "../core/store.js";
 import { FX, healthBar, lighten, rgb, shadow } from "./fx.js";
 import * as R from "./rollingFortEngine.js";
 
 const ID = "rollingFort", TINT = "rgb(217,89,38)";
-const RULES = "Your fort rolls on by itself through endless zombies. The hero on top and the weapon on every floor fire on their own. Zombies you take down pay coins: buy a floor (choosing one of three weapons for it: rifle, flamer, cannon or rocket), tap a floor to upgrade or sell it, or upgrade the hero or your energy. Energy builds up over time: spend it on a Blast that hits every zombie on screen, or a Repair that patches up every floor. Walkers stop the fort and bite the cart at the bottom; flyers go for the top floor. A Brute comes every 250 m. The run ends when the cart falls. Your score is meters rolled. Harder difficulties start the zombies tougher and toughen them faster.";
+const RULES = "Your fort rolls on by itself through endless zombies. The hero on top and the weapons on the floors fire on their own. Zombies you take down pay coins: buy a floor, then tap it to buy a weapon for it (one of three on offer: rifle, flamer, cannon or rocket), upgrade it or sell it. You can also upgrade the hero or your energy. Energy builds up over time: spend it on a Blast that hits every zombie on screen, or a Repair that patches up the hero and every floor. Every floor has its own health; when it runs out the floor is gone and everything above drops down. Walkers stop the fort and bite the bottom floor. Flyers skip the floors and go straight for the hero. A Brute comes every 250 m, tall enough to hit the bottom two floors at once. With no floors in the way, the hero gets bitten. The run ends when the hero's health runs out. Your score is meters rolled. Harder difficulties start the zombies tougher and toughen them faster.";
 const ICON = { rifle: "🎯", flamer: "🔥", cannon: "💣", rocket: "🚀" };
 const WALL = { null: rgb(0.5, 0.36, 0.24), rifle: rgb(0.55, 0.42, 0.3), flamer: rgb(0.6, 0.38, 0.28), cannon: rgb(0.5, 0.47, 0.43), rocket: rgb(0.48, 0.42, 0.5) };
 const METAL = { rifle: rgb(0.25, 0.25, 0.25), flamer: rgb(0.7, 0.3, 0.15), cannon: rgb(0.18, 0.18, 0.18), rocket: rgb(0.35, 0.4, 0.3) };
@@ -16,7 +16,10 @@ export default {
     const root = ctx.root;
     let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
     let cv, unit = 3, els = {}, selected = null, offerShown = false, time = 0;
+    // Saves from before the Hero had health can't be resumed.
+    if (pending && pending.heroHP == null) { saves.delete(ID); pending = null; }
     const fx = new FX();
+    let heroSeen = 0, heroFlash = 0;
     const flashes = new Map();
     const persist = () => { if (!engine) return; if (R.isOver(engine)) saves.delete(ID); else saves.save(ID, engine); };
     ctx.onHide(() => { if (engine && !R.isOver(engine) && !paused) { paused = true; render(); } persist(); });
@@ -77,6 +80,7 @@ export default {
       const e = engine;
       els.meters.textContent = R.score(e);
       els.coins.textContent = e.coins;
+      els.heroHP.textContent = `${Math.max(0, Math.ceil(e.heroHP))}/${R.heroMaxHP(e)}`;
       els.best.textContent = Math.max(previousBest, R.score(e));
       const busy = paused || R.isOver(e) || !!e.offer;
       const setBtn = (b, label, price, ok) => { b.firstChild.textContent = label; b.lastChild.textContent = price == null ? "Max" : price; b.disabled = busy || !ok; };
@@ -91,8 +95,12 @@ export default {
       const f = selected != null && e.floors.find((x) => x.id === selected);
       els.card.style.display = f ? "flex" : "none";
       if (f) {
-        els.cardTitle.textContent = `${f.weapon ? ICON[f.weapon] + " " + R.WEAPON[f.weapon].name + " floor" : "🛒 Cart"} · Lv ${f.level}`;
+        els.cardTitle.textContent = `${f.weapon ? ICON[f.weapon] + " " + R.WEAPON[f.weapon].name + " floor" : "Empty floor"} · Lv ${f.level}`;
         els.cardHP.textContent = `HP ${Math.ceil(f.hp)}/${R.maxHP(f)}`;
+        const wp = R.weaponPrice(e, f.id);
+        els.cardWeapon.style.display = wp == null ? "none" : "";
+        els.cardWeapon.textContent = `Buy a Weapon ${wp}`;
+        els.cardWeapon.disabled = !R.canBuyWeapon(e, f.id);
         const up = R.upgradePrice(e, f.id), sv = R.sellValue(e, f.id);
         els.cardUp.textContent = up == null ? "Max level" : `Upgrade ${up}`;
         els.cardUp.disabled = up == null || !R.canUpgrade(e, f.id);
@@ -105,10 +113,10 @@ export default {
     function offerCard() {
       offerShown = true;
       const ov = h("div.overlay", { style: { position: "absolute" } },
-        h("div.card", h("h2", { style: { margin: 0 } }, "Choose a Weapon"), h("p", { style: { margin: 0 } }, "for your new floor"),
+        h("div.card", h("h2", { style: { margin: 0 } }, "Choose a Weapon"), h("p", { style: { margin: 0 } }, `for floor ${engine.floors.findIndex((f) => f.id === engine.offerFloor) + 1}`),
           h("div", { style: { display: "flex", gap: "10px" } }, engine.offer.map((w) => h("button.btn", {
             style: { flex: 1, display: "flex", flexDirection: "column", gap: "6px", alignItems: "center", padding: "12px 8px", border: `2px solid ${lighten(WALL[w], -0.1)}`, borderRadius: "14px", minWidth: "90px" },
-            on: { click: () => { ov.remove(); offerShown = false; act(() => R.choose(engine, w)); } },
+            on: { click: () => { ov.remove(); offerShown = false; selected = null; act(() => R.choose(engine, w)); } },
           }, h("div", { style: { fontSize: "30px" } }, ICON[w]), h("b", R.WEAPON[w].name), h("div", { style: { fontSize: "12px", color: "var(--text2)" } }, R.WEAPON[w].blurb))))));
       root.append(ov);
     }
@@ -166,13 +174,15 @@ export default {
         flashes.set(z.id, { hp: z.hp, t: Math.max(0, (f?.t ?? 0) - dt) });
       }
       for (const id of flashes.keys()) if (!e.zombies.some((z) => z.id === id)) flashes.delete(id);
+      heroFlash = e.heroHP < heroSeen - 0.001 ? 0.1 : Math.max(0, heroFlash - dt);
+      heroSeen = e.heroHP;
       const flash = (z) => (flashes.get(z.id)?.t ?? 0) / 0.1;
 
       for (const z of e.zombies) if (!R.KIND[z.kind].flies) {
         const brute = z.kind === "brute", runner = z.kind === "runner";
-        const hgt = brute ? 17 : runner ? 8 : 9.5;
+        const hgt = R.KIND[z.kind].height;
         person(g, z.x, R.GROUND, hgt, brute ? rgb(0.45, 0.25, 0.25) : runner ? rgb(0.5, 0.5, 0.62) : rgb(0.42, 0.48, 0.38),
-          brute ? rgb(0.55, 0.7, 0.45) : rgb(0.6, 0.76, 0.5), -1, time * (runner ? 14 : 8) + z.id, !z.biting, flash(z), brute ? 1.7 : runner ? 0.8 : 1);
+          brute ? rgb(0.55, 0.7, 0.45) : rgb(0.6, 0.76, 0.5), -1, time * (runner ? 14 : 8) + z.id, !z.biting, flash(z), brute ? 1.3 : runner ? 0.8 : 1);
         g.fillStyle = "#e33"; g.beginPath(); g.arc(P(z.x - hgt * 0.08), P(R.GROUND - hgt * 0.9), P(hgt * 0.035), 0, 7); g.fill();
         if (z.hp < z.maxHP) healthBar(g, P(z.x - R.KIND[z.kind].radius), P(R.GROUND - hgt - 2.5), P(R.KIND[z.kind].radius * 2), P(0.9), z.hp / z.maxHP, "#ff453a");
       }
@@ -208,7 +218,7 @@ export default {
 
     function drawFort(g, e) {
       const left = R.FORT_LEFT, w = R.FORT_RIGHT - R.FORT_LEFT;
-      for (let i = e.floors.length - 1; i >= 1; i--) {
+      for (let i = e.floors.length - 1; i >= 0; i--) {
         const f = e.floors[i], top = R.floorTop(i), c = WALL[f.weapon];
         const grad = g.createLinearGradient(0, P(top), 0, P(top + R.FLOOR_H));
         grad.addColorStop(0, lighten(c, 0.25)); grad.addColorStop(1, lighten(c, -0.25));
@@ -217,11 +227,17 @@ export default {
         g.fillStyle = "rgba(0,0,0,.18)"; for (const k of [1, 2]) g.fillRect(P(left + 1.5), P(top + (k * R.FLOOR_H) / 3), P(w - 3), P(0.35));
         g.fillStyle = rgb(0.15, 0.12, 0.12); roundRect(g, P(left + 4), P(top + 4), P(5), P(4), P(0.6)); g.fill();
         if (i === e.floors.length - 1) { g.fillStyle = lighten(c, -0.15); for (let k = 0; k < 4; k++) g.fillRect(P(left + 1 + (k * (w - 2)) / 3.5), P(top - 2), P(2.6), P(2.2)); }
-        drawGun(g, f, R.floorMidY(i));
+        if (f.weapon) drawGun(g, f, R.floorMidY(i));
+        else {
+          // An empty mount, waiting for a Weapon.
+          g.strokeStyle = "rgba(255,255,255,.7)"; g.lineWidth = Math.max(1, P(0.4)); g.setLineDash([P(1), P(1)]);
+          roundRect(g, P(left + 11), P(top + 3.5), P(6), P(6), P(1)); g.stroke(); g.setLineDash([]);
+          g.fillStyle = "#fff"; g.font = `900 ${P(5)}px ui-rounded, system-ui`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("+", P(left + 14), P(top + 6.6));
+        }
         if (f.hp < R.maxHP(f)) healthBar(g, P(left + 2), P(top + 1.2), P(w - 4), P(1), f.hp / R.maxHP(f), "#34c759");
         if (selected === f.id) { g.strokeStyle = "#ffd60a"; g.lineWidth = 2.5; roundRect(g, P(left - 0.5), P(top - 1.5), P(w + 1), P(R.FLOOR_H + 3), P(1.5)); g.stroke(); }
       }
-      const cartTop = R.floorTop(0), cart = e.floors[0];
+      const cartTop = R.floorTop(-1);
       const grad = g.createLinearGradient(0, P(cartTop), 0, P(cartTop + R.CART_H - 3));
       grad.addColorStop(0, lighten(WALL.null, 0.25)); grad.addColorStop(1, lighten(WALL.null, -0.25));
       roundRect(g, P(left), P(cartTop), P(w), P(R.CART_H - 3), P(1.5)); g.fillStyle = grad; g.fill();
@@ -234,11 +250,10 @@ export default {
         g.strokeStyle = "#4d4d4d"; g.lineWidth = Math.max(1, P(0.4));
         for (let k = 0; k < 3; k++) { const a = spin + (k * Math.PI) / 3; g.beginPath(); g.moveTo(cx - Math.cos(a) * r * 0.85, cy - Math.sin(a) * r * 0.85); g.lineTo(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85); g.stroke(); }
       }
-      if (cart.hp < R.maxHP(cart)) healthBar(g, P(left + 2), P(cartTop + 1.2), P(w - 4), P(1), cart.hp / R.maxHP(cart), "#34c759");
-      if (selected === 0) { g.strokeStyle = "#ffd60a"; g.lineWidth = 2.5; roundRect(g, P(left - 1.5), P(cartTop - 1.5), P(w + 3), P(R.CART_H), P(1.8)); g.stroke(); }
       // The Hero.
-      const fx0 = left + w * 0.55, feet = R.heroFeetY(e) - 0.2;
-      person(g, fx0, feet, 9, rgb(0.2, 0.45, 0.3), rgb(0.96, 0.78, 0.62), 1, time * 3, false, 0);
+      const fx0 = R.HERO_X, feet = R.heroFeetY(e) - 0.2;
+      person(g, fx0, feet, 9, rgb(0.2, 0.45, 0.3), rgb(0.96, 0.78, 0.62), 1, time * 3, false, heroFlash / 0.1);
+      healthBar(g, P(fx0 - 6), P(feet - 12.3), P(12), P(1.3), Math.max(0, e.heroHP / R.heroMaxHP(e)), "#34c759");
       g.fillStyle = rgb(0.3, 0.4, 0.25); g.beginPath(); g.arc(P(fx0 + 0.27), P(feet - 8.1), P(1.5), Math.PI, 0); g.fill();
       g.strokeStyle = "#333"; g.lineWidth = Math.max(1.5, P(0.8)); g.beginPath(); g.moveTo(P(fx0 + 1), P(feet - 5)); g.lineTo(P(fx0 + 5.5), P(feet - 5.4)); g.stroke();
     }
@@ -291,25 +306,25 @@ export default {
       els.cardTitle = h("b");
       els.cardHP = h("span.mono", { style: { color: "var(--text2)", fontSize: "13px", marginLeft: "auto" } });
       els.cardUp = h("button.btn.prominent", { style: { background: TINT, fontSize: "13px" }, on: { click: () => act(() => R.upgrade(engine, selected)) } });
+      els.cardWeapon = h("button.btn.prominent", { style: { background: "#0a84ff", fontSize: "13px" }, on: { click: () => act(() => R.buyWeapon(engine, selected)) } });
       els.cardSell = h("button.btn", { style: { fontSize: "13px" }, on: { click: () => { act(() => R.sell(engine, selected)); selected = null; hud(); } } });
       els.card = h("div.card", { style: { position: "absolute", left: "8px", right: "8px", top: "8px", display: "none", flexDirection: "column", gap: "8px", padding: "12px", zIndex: 2 } },
         h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } }, els.cardTitle, els.cardHP),
+        els.cardWeapon,
         h("div", { style: { display: "flex", gap: "8px" } }, els.cardUp, els.cardSell, h("button.btn", { style: { marginLeft: "auto" }, on: { click: () => { selected = null; hud(); } } }, "✕")));
       const field = h("div", { style: { position: "relative", width: cv.width + "px" } }, cv.canvas, els.card);
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" } },
-        h("div.hud", { style: { width: cv.width + "px", alignItems: "flex-end" } }, stat("Meters", "meters", true, "left"), stat("🪙 Coins", "coins"), stat(`Best · ${cap(e.difficulty)}`, "best", false, "right")),
+        h("div.hud", { style: { width: cv.width + "px", alignItems: "flex-end" } }, stat("Meters", "meters", true, "left"), stat("❤️ Hero", "heroHP"), stat("🪙 Coins", "coins"), stat(`Best · ${cap(e.difficulty)}`, "best", false, "right")),
         field,
         h("div", { style: { display: "flex", gap: "8px", width: cv.width + "px" } },
-          shopBtn("floor", () => act(() => R.buyFloor(engine))), shopBtn("hero", () => act(() => R.upgradeHero(engine))), shopBtn("energyUp", () => act(() => R.upgradeEnergy(engine)))),
+          shopBtn("floor", () => act(() => { const n = R.floorCount(engine); R.buyFloor(engine); if (R.floorCount(engine) > n) selected = engine.floors[n].id; })), shopBtn("hero", () => act(() => R.upgradeHero(engine))), shopBtn("energyUp", () => act(() => R.upgradeEnergy(engine)))),
         h("div", { style: { display: "flex", gap: "8px", width: cv.width + "px", alignItems: "center" } },
           h("div", { style: { flex: 1, position: "relative", height: "30px", borderRadius: "99px", background: "rgba(128,128,128,.2)", display: "flex", alignItems: "center", overflow: "hidden" } }, els.energyFill, els.energyText),
           special("blast", "💥 Blast", R.BLAST_COST, () => R.blast(engine)), special("repair", "🔧 Repair", R.REPAIR_COST, () => R.repair(engine)))));
       cv.canvas.addEventListener("click", (ev) => {
         const pt = localPoint(cv.canvas, ev), x = pt.x / unit, y = pt.y / unit;
-        if (x < R.FORT_RIGHT + 4 && y > R.floorTop(engine.floors.length - 1) - 2) {
-          let i = 0;
-          engine.floors.forEach((_, k) => { if (R.floorTop(k) <= y) i = k; });
-          const id = engine.floors[i].id;
+        if (x < R.FORT_RIGHT + 4 && y > R.heroFeetY(engine) && y < R.floorTop(-1)) {
+          const id = engine.floors.find((_, k) => R.floorTop(k) <= y).id;
           selected = selected === id ? null : id;
         } else selected = null;
         hud();
@@ -340,7 +355,7 @@ export default {
         draw(frozen ? 0 : dt);
         if (R.isOver(engine) && !ended) {
           ended = true;
-          setTimeout(() => scoreCard(root, { title: "Fort Fallen", score: R.score(engine), best: Math.max(previousBest, R.score(engine)), isNewBest, tint: TINT,
+          setTimeout(() => scoreCard(root, { title: "Hero Down", score: R.score(engine), best: Math.max(previousBest, R.score(engine)), isNewBest, tint: TINT,
             detail: `${engine.kills} zombies · ${engine.brutes} brutes`, onAgain: () => start(R.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) }), 500);
         }
       });
