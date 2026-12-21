@@ -42,6 +42,12 @@ export const bests = {
     set(`${gameID}.best.${difficulty}`, score);
     return true;
   },
+  /** Clears a Minigame's Bests once, when its rules change too much to compare old scores. */
+  resetIfRulesChanged(gameID, rules) {
+    if ((get(`${gameID}.bestRules`) ?? 0) >= rules) return;
+    for (const d of DIFFICULTIES) remove(`${gameID}.best.${d}`);
+    set(`${gameID}.bestRules`, rules);
+  },
 };
 
 /** Remembered settings (difficulty, opponent…), like @AppStorage. */

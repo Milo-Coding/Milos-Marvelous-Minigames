@@ -98,6 +98,16 @@ struct GateRushTests {
         #expect(e.isOver)
     }
 
+    @Test(arguments: [(100, 50), (75, 37), (30, 10), (20, 0)])
+    func aBossTakesHalfTheSquadAndAtLeastTwenty(_ before: Int, _ after: Int) {
+        var e = Engine(testing: .medium, squad: before)
+        e.place(Engine.Enemy(id: 1, kind: .boss, x: 50, y: Engine.squadY - 2, hp: 9999, maxHP: 9999))
+        e.tick(1.0 / 60)
+        #expect(e.squad == after)
+        #expect(e.boss == nil && e.bosses == 0 && e.killPoints == 0)
+        #expect(e.isOver == (after == 0))
+    }
+
     @Test(arguments: Engine.Reward.allCases)
     func shootingACrateGivesItsReward(_ reward: Engine.Reward) {
         var e = Engine(testing: .medium, squad: 5)
@@ -162,6 +172,13 @@ struct GateRushBalanceTests {
             t += 1.0 / 30
         }
         return e
+    }
+
+    @Test(arguments: PuzzleDifficulty.allCases)
+    func squadsDontSnowball(_ d: PuzzleDifficulty) {
+        // Taking every best gate, a squad is still well short of full after a minute and a half.
+        let squads = (1...9).map { Self.botRun(d, seed: UInt64($0), limit: 90).squad }.sorted()
+        #expect(squads[4] < Engine.maxSquad / 2)
     }
 
     @Test func harderDifficultiesEndSooner() {

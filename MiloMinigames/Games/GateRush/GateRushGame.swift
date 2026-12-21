@@ -45,6 +45,11 @@ final class GateRushGame {
         self.best = best
     }
 
+    /// After a rules change: clears old Bests, which can't be compared.
+    static func dropOutdatedResults(best: BestScores = .shared) {
+        best.resetIfRulesChanged(for: gameID, rules: GateRushEngine.rules)
+    }
+
     private var isClockRunning: Bool { isOnScreen && !isPaused && engine.map { !$0.isOver } ?? false }
 
     func loadSave() {

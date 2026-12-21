@@ -5,7 +5,7 @@ import { FX, shadedCircle, shadow, healthBar, lighten, rgb } from "./fx.js";
 import * as G from "./gateRushEngine.js";
 
 const ID = "gateRush", TINT = "#0a84ff";
-const RULES = "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies.";
+const RULES = "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes: if it reaches you, it takes half your squad, and at least 20 shooters. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies.";
 const REWARD_NAME = { fireRate: "Faster Fire", damage: "More Damage", spread: "Wider Spread", shield: "Shield", recruits: "+5 Shooters" };
 const REWARD_ICON = { fireRate: "⚡", damage: "🔥", spread: "↔", shield: "🛡", recruits: "👥" };
 const ENEMY_COLOR = { runner: rgb(0.9, 0.3, 0.26), brute: rgb(0.62, 0.16, 0.2), boss: rgb(0.48, 0.22, 0.66) };
@@ -13,6 +13,7 @@ const GRIT = Array.from({ length: 140 }, () => [3 + Math.random() * 94, Math.ran
 
 export default {
   mount(ctx) {
+    bests.resetIfRulesChanged(ID, G.RULES_VERSION);
     const root = ctx.root;
     let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
     let cv, unit = 3, hudEls = {}, dragStart = null, hurtT = 0;

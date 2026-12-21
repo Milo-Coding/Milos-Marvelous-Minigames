@@ -4,12 +4,26 @@ import { makeRng, rnext, rrange, rfloat, rpick, rshuffle } from "../core/rng.js"
 
 export const W = 100, H = 170, SQUAD_Y = 150, START = 5, MAX_SQUAD = 300;
 const SEG_GAP = 80, MAX_FIRE = 8, MAX_DMG = 10, MAX_SPREAD = 4, PER_BOSS = 8, BULLET_SPEED = 170, STEER = 160;
+/** Goes up when the rules change enough that old Bests can't be compared. */
+export const RULES_VERSION = 2;
+/**
+ * Hard starts softer than Medium but scrolls faster, and toughens and bites
+ * faster, so it overtakes Medium partway through a run.
+ * hp: how tough enemies start; growth: how much tougher each segment, compounding; bite: extra shooters a hit takes, per segment.
+ */
+export const TUNING = {
+  easy: { hp: 0.6, growth: 1.023, bite: 0.05 },
+  medium: { hp: 0.65, growth: 1.023, bite: 0.07 },
+  hard: { hp: 0.5, growth: 1.03, bite: 0.1 },
+};
+/** A Boss that reaches the Squad takes half of it, and at least this many. */
+export const BOSS_BITE = 20;
 export const CRATE_HALF = 6.5;
 export const REWARDS = ["fireRate", "damage", "spread", "shield", "recruits"];
 export const KIND = {
   runner: { radius: 3.2, bite: 1, points: 10 },
   brute: { radius: 6.5, bite: 6, points: 60 },
-  boss: { radius: 16, bite: MAX_SQUAD, points: 600 },
+  boss: { radius: 16, bite: BOSS_BITE, points: 600 },
 };
 
 export const opApply = (op, n) => (op.t === "add" ? n + op.k : op.t === "sub" ? n - op.k : op.t === "mul" ? n * op.k : Math.trunc(n / op.k));
@@ -27,12 +41,13 @@ export const meters = (e) => Math.floor(e.distance / 10);
 export const hasStarted = (e) => e.distance > 0;
 export const boss = (e) => e.enemies.find((x) => x.kind === "boss");
 export function scrollSpeed(e) { return { easy: 22, medium: 26, hard: 30 }[e.difficulty] * Math.min(1.8, 1 + e.distance / 12000); }
-const hpScale = (e) => ({ easy: 0.75, medium: 1, hard: 1.35 }[e.difficulty]) * (1 + e.segments * 0.12) * Math.pow(1.02, e.segments);
+const hpScale = (e) => { const t = TUNING[e.difficulty]; return t.hp * (1 + e.segments * 0.12) * Math.pow(t.growth, e.segments); };
 const fireInterval = (e) => 0.32 * Math.pow(0.87, e.fireRateLevel);
 function volleySize(e) { const n = Math.min(e.squad, 3 + e.spreadLevel * 2); return n % 2 === 0 ? n - 1 : n; }
 const volleyDamage = (e) => e.squad * (1 + 0.3 * e.damageLevel) * 0.6;
 export const squadRadius = (e) => Math.min(16, 3 + Math.sqrt(e.squad) * 1.1);
-const biteScale = (e) => 1 + Math.floor(e.segments / 12);
+/** Shooters lost to one enemy: more the further the run goes, so big Squads still feel hits. */
+export const biteOf = (e, kind) => (kind === "boss" ? Math.max(BOSS_BITE, Math.ceil(e.squad / 2)) : Math.floor(KIND[kind].bite * (1 + e.segments * TUNING[e.difficulty].bite)));
 
 export function steer(e, x) { e.targetX = Math.min(W - 4, Math.max(4, x)); }
 
@@ -137,7 +152,7 @@ function collide(e) {
     const r = KIND[en.kind].radius;
     if (Math.abs(en.y - SQUAD_Y) < r + reach * 0.6 && Math.abs(en.x - e.squadX) < r + reach) {
       hit.add(en.id);
-      events.push(take(e, en.kind === "boss" ? KIND.boss.bite : KIND[en.kind].bite * biteScale(e), en.x, en.y));
+      events.push(take(e, biteOf(e, en.kind), en.x, en.y, en.kind !== "boss"));
     }
   }
   e.enemies = e.enemies.filter((x) => !hit.has(x.id));
@@ -151,8 +166,8 @@ function collide(e) {
   e.crates = e.crates.filter((c) => !smashed.has(c.id));
   return events;
 }
-function take(e, bite, x, y) {
-  if (e.shields > 0 && bite < MAX_SQUAD) { e.shields--; return { kind: "shieldBlocked", x, y }; }
+function take(e, bite, x, y, shieldable = true) {
+  if (shieldable && e.shields > 0) { e.shields--; return { kind: "shieldBlocked", x, y }; }
   const lost = Math.min(e.squad, bite);
   e.squad -= lost;
   return { kind: "lost", n: lost, x, y };
@@ -178,14 +193,16 @@ function spawnGates(e) {
   e.gates.push({ id: newID(e), op: leftFirst ? good : bad, y: -8, x: 25, halfWidth: 15, slide: speed, minX: 15, maxX: 35, used: false });
   e.gates.push({ id: newID(e), op: leftFirst ? bad : good, y: -8, x: 75, halfWidth: 15, slide: -speed, minX: 65, maxX: 85, used: false });
 }
+/** How often a green Gate multiplies instead of adding. Rare: doubling is what makes a run snowball. */
+const MUL_CHANCE = 0.03;
 function randomOp(e, good, tier) {
   const roll = rnext(e.rng);
   if (good) {
-    if (roll < 0.3) return { t: "mul", k: tier >= 4 && roll < 0.08 ? 3 : 2 };
-    return { t: "add", k: rrange(e.rng, 2, 6) * tier + 2 };
+    if (roll < MUL_CHANCE) return { t: "mul", k: 2 };
+    return { t: "add", k: rrange(e.rng, 2, 5) + Math.floor(tier / 4) };
   }
   if (roll < 0.25) return { t: "div", k: 2 };
-  return { t: "sub", k: rrange(e.rng, 2, 5) * tier };
+  return { t: "sub", k: rrange(e.rng, 1, 3) + tier - 1 };
 }
 function spawnEnemies(e, light = false) {
   const scale = hpScale(e);
@@ -213,6 +230,6 @@ function spawnCrates(e, count, y = -10) {
   }
 }
 function spawnBoss(e) {
-  const hp = 160 * hpScale(e) * (1 + e.bosses * 0.5);
+  const hp = 100 * hpScale(e) * (1 + e.bosses * 0.4);
   e.enemies.push({ id: newID(e), kind: "boss", x: W / 2, y: -20, hp, maxHP: hp });
 }
