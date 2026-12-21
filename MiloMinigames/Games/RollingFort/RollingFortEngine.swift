@@ -1,12 +1,13 @@
 import Foundation
 
 /// Rolling Fort: a fort on wheels rolls right through endless zombies, seen
-/// from the side. The Hero on top and the weapon on every Floor fire on their
-/// own. Kills pay coins, which buy Floors (each with a choice of weapon) and
+/// from the side. The Hero on top and the Weapons on the Floors fire on their
+/// own. Kills pay coins, which buy Floors, Weapons to put on them and
 /// upgrades; Energy builds up over time and pays for a Blast or a Repair.
-/// Walkers stop the fort and hit the Cart, flyers hit the top Floor; a
-/// Brute comes every 250 m. The run ends when the Cart falls. Score is
-/// meters rolled.
+/// Walkers stop the fort and hit the bottom Floor, flyers go straight for the
+/// Hero, and a tall Brute, which comes every 250 m, hits the bottom two
+/// storeys at once. A Floor out of health is gone and everything above it
+/// drops down. The run ends when the Hero falls. Score is meters rolled.
 ///
 /// The view is `width` units wide and `height` tall, y growing downward,
 /// with the fort standing still at the left and the road scrolling past.
@@ -17,13 +18,15 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     static let groundY = 120.0
     static let fortLeft = 4.0
     static let fortRight = 24.0
-    static let cartHeight = 10.0
+    static let cartHeight = 6.0
     static let floorHeight = 13.0
     static let maxFloors = 5
     static let maxLevel = 10
     static let rollSpeed = 5.0
     static let bruteEvery = 250.0
-    static let floorPrices = [50, 110, 200, 330, 500]
+    static let floorPrices = [30, 60, 110, 180, 270]
+    /// By how many Floors already have a Weapon.
+    static let weaponPrices = [30, 60, 100, 160, 240]
     static let energyRates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
     static let energyPrices = [40, 80, 140, 220, 320, 450]
     static let maxEnergy = 60.0
@@ -91,15 +94,15 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     /// Damage grows by a third of the base each level.
     static func levelScale(_ level: Int) -> Double { 1 + 0.35 * Double(level - 1) }
 
-    /// The price of the next level after `level` (Floors, the Hero and the Cart).
+    /// The price of the next level after `level` (Floors and the Hero).
     static func upgradePrice(_ level: Int) -> Int { Int((25 * pow(1.45, Double(level - 1))).rounded()) }
 
     // MARK: - Things
 
     struct Floor: Codable, Equatable, Identifiable, Sendable {
         let id: Int
-        /// nil for the Cart, at the bottom.
-        let weapon: Weapon?
+        /// nil until one is bought for it.
+        var weapon: Weapon?
         var level = 1
         var hp: Double
         /// Coins put in so far, for the Sell refund.
@@ -108,12 +111,11 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
         /// Seconds since it last fired, for muzzle flashes.
         var sinceShot = 9.0
 
-        var maxHP: Double { RollingFortEngine.floorHP(weapon: weapon, level: level) }
+        var maxHP: Double { RollingFortEngine.floorHP(level: level) }
     }
 
-    static func floorHP(weapon: Weapon?, level: Int) -> Double {
-        weapon == nil ? 150 + 60 * Double(level - 1) : 60 + 22 * Double(level - 1)
-    }
+    static func floorHP(level: Int) -> Double { 90 + 40 * Double(level - 1) }
+    static func heroMaxHP(level: Int) -> Double { 100 + 40 * Double(level - 1) }
 
     enum Kind: String, Codable, Sendable {
         case walker, runner, flyer, brute
@@ -126,6 +128,16 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
             case .brute: 7
             }
         }
+        var height: Double {
+            switch self {
+            case .walker: 9.5
+            case .runner: 8
+            case .flyer: 6
+            case .brute: 26
+            }
+        }
+        /// How many storeys up from the Cart it can hit, all at once.
+        var reach: Int { self == .brute ? 2 : 1 }
         var speed: Double {
             switch self {
             case .walker: 4
@@ -208,12 +220,13 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     private(set) var energy = 0.0
     private(set) var energyLevel = 0
     private(set) var heroLevel = 1
+    private(set) var heroHP = RollingFortEngine.heroMaxHP(level: 1)
     private var heroCooldown = 0.0
-    /// Bottom first: the Cart, then the Floors above it.
-    private(set) var floors: [Floor]
+    /// Bottom first, stacked on the Cart.
+    private(set) var floors: [Floor] = []
     private(set) var zombies: [Zombie] = []
     private(set) var shots: [Shot] = []
-    /// The weapons on offer for a Floor just bought; play waits for a choice.
+    /// The Weapons on offer for `offerFloor`; play waits for a choice.
     private(set) var offer: [Weapon]?
     private(set) var kills = 0
     private(set) var brutes = 0
@@ -221,37 +234,33 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     private var nextID = 1
     private var spawnTimer = 2.0
     private var nextBrute = RollingFortEngine.bruteEvery
-    /// Coins the Floor on offer cost, refunded if the offer is cancelled.
-    private var offerPrice = 0
+    /// The Floor the Weapon on offer is for.
+    private(set) var offerFloor: Int?
     private var started = false
 
-    var cart: Floor { floors[0] }
+    var heroMaxHP: Double { Self.heroMaxHP(level: heroLevel) }
     var score: Int { Int(meters) }
-    var isOver: Bool { floors[0].hp <= 0 }
+    var isOver: Bool { heroHP <= 0 }
     var isFinished: Bool { isOver }
     var hasStarted: Bool { started }
     var energyRate: Double { Self.energyRates[energyLevel] }
-    var floorCount: Int { floors.count - 1 }
+    var floorCount: Int { floors.count }
 
     init(difficulty: PuzzleDifficulty, seed: UInt64) {
         self.difficulty = difficulty
         rng = SeededGenerator(seed: seed)
-        floors = [Floor(id: 0, weapon: nil, hp: Self.floorHP(weapon: nil, level: 1), spent: 0)]
     }
 
     // MARK: - Layout
 
-    /// The top edge of floor `i` (0 = the Cart).
-    static func floorTop(_ i: Int) -> Double {
-        i == 0 ? groundY - cartHeight : groundY - cartHeight - Double(i) * floorHeight
-    }
+    /// The top edge of `floors[i]`; -1 gives the Cart's.
+    static func floorTop(_ i: Int) -> Double { groundY - cartHeight - Double(i + 1) * floorHeight }
+    static func floorMidY(_ i: Int) -> Double { floorTop(i) + floorHeight / 2 }
 
-    static func floorMidY(_ i: Int) -> Double {
-        i == 0 ? groundY - cartHeight / 2 : floorTop(i) + floorHeight / 2
-    }
-
-    /// Where the Hero stands, on the roof of the top Floor.
+    static let heroX = 15.0
+    /// Where the Hero stands: on the top Floor, or on the Cart when there are none.
     var heroFeetY: Double { Self.floorTop(floors.count - 1) }
+    var heroMidY: Double { heroFeetY - 5 }
 
     // MARK: - Difficulty
 
@@ -282,20 +291,41 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     var nextFloorPrice: Int? { floorCount < Self.maxFloors ? Self.floorPrices[floorCount] : nil }
     var canBuyFloor: Bool { offer == nil && !isOver && nextFloorPrice.map { coins >= $0 } ?? false }
 
-    /// Pays for a new Floor and offers three weapons for it; play waits until one is chosen.
+    /// Stacks a new, unarmed Floor on top.
     mutating func buyFloor() {
         guard canBuyFloor, let price = nextFloorPrice else { return }
         coins -= price
-        offerPrice = price
+        floors.append(Floor(id: nextID, hp: Self.floorHP(level: 1), spent: price))
+        nextID += 1
+        started = true
+    }
+
+    /// The price of a Weapon for a Floor; nil if it already has one.
+    func weaponPrice(floor id: Int) -> Int? {
+        guard let f = floors.first(where: { $0.id == id }), f.weapon == nil else { return nil }
+        return Self.weaponPrices[floors.count { $0.weapon != nil }]
+    }
+
+    func canBuyWeapon(floor id: Int) -> Bool {
+        offer == nil && !isOver && weaponPrice(floor: id).map { coins >= $0 } ?? false
+    }
+
+    /// Pays for a Weapon and offers three; play waits until one is chosen.
+    mutating func buyWeapon(floor id: Int) {
+        guard canBuyWeapon(floor: id), let price = weaponPrice(floor: id),
+              let i = floors.firstIndex(where: { $0.id == id }) else { return }
+        coins -= price
+        floors[i].spent += price
+        offerFloor = id
         offer = Array(Weapon.allCases.shuffled(using: &rng).prefix(3))
         started = true
     }
 
     mutating func choose(_ weapon: Weapon) {
-        guard let offer, offer.contains(weapon) else { return }
-        floors.append(Floor(id: nextID, weapon: weapon, hp: Self.floorHP(weapon: weapon, level: 1), spent: offerPrice))
-        nextID += 1
+        guard let offer, offer.contains(weapon), let i = floors.firstIndex(where: { $0.id == offerFloor }) else { return }
+        floors[i].weapon = weapon
         self.offer = nil
+        offerFloor = nil
     }
 
     func upgradePrice(floor id: Int) -> Int? {
@@ -307,7 +337,7 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
         offer == nil && !isOver && upgradePrice(floor: id).map { coins >= $0 } ?? false
     }
 
-    /// Raises a Floor (or the Cart, id 0) a level; it gains the extra health too.
+    /// Raises a Floor a level: more health now, and more damage from its Weapon.
     mutating func upgrade(floor id: Int) {
         guard canUpgrade(floor: id), let price = upgradePrice(floor: id),
               let i = floors.firstIndex(where: { $0.id == id }) else { return }
@@ -320,7 +350,7 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     }
 
     func sellValue(floor id: Int) -> Int? {
-        guard id != 0, let f = floors.first(where: { $0.id == id }) else { return nil }
+        guard let f = floors.first(where: { $0.id == id }) else { return nil }
         return f.spent / 2
     }
 
@@ -335,10 +365,13 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     var heroUpgradePrice: Int? { heroLevel < Self.maxLevel ? Self.upgradePrice(heroLevel) : nil }
     var canUpgradeHero: Bool { offer == nil && !isOver && heroUpgradePrice.map { coins >= $0 } ?? false }
 
+    /// More damage and health for the Hero.
     mutating func upgradeHero() {
         guard canUpgradeHero, let price = heroUpgradePrice else { return }
         coins -= price
+        let before = heroMaxHP
         heroLevel += 1
+        heroHP += heroMaxHP - before
         started = true
     }
 
@@ -355,7 +388,7 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     // MARK: - Specials
 
     var canBlast: Bool { offer == nil && !isOver && energy >= Self.blastCost }
-    var canRepair: Bool { offer == nil && !isOver && energy >= Self.repairCost && floors.contains { $0.hp < $0.maxHP } }
+    var canRepair: Bool { offer == nil && !isOver && energy >= Self.repairCost && (heroHP < heroMaxHP || floors.contains { $0.hp < $0.maxHP }) }
 
     /// The damage a Blast does to every zombie on screen.
     var blastDamage: Double { 60 * toughness(at: meters) }
@@ -368,12 +401,13 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
         return [.blast] + reap()
     }
 
-    /// Heals every Floor, and the Cart, by a third of its health.
+    /// Heals every Floor, and the Hero, by a third of its health.
     mutating func repair() -> [Event] {
         guard canRepair else { return [] }
         energy -= Self.repairCost
         started = true
         for i in floors.indices { floors[i].hp = min(floors[i].maxHP, floors[i].hp + floors[i].maxHP / 3) }
+        heroHP = min(heroMaxHP, heroHP + heroMaxHP / 3)
         return [.repaired]
     }
 
@@ -415,13 +449,11 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
         }
 
         // Zombies close in and bite.
-        let topIndex = floors.count - 1
-        let topY = Self.floorMidY(topIndex)
         for i in zombies.indices {
             var z = zombies[i]
             z.biteCooldown -= dt
             if z.kind.flies {
-                let tx = Self.fortRight + z.kind.radius + 1, ty = topY
+                let tx = Self.heroX + z.kind.radius + 3, ty = heroMidY
                 let dx = tx - z.x, dy = ty - z.y, d = hypot(dx, dy)
                 z.biting = d < 1.5
                 if !z.biting {
@@ -436,22 +468,28 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
             }
             if z.biting, z.biteCooldown <= 0 {
                 z.biteCooldown = 1
-                let target = z.kind.flies ? topIndex : 0
-                floors[target].hp -= z.bite
+                if z.kind.flies {
+                    heroHP -= z.bite
+                } else {
+                    // The Hero stands one storey above the top Floor.
+                    for storey in 0..<z.kind.reach {
+                        if storey < floors.count { floors[storey].hp -= z.bite } else if storey == floors.count { heroHP -= z.bite }
+                    }
+                }
             }
             zombies[i] = z
         }
 
         // A Floor that falls takes its weapon with it; the ones above drop down.
         var i = floors.count - 1
-        while i >= 1 {
+        while i >= 0 {
             if floors[i].hp <= 0 {
                 floors.remove(at: i)
                 events.append(.floorLost(i))
             }
             i -= 1
         }
-        if floors[0].hp <= 0 { return events }
+        if isOver { return events }
 
         // The weapons and the Hero fire.
         for f in floors.indices {
@@ -472,8 +510,8 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
             floors[f].sinceShot = 0
         }
         heroCooldown -= dt
-        if heroCooldown <= 0, let target = nearest(from: heroFeetY - 5, range: 80, where: { _ in true }) {
-            fire(nil, from: Self.fortRight - 6, heroFeetY - 5, at: target, damage: 5 * Self.levelScale(heroLevel))
+        if heroCooldown <= 0, let target = nearest(from: heroMidY, range: 80, where: { _ in true }) {
+            fire(nil, from: Self.heroX + 3, heroMidY, at: target, damage: 5 * Self.levelScale(heroLevel))
             heroCooldown = 0.6
         }
 
@@ -541,7 +579,7 @@ struct RollingFortEngine: Codable, Equatable, Sendable {
     private mutating func add(_ kind: Kind, x: Double, y: Double) {
         let hp = kind.baseHP * toughness(at: meters)
         let bite = kind.bite * (1 + (toughness(at: meters) - 1) * 0.6)
-        zombies.append(Zombie(id: nextID, kind: kind, x: x, y: kind.flies ? y : Self.groundY - kind.radius, hp: hp, maxHP: hp, bite: bite))
+        zombies.append(Zombie(id: nextID, kind: kind, x: x, y: kind.flies ? y : Self.groundY - kind.height / 2, hp: hp, maxHP: hp, bite: bite))
         nextID += 1
     }
 

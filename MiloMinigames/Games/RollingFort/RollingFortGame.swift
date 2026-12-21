@@ -28,7 +28,7 @@ final class RollingFortGame {
     private(set) var isPaused = false {
         didSet { updateClock() }
     }
-    /// The Floor (or Cart, id 0) whose card is open.
+    /// The Floor whose card is open.
     var selectedFloor: Int?
     private(set) var popups: [Popup] = []
     private(set) var isNewBest = false
@@ -111,8 +111,18 @@ final class RollingFortGame {
         persist()
     }
 
-    func buyFloor() { change { $0.buyFloor(); return [] } }
-    func choose(_ w: Engine.Weapon) { change { $0.choose(w); return [] } }
+    /// Opens the new Floor's card, where a Weapon can be bought for it.
+    func buyFloor() {
+        let before = engine?.floorCount ?? 0
+        change { $0.buyFloor(); return [] }
+        if let engine, engine.floorCount > before { selectedFloor = engine.floors.last?.id }
+    }
+    /// Closes the card, so only the choice of Weapon shows.
+    func buyWeapon(_ id: Int) {
+        change { $0.buyWeapon(floor: id); return [] }
+        if engine?.offer != nil { selectedFloor = nil }
+    }
+    func choose(_ w: Engine.Weapon) { change { $0.choose(w); return [] }; selectedFloor = nil }
     func upgrade(_ id: Int) { change { $0.upgrade(floor: id); return [] } }
     func sell(_ id: Int) { change { $0.sell(floor: id); return [] }; selectedFloor = nil }
     func upgradeHero() { change { $0.upgradeHero(); return [] } }
@@ -122,9 +132,11 @@ final class RollingFortGame {
 
     /// Opens the card of the Floor at height `y` (in road units), or closes it.
     func tapFort(y: Double) {
-        guard let engine else { return }
-        let i = engine.floors.indices.last { Engine.floorTop($0) <= y } ?? 0
-        let id = engine.floors[min(i, engine.floors.count - 1)].id
+        guard let engine, let i = engine.floors.indices.first(where: { Engine.floorTop($0) <= y }), y < Engine.floorTop(-1) else {
+            selectedFloor = nil
+            return
+        }
+        let id = engine.floors[i].id
         selectedFloor = selectedFloor == id ? nil : id
     }
 

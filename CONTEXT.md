@@ -306,31 +306,31 @@ _Avoid_: Boss, Warlord (Bow Rider)
 ### Rolling Fort
 
 **Rolling Fort**:
-A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors and upgrades, and Energy on Specials. Played for score: meters rolled, with a Best per difficulty. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. Harder difficulties start them tougher, toughen them faster and send them more often.
+A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors, Weapons and upgrades, and Energy on Specials. Played for score: meters rolled, with a Best per difficulty. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. Harder difficulties start them tougher, toughen them faster and send them more often.
 
 **Cart**:
-The bottom of the fort, on wheels. Walkers stop the fort and bite it; when it falls the run is over. It can be upgraded but never sold.
+The bottom of the fort, on wheels. It has no health and can't be upgraded or sold; with no Floors left, the Hero stands on it.
 
 **Floor**:
-One storey stacked on the Cart, up to 5, each with one Weapon chosen from 3 on offer when it's bought (play waits for the choice). Each costs more than the last. Tapping one opens its card: Upgrade (up to level 10, more damage and health) or Sell for half of what went into it. Flyers bite the top Floor; when one falls its Weapon goes with it and the Floors above drop down.
+One storey stacked on the Cart, up to 5, each costing more than the last. It's bought empty, and has its own health. Tapping one opens its card: buy its Weapon, Upgrade (up to level 10, more health and Weapon damage) or Sell for half of what went into it. Walkers stop the fort and bite the bottom Floor; when a Floor's health runs out it's gone, its Weapon with it, and everything above drops down.
 _Avoid_: Level, storey, tier
 
 **Weapon**:
-What a Floor fires: Rifle (fast single shots), Flamer (burns everything close in front), Cannon (slow, big splash, ground only) or Rocket (goes for flyers first).
+What a Floor fires, bought separately from the Floor and chosen from 3 on offer (play waits for the choice): Rifle (fast single shots), Flamer (burns everything close in front), Cannon (slow, big splash, ground only) or Rocket (goes for flyers first).
 _Avoid_: Turret, gun
 
 **Energy**:
 Builds up over time to 60, at a rate coins can raise from 0.5 to 2 a second. Pays for a Special.
 
 **Special**:
-Blast (30 Energy) hits every zombie on screen; Repair (20 Energy) mends every Floor and the Cart by a third of their health. Not Ice Survive's Repair, which is a Pad paid in meat.
+Blast (30 Energy) hits every zombie on screen; Repair (20 Energy) mends every Floor and the Hero by a third of their health. Not Ice Survive's Repair, which is a Pad paid in meat.
 _Avoid_: Powerup, Booster (Grill Sort)
 
 **Brute**:
-The big, slow zombie that comes every 250 m in Rolling Fort.
+The big, slow zombie that comes every 250 m in Rolling Fort. It's tall: each swing hits the bottom two storeys, counting the Hero as the storey above the top Floor.
 _Avoid_: Boss (Gate Rush), Warlord (Bow Rider), Great Bear (Ice Survive)
 
-Rolling Fort's Hero stands on the top Floor and fires on its own; unlike a hero defense Hero it isn't moved, only upgraded.
+Rolling Fort's Hero stands on the top Floor and fires on its own; unlike a hero defense Hero it isn't moved, only upgraded (more damage and health). Flyers skip the Floors and bite the Hero. The run ends when the Hero's health runs out.
 
 ### Arena Draft
 

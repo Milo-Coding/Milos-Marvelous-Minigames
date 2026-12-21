@@ -9,7 +9,7 @@ struct RollingFortView: View {
     @Environment(\.dismiss) private var dismiss
 
     static let tint = Color(red: 0.85, green: 0.35, blue: 0.15)
-    static let rules = "Your fort rolls on by itself through endless zombies. The hero on top and the weapon on every floor fire on their own. Zombies you take down pay coins: buy a floor (choosing one of three weapons for it: rifle, flamer, cannon or rocket), tap a floor to upgrade or sell it, or upgrade the hero or your energy. Energy builds up over time: spend it on a Blast that hits every zombie on screen, or a Repair that patches up every floor. Walkers stop the fort and bite the cart at the bottom; flyers go for the top floor. A Brute comes every 250 m. The run ends when the cart falls. Your score is meters rolled. Harder difficulties start the zombies tougher and toughen them faster."
+    static let rules = "Your fort rolls on by itself through endless zombies. The hero on top and the weapons on the floors fire on their own. Zombies you take down pay coins: buy a floor, then tap it to buy a weapon for it (one of three on offer: rifle, flamer, cannon or rocket), upgrade it or sell it. You can also upgrade the hero or your energy. Energy builds up over time: spend it on a Blast that hits every zombie on screen, or a Repair that patches up the hero and every floor. Every floor has its own health; when it runs out the floor is gone and everything above drops down. Walkers stop the fort and bite the bottom floor. Flyers skip the floors and go straight for the hero. A Brute comes every 250 m, tall enough to hit the bottom two floors at once. With no floors in the way, the hero gets bitten. The run ends when the hero's health runs out. Your score is meters rolled. Harder difficulties start the zombies tougher and toughen them faster."
 
     static func icon(_ w: Engine.Weapon) -> String {
         switch w {
@@ -100,7 +100,7 @@ struct RollingFortView: View {
             if game.isPaused && !engine.isOver {
                 pauseCard(engine)
             } else if engine.isOver {
-                ScoreCardView(title: "Fort Fallen", score: engine.score, best: game.shownBest,
+                ScoreCardView(title: "Hero Down", score: engine.score, best: game.shownBest,
                               isNewBest: game.isNewBest,
                               detail: "\(engine.kills) zombies · \(engine.brutes) brutes",
                               tint: Self.tint,
@@ -119,6 +119,8 @@ struct RollingFortView: View {
     private func header(_ engine: Engine) -> some View {
         HStack(alignment: .bottom) {
             stat("Meters", "\(engine.score)", big: true)
+            Spacer()
+            stat("Hero", "\(max(0, Int(engine.heroHP.rounded(.up))))/\(Int(engine.heroMaxHP))", icon: "heart.fill", color: .red)
             Spacer()
             stat("Coins", "\(engine.coins)", icon: "dollarsign.circle.fill", color: .yellow)
             Spacer()
@@ -163,7 +165,7 @@ struct RollingFortView: View {
         .contentShape(Rectangle())
         .onTapGesture { p in
             let x = Double(p.x / s), y = Double(p.y / s)
-            if x < Engine.fortRight + 4, y > Engine.floorTop(engine.floors.count - 1) - 2 {
+            if x < Engine.fortRight + 4, y > engine.heroFeetY {
                 game.tapFort(y: y)
             } else {
                 game.selectedFloor = nil
@@ -174,13 +176,21 @@ struct RollingFortView: View {
     }
 
     private func floorCard(_ engine: Engine, _ f: Engine.Floor) -> some View {
-        let name = f.weapon.map { "\($0.name) floor" } ?? "Cart"
+        let name = f.weapon.map { "\($0.name) floor" } ?? "Empty floor"
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Image(systemName: f.weapon.map(Self.icon) ?? "cart.fill").foregroundStyle(Self.color(f.weapon))
+                Image(systemName: f.weapon.map(Self.icon) ?? "square.dashed").foregroundStyle(Self.color(f.weapon))
                 Text("\(name) · Lv \(f.level)").font(.headline)
                 Spacer()
                 Text("HP \(Int(f.hp.rounded(.up)))/\(Int(f.maxHP))").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if let price = engine.weaponPrice(floor: f.id) {
+                Button { game.buyWeapon(f.id) } label: {
+                    Label("Buy a Weapon \(price)", systemImage: "scope").frame(maxWidth: .infinity)
+                }
+                .font(.subheadline.bold())
+                .buttonStyle(.borderedProminent).tint(.blue)
+                .disabled(!engine.canBuyWeapon(floor: f.id))
             }
             HStack {
                 if let price = engine.upgradePrice(floor: f.id) {
@@ -271,7 +281,7 @@ struct RollingFortView: View {
     private func offerCard(_ offer: [Engine.Weapon]) -> some View {
         VStack(spacing: 12) {
             Text("Choose a Weapon").font(.title2.bold())
-            Text("for your new floor").foregroundStyle(.secondary)
+            Text("for floor \((game.engine?.floors.firstIndex { $0.id == game.engine?.offerFloor } ?? 0) + 1)").foregroundStyle(.secondary)
             HStack(spacing: 10) {
                 ForEach(offer, id: \.self) { w in
                     Button { withAnimation { game.choose(w) } } label: {
@@ -357,9 +367,10 @@ struct FortPainter {
         let ground = Engine.groundY
         // Hit flashes, and a puff where a zombie falls.
         fx.track(1, engine.zombies.map {
-            GameFX.Tracked(id: $0.id, x: $0.x, y: $0.kind.flies ? $0.y : ground - $0.kind.radius * 1.3, hp: $0.hp,
+            GameFX.Tracked(id: $0.id, x: $0.x, y: $0.y, hp: $0.hp,
                            color: Color(red: 0.55, green: 0.7, blue: 0.45), size: $0.kind.radius * 0.6)
         })
+        fx.track(2, [GameFX.Tracked(id: 0, x: Engine.heroX, y: engine.heroMidY, hp: engine.heroHP, color: .red, size: 1.5)])
 
         // Sky, far hills and near ruins, scrolling at different speeds.
         ctx.fill(Path(CGRect(origin: .zero, size: size)),
@@ -418,7 +429,7 @@ struct FortPainter {
         let left = Engine.fortLeft, w = Engine.fortRight - Engine.fortLeft
         let ink = Color.black.opacity(0.45)
         // Floors, top down so the lower ones' tops sit over them.
-        for i in stride(from: engine.floors.count - 1, through: 1, by: -1) {
+        for i in stride(from: engine.floors.count - 1, through: 0, by: -1) {
             let f = engine.floors[i]
             let top = Engine.floorTop(i)
             let r = rect(left + 1, top, w - 2, Engine.floorHeight)
@@ -435,6 +446,12 @@ struct FortPainter {
                     ctx.fill(Path(rect(left + 1 + Double(k) * (w - 2) / 3.5, top - 2, 2.6, 2.2)), with: .color(c.darker(0.15)))
                 }
             }
+            if f.weapon == nil {
+                // An empty mount, waiting for a Weapon.
+                ctx.stroke(Path(roundedRect: rect(left + 11, top + 3.5, 6, 6), cornerRadius: s), with: .color(.white.opacity(0.7)),
+                           style: StrokeStyle(lineWidth: max(1, s * 0.4), dash: [s, s]))
+                ctx.draw(Text("+").font(.system(size: 5 * s, weight: .heavy)).foregroundStyle(.white), at: p(left + 14, top + 6.3))
+            }
             if let weapon = f.weapon { gun(weapon, y: Engine.floorMidY(i), sinceShot: f.sinceShot, level: f.level) }
             health(f, y: top + 1.2)
             if selected == f.id {
@@ -442,10 +459,10 @@ struct FortPainter {
             }
         }
         // The Cart and its wheels.
-        let cartTop = Engine.floorTop(0)
+        let cartTop = Engine.floorTop(-1)
         let cr = rect(left, cartTop, w, Engine.cartHeight - 3)
         ctx.sheen(Path(roundedRect: cr, cornerRadius: s * 1.5), in: cr, FortColor.floor(nil), outline: ink, lineWidth: 1)
-        ctx.fill(Path(rect(Engine.fortRight - 1, cartTop + 2, 3, 4)), with: .color(Color(white: 0.4)))
+        ctx.fill(Path(rect(Engine.fortRight - 1, cartTop + 0.8, 3, 1.6)), with: .color(Color(white: 0.4)))
         let spin = engine.meters / 2.5
         for wx in [left + 4.5, Engine.fortRight - 4.5] {
             let c = p(wx, Engine.groundY - 3)
@@ -460,14 +477,11 @@ struct FortPainter {
             }
             ctx.stroke(spokes, with: .color(Color(white: 0.3)), lineWidth: max(1, s * 0.4))
         }
-        health(engine.cart, y: cartTop + 1.2)
-        if selected == 0 {
-            ctx.stroke(Path(roundedRect: cr.insetBy(dx: -1.5, dy: -1.5), cornerRadius: s * 1.8), with: .color(.yellow), lineWidth: 2.5)
-        }
         // The Hero on the roof.
         let hero = Sprites.Person(body: Color(red: 0.2, green: 0.45, blue: 0.3), head: .helmet(Color(red: 0.3, green: 0.4, blue: 0.25)))
-        let feet = p(Engine.fortLeft + w * 0.55, engine.heroFeetY - 0.2)
-        Sprites.person(ctx, hero, feet: feet, h: 9 * s, pose: .init(step: fx.time * 3), shadow: false)
+        let feet = p(Engine.heroX, engine.heroFeetY - 0.2)
+        Sprites.person(ctx, hero, feet: feet, h: 9 * s, pose: .init(step: fx.time * 3, flash: fx.flash(2, 0)), shadow: false)
+        ctx.healthBar(rect(Engine.heroX - 6, engine.heroFeetY - 12.5, 12, 1.3), max(0, engine.heroHP / engine.heroMaxHP), .green)
         var rifle = Path()
         rifle.move(to: CGPoint(x: feet.x + 1 * s, y: feet.y - 5 * s))
         rifle.addLine(to: CGPoint(x: feet.x + 5.5 * s, y: feet.y - 5.4 * s))
@@ -520,18 +534,15 @@ struct FortPainter {
 
     private func zombie(_ z: Engine.Zombie) {
         let look: Sprites.Person
-        let height: Double
+        let height = z.kind.height
         switch z.kind {
         case .brute:
             look = Sprites.Person(body: Color(red: 0.45, green: 0.25, blue: 0.25), skin: Color(red: 0.55, green: 0.7, blue: 0.45),
-                                  legs: Color(red: 0.25, green: 0.2, blue: 0.2), bulk: 1.7, eyes: .red)
-            height = 17
+                                  legs: Color(red: 0.25, green: 0.2, blue: 0.2), bulk: 1.3, eyes: .red)
         case .runner:
             look = Sprites.Person(body: Color(red: 0.5, green: 0.5, blue: 0.62), skin: Color(red: 0.62, green: 0.78, blue: 0.55), bulk: 0.8, eyes: .red)
-            height = 8
         default:
             look = Sprites.Person(body: Color(red: 0.42, green: 0.48, blue: 0.38), skin: Color(red: 0.6, green: 0.75, blue: 0.5), eyes: .red)
-            height = 9.5
         }
         let feet = p(z.x, Engine.groundY)
         let pose = Sprites.Pose(facing: -1, step: fx.time * (z.kind == .runner ? 14 : 8) + Double(z.id), moving: !z.biting,
