@@ -13,7 +13,7 @@ const GRIT = Array.from({ length: 140 }, () => [3 + Math.random() * 94, Math.ran
 
 export default {
   mount(ctx) {
-    bests.resetIfRulesChanged(ID, G.RULES_VERSION);
+    bests.resetIfRulesChanged?.(ID, G.RULES_VERSION); // "?." in case an older store.js is still cached
     const root = ctx.root;
     let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
     let cv, unit = 3, hudEls = {}, dragStart = null, hurtT = 0;
