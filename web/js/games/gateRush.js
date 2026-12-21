@@ -12,6 +12,7 @@ const REWARD_ICON = { fireRate: "⚡", damage: "🔥", spread: "↔", shield: "�
 const ENEMY_COLOR = { runner: rgb(0.9, 0.3, 0.26), brute: rgb(0.62, 0.16, 0.2), boss: rgb(0.48, 0.22, 0.66) };
 const GRIT = Array.from({ length: 140 }, () => [3 + Math.random() * 94, Math.random() * G.H, Math.random()]);
 
+const CRATE_COLOR = rgb(0.7, 0.48, 0.25);
 const COLOR = P.toColor(TINT);
 /** The side of a shooter's stamp, in road units. */
 const SHOOTER = 7;
@@ -69,9 +70,7 @@ export default {
         text = "Blocked!"; good = true;
         fx.ring(ev.x, ev.y, 10, "#64d2ff", 0.45);
       } else if (ev.kind === "killed") {
-        fx.burst(ev.x, ev.y, ENEMY_COLOR[ev.enemy], { count: ev.enemy === "runner" ? 6 : 18, speed: [8, 24], size: [0.4, 0.8], life: [0.3, 0.6], look: "chunk", gravity: 40 });
         if (ev.enemy === "runner") return;
-        if (ev.enemy === "boss") fx.shake(5, 0.4);
         text = `+${G.KIND[ev.enemy].points}`; good = true;
       }
       fx.popup(text, ev.x, ev.y, good);
@@ -87,11 +86,27 @@ export default {
       }
     }
 
+    /** Hit flashes, and what flies off when an enemy falls or a crate breaks. */
+    function watch() {
+      fx.track("enemies", engine.enemies, { onGone: (en) => {
+        const s = G.KIND[en.kind].radius * 0.7;
+        fx.puff(en.x, en.y, s, ENEMY_COLOR[en.kind]);
+        if (s > 8) fx.shake(6, 0.45); else if (s > 4) fx.shake(2, 0.15);
+      } });
+      fx.track("crates", engine.crates, {
+        onHit: (c) => fx.burst(c.x, c.y, CRATE_COLOR, { count: 1, speed: [8, 16], size: [0.4, 0.7], life: [0.3, 0.5], look: "chunk", gravity: 60, upward: 8 }),
+        onGone: (c) => {
+          fx.ring(c.x, c.y, 9, "#fff", 0.35);
+          fx.burst(c.x, c.y, CRATE_COLOR, { count: 12, speed: [14, 30], size: [0.6, 1.2], life: [0.4, 0.7], look: "chunk", gravity: 70, upward: 14 });
+          fx.burst(c.x, c.y, "#ffd60a", { count: 8, speed: [16, 30], size: [0.3, 0.5], life: [0.2, 0.4], look: "spark" });
+        },
+      });
+    }
+
     /** Everything is drawn in road units; `px` is one pixel in those units. */
     function draw() {
       const g = cv.ctx, e = engine, u = unit, px = 1 / u, time = fx.time, [sx, sy] = fx.offset(u);
-      fx.track("enemies", e.enemies);
-      fx.track("crates", e.crates);
+      watch();
       g.clearRect(0, 0, cv.width, cv.height);
       g.save();
       roundRect(g, 0, 0, cv.width, cv.height, 10); g.clip();
