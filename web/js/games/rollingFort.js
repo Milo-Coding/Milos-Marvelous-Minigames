@@ -2,7 +2,8 @@
 // Floor to arm, upgrade or sell it, and spend Energy on a Blast or a Repair.
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop, localPoint } from "../core/ui.js";
 import { saves, bests, cap } from "../core/store.js";
-import { FX, healthBar, lighten, rgb, shadow } from "./fx.js";
+import { FX, lighten, rgb } from "./fx.js";
+import { person, star, fill, lifeBar } from "./sprites.js";
 import * as R from "./rollingFortEngine.js";
 
 const ID = "rollingFort", TINT = "rgb(217,89,38)";
@@ -10,6 +11,14 @@ const RULES = "Your fort rolls on by itself through endless zombies. The hero on
 const ICON = { rifle: "🎯", flamer: "🔥", cannon: "💣", rocket: "🚀" };
 const WALL = { null: rgb(0.5, 0.36, 0.24), rifle: rgb(0.55, 0.42, 0.3), flamer: rgb(0.6, 0.38, 0.28), cannon: rgb(0.5, 0.47, 0.43), rocket: rgb(0.48, 0.42, 0.5) };
 const METAL = { rifle: rgb(0.25, 0.25, 0.25), flamer: rgb(0.7, 0.3, 0.15), cannon: rgb(0.18, 0.18, 0.18), rocket: rgb(0.35, 0.4, 0.3) };
+
+const RED = [1, 0.23, 0.19], GREEN = [0.2, 0.78, 0.35];
+const HERO = { body: [0.2, 0.45, 0.3], head: ["helmet", [0.3, 0.4, 0.25]] };
+const ZOMBIE = {
+  walker: { body: [0.42, 0.48, 0.38], skin: [0.6, 0.75, 0.5], eyes: RED },
+  runner: { body: [0.5, 0.5, 0.62], skin: [0.62, 0.78, 0.55], bulk: 0.8, eyes: RED },
+  brute: { body: [0.45, 0.25, 0.25], skin: [0.55, 0.7, 0.45], legs: [0.25, 0.2, 0.2], bulk: 1.3, eyes: RED },
+};
 
 export default {
   mount(ctx) {
@@ -19,8 +28,6 @@ export default {
     // Saves from before the Hero had health can't be resumed.
     if (pending && pending.heroHP == null) { saves.delete(ID); pending = null; }
     const fx = new FX();
-    let heroSeen = 0, heroFlash = 0;
-    const flashes = new Map();
     const persist = () => { if (!engine) return; if (R.isOver(engine)) saves.delete(ID); else saves.save(ID, engine); };
     ctx.onHide(() => { if (engine && !R.isOver(engine) && !paused) { paused = true; render(); } persist(); });
     ctx.onCleanup(() => { stop?.(); persist(); });
@@ -36,11 +43,10 @@ export default {
         onStart: (d) => start(R.create(d, (Math.random() * 2 ** 32) >>> 0)),
       });
     }
-    function start(e) { pending = null; paused = false; isNewBest = false; ended = false; selected = null; fx.reset(); flashes.clear(); previousBest = bests.best(ID, e.difficulty); engine = e; persist(); render(); }
+    function start(e) { pending = null; paused = false; isNewBest = false; ended = false; selected = null; fx.reset(); previousBest = bests.best(ID, e.difficulty); engine = e; persist(); render(); }
 
     function show(ev) {
       if (ev.kind === "killed") {
-        fx.burst(ev.x, ev.y, rgb(0.55, 0.7, 0.45), { count: ev.zombie === "brute" ? 24 : 9, speed: [8, 22], size: [0.4, 0.8], life: [0.35, 0.6], look: "chunk", gravity: 50, upward: 8 });
         fx.popup(`+${ev.coins}`, ev.x, ev.y - R.KIND[ev.zombie].radius * 2, true);
       } else if (ev.kind === "boom") {
         fx.burst(ev.x, ev.y, "#ff9f0a", { count: 12, speed: [ev.radius * 2, ev.radius * 5], size: [0.6, 1.2], life: [0.25, 0.5], look: "spark", drag: 4 });
@@ -124,21 +130,6 @@ export default {
     // MARK: Drawing
 
     const P = (v) => v * unit;
-    function person(g, x, feet, hgt, body, skin, facing, step, moving, flash, bulk = 1) {
-      const sw = moving ? Math.sin(step) * 0.25 : 0;
-      const tone = (c) => (flash > 0 ? lighten(c, 0.7 * flash) : c);
-      shadow(g, P(x), P(feet), P(hgt * 0.28 * bulk), P(hgt * 0.07));
-      g.lineCap = "round";
-      g.strokeStyle = tone(rgb(0.25, 0.2, 0.2)); g.lineWidth = P(hgt * 0.12 * bulk);
-      for (const s of [-1, 1]) { g.beginPath(); g.moveTo(P(x), P(feet - hgt * 0.42)); g.lineTo(P(x + s * sw * hgt * 0.5), P(feet)); g.stroke(); }
-      g.fillStyle = tone(body);
-      roundRect(g, P(x - hgt * 0.2 * bulk), P(feet - hgt * 0.78), P(hgt * 0.4 * bulk), P(hgt * 0.42), P(hgt * 0.1)); g.fill();
-      g.strokeStyle = tone(skin); g.lineWidth = P(hgt * 0.09 * bulk);
-      g.beginPath(); g.moveTo(P(x + facing * hgt * 0.1), P(feet - hgt * 0.68)); g.lineTo(P(x + facing * hgt * 0.42), P(feet - hgt * 0.62 + sw)); g.stroke();
-      g.fillStyle = tone(skin);
-      g.beginPath(); g.arc(P(x + facing * hgt * 0.03), P(feet - hgt * 0.88), P(hgt * 0.14 * Math.sqrt(bulk)), 0, 7); g.fill();
-    }
-
     function draw(dt) {
       const g = cv.ctx, e = engine, m = e.meters;
       time += dt;
@@ -167,24 +158,16 @@ export default {
       g.fillStyle = "rgba(255,255,255,.35)";
       for (let k = 0; k <= 11; k++) g.fillRect(P(k * 10 - (m % 10)), P(R.GROUND + 5), P(5), P(0.8));
 
-      // Hit flashes: a zombie whose health dropped since last frame flashes.
-      for (const z of e.zombies) {
-        const f = flashes.get(z.id);
-        if (f && z.hp < f.hp - 0.001) f.t = 0.1;
-        flashes.set(z.id, { hp: z.hp, t: Math.max(0, (f?.t ?? 0) - dt) });
-      }
-      for (const id of flashes.keys()) if (!e.zombies.some((z) => z.id === id)) flashes.delete(id);
-      heroFlash = e.heroHP < heroSeen - 0.001 ? 0.1 : Math.max(0, heroFlash - dt);
-      heroSeen = e.heroHP;
-      const flash = (z) => (flashes.get(z.id)?.t ?? 0) / 0.1;
+      // Hit flashes, and a puff where a zombie falls.
+      fx.track("zombies", e.zombies, { onGone: (z) => fx.puff(z.x, z.y, R.KIND[z.kind].radius * 0.6, rgb(0.55, 0.7, 0.45)) });
+      fx.track("hero", [{ id: 0, x: R.HERO_X, y: 0, hp: e.heroHP }]);
+      const flash = (z) => fx.flash("zombies", z.id);
 
       for (const z of e.zombies) if (!R.KIND[z.kind].flies) {
-        const brute = z.kind === "brute", runner = z.kind === "runner";
-        const hgt = R.KIND[z.kind].height;
-        person(g, z.x, R.GROUND, hgt, brute ? rgb(0.45, 0.25, 0.25) : runner ? rgb(0.5, 0.5, 0.62) : rgb(0.42, 0.48, 0.38),
-          brute ? rgb(0.55, 0.7, 0.45) : rgb(0.6, 0.76, 0.5), -1, time * (runner ? 14 : 8) + z.id, !z.biting, flash(z), brute ? 1.3 : runner ? 0.8 : 1);
-        g.fillStyle = "#e33"; g.beginPath(); g.arc(P(z.x - hgt * 0.08), P(R.GROUND - hgt * 0.9), P(hgt * 0.035), 0, 7); g.fill();
-        if (z.hp < z.maxHP) healthBar(g, P(z.x - R.KIND[z.kind].radius), P(R.GROUND - hgt - 2.5), P(R.KIND[z.kind].radius * 2), P(0.9), z.hp / z.maxHP, "#ff453a");
+        const { height: hgt, radius: r } = R.KIND[z.kind];
+        person(g, ZOMBIE[z.kind] ?? ZOMBIE.walker, P(z.x), P(R.GROUND), P(hgt), { facing: -1, step: time * (z.kind === "runner" ? 14 : 8) + z.id,
+          moving: !z.biting, attack: z.biting ? Math.max(0, 1 - z.biteCooldown * 2) : 0, flash: flash(z) });
+        if (z.hp < z.maxHP) lifeBar(g, P(z.x - r), P(R.GROUND - hgt - 2.5), P(r * 2), P(0.9), z.hp / z.maxHP, RED);
       }
       drawFort(g, e);
       for (const z of e.zombies) if (R.KIND[z.kind].flies) {
@@ -198,7 +181,7 @@ export default {
         }
         g.fillStyle = body; g.beginPath(); g.arc(P(z.x), P(z.y), P(r * 0.8), 0, 7); g.fill();
         g.fillStyle = "#f33"; for (const s of [-0.3, 0.3]) { g.beginPath(); g.arc(P(z.x + s * r), P(z.y - r * 0.15), P(r * 0.15), 0, 7); g.fill(); }
-        if (z.hp < z.maxHP) healthBar(g, P(z.x - 3), P(z.y - r - 2.5), P(6), P(0.9), z.hp / z.maxHP, "#ff453a");
+        if (z.hp < z.maxHP) lifeBar(g, P(z.x - 3), P(z.y - r - 2.5), P(6), P(0.9), z.hp / z.maxHP, RED);
       }
       for (const s of e.shots) {
         const a = Math.atan2(s.ty - s.y, s.tx - s.x);
@@ -234,7 +217,7 @@ export default {
           roundRect(g, P(left + 11), P(top + 3.5), P(6), P(6), P(1)); g.stroke(); g.setLineDash([]);
           g.fillStyle = "#fff"; g.font = `900 ${P(5)}px ui-rounded, system-ui`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("+", P(left + 14), P(top + 6.6));
         }
-        if (f.hp < R.maxHP(f)) healthBar(g, P(left + 2), P(top + 1.2), P(w - 4), P(1), f.hp / R.maxHP(f), "#34c759");
+        if (f.hp < R.maxHP(f)) lifeBar(g, P(left + 2), P(top + 1.2), P(w - 4), P(1), f.hp / R.maxHP(f), GREEN);
         if (selected === f.id) { g.strokeStyle = "#ffd60a"; g.lineWidth = 2.5; roundRect(g, P(left - 0.5), P(top - 1.5), P(w + 1), P(R.FLOOR_H + 3), P(1.5)); g.stroke(); }
       }
       const cartTop = R.floorTop(-1);
@@ -252,10 +235,9 @@ export default {
       }
       // The Hero.
       const fx0 = R.HERO_X, feet = R.heroFeetY(e) - 0.2;
-      person(g, fx0, feet, 9, rgb(0.2, 0.45, 0.3), rgb(0.96, 0.78, 0.62), 1, time * 3, false, heroFlash / 0.1);
-      healthBar(g, P(fx0 - 6), P(feet - 12.3), P(12), P(1.3), Math.max(0, e.heroHP / R.heroMaxHP(e)), "#34c759");
-      g.fillStyle = rgb(0.3, 0.4, 0.25); g.beginPath(); g.arc(P(fx0 + 0.27), P(feet - 8.1), P(1.5), Math.PI, 0); g.fill();
-      g.strokeStyle = "#333"; g.lineWidth = Math.max(1.5, P(0.8)); g.beginPath(); g.moveTo(P(fx0 + 1), P(feet - 5)); g.lineTo(P(fx0 + 5.5), P(feet - 5.4)); g.stroke();
+      person(g, HERO, P(fx0), P(feet), P(9), { step: time * 3, flash: fx.flash("hero", 0) }, false);
+      lifeBar(g, P(fx0 - 6), P(feet - 12.3), P(12), P(1.3), Math.max(0, e.heroHP / R.heroMaxHP(e)), GREEN);
+      g.strokeStyle = "#333"; g.lineWidth = Math.max(1.5, P(0.8)); g.lineCap = "round"; g.beginPath(); g.moveTo(P(fx0 + 1), P(feet - 5)); g.lineTo(P(fx0 + 5.5), P(feet - 5.4)); g.stroke();
     }
 
     function drawGun(g, f, y) {
@@ -263,7 +245,7 @@ export default {
       g.fillStyle = c;
       if (f.weapon === "rifle") {
         roundRect(g, P(x - recoil), P(y - 1), P(7), P(2), P(0.4)); g.fill();
-        if (f.sinceShot < 0.06) { g.fillStyle = "#ffd60a"; g.beginPath(); g.arc(P(x + 8), P(y), P(1.6), 0, 7); g.fill(); }
+        if (f.sinceShot < 0.06) { star(g, P(x + 8), P(y), P(2), P(0.8), 5); fill(g, [1, 0.84, 0.04]); }
       } else if (f.weapon === "flamer") {
         roundRect(g, P(x), P(y - 1.6), P(5), P(3.2), P(0.8)); g.fill();
         if (f.sinceShot < 0.25) {
@@ -276,6 +258,7 @@ export default {
       } else if (f.weapon === "cannon") {
         roundRect(g, P(x - recoil), P(y - 2), P(7), P(4), P(1.6)); g.fill();
         g.fillStyle = lighten(c, -0.2); g.beginPath(); g.arc(P(x + 0.5), P(y), P(2.5), 0, 7); g.fill();
+        if (f.sinceShot < 0.12) { g.fillStyle = "rgba(255,255,255,.6)"; g.beginPath(); g.arc(P(x + 8), P(y), P(2), 0, 7); g.fill(); }
       } else {
         roundRect(g, P(x - recoil), P(y - 1.8), P(7), P(3.6), P(0.6)); g.fill();
         g.fillRect(P(x - recoil + 6), P(y - 2.2), P(1.2), P(4.4));

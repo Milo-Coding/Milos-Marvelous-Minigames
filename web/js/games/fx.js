@@ -1,7 +1,6 @@
 // Particles, floating popups, screen shake and small drawing helpers for the
 // action Minigames (a port of GameFX). Positions are in field units; draw()
 // maps them to the canvas with a scale.
-import { roundRect } from "../core/ui.js";
 
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 
@@ -104,23 +103,6 @@ export class FX {
   }
 }
 
-/** A blob filled with a top-light gradient and an outline. */
-export function shadedCircle(g, x, y, r, color, outline, lw = 1) {
-  const grad = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
-  grad.addColorStop(0, lighten(color, 0.35));
-  grad.addColorStop(1, color);
-  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
-  g.fillStyle = grad; g.fill();
-  if (outline) { g.lineWidth = lw; g.strokeStyle = outline; g.stroke(); }
-}
-export function shadow(g, x, y, rx, ry, alpha = 0.25) {
-  g.save(); g.globalAlpha = alpha; g.fillStyle = "#000";
-  g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill(); g.restore();
-}
-export function healthBar(g, x, y, w, h, frac, color) {
-  roundRect(g, x, y, w, h, h / 2); g.fillStyle = "rgba(0,0,0,.45)"; g.fill();
-  if (frac > 0) { roundRect(g, x, y, w * Math.max(0, Math.min(1, frac)), h, h / 2); g.fillStyle = color; g.fill(); }
-}
 /** Mixes an rgb()/hex color toward white (by > 0) or black (by < 0). */
 export function lighten(color, by) {
   const c = parse(color);
