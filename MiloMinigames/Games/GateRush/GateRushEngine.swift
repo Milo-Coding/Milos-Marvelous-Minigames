@@ -14,6 +14,11 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     static let squadY = 150.0
     static let startingSquad = 5
     static let maxSquad = 300
+    /// Goes up when the rules change enough that old Bests can't be compared.
+    static let rules = 2
+    /// How often a green Gate multiplies instead of adding. Rare: doubling is
+    /// what makes a run snowball.
+    static let multiplyChance = 0.03
     /// Road units between one thing ahead and the next.
     static let segmentGap = 80.0
     /// Upgrade caps: once one is full its Crates stop coming.
@@ -85,12 +90,12 @@ struct GateRushEngine: Codable, Equatable, Sendable {
             }
         }
 
-        /// Shooters lost when it reaches the squad (a Boss takes everyone).
+        /// Shooters lost when it reaches the squad (a Boss: at least this many).
         var bite: Int {
             switch self {
             case .runner: 1
             case .brute: 6
-            case .boss: GateRushEngine.maxSquad
+            case .boss: 20
             }
         }
 
@@ -215,14 +220,28 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         return base * min(1.8, 1 + distance / 12_000)
     }
 
-    private var hpScale: Double {
-        let d: Double = switch difficulty {
-        case .easy: 0.75
-        case .medium: 1
-        case .hard: 1.35
+    /// What each difficulty changes besides speed. Hard starts softer than
+    /// Medium but scrolls faster, and toughens and bites faster, so it
+    /// overtakes Medium partway through a run.
+    private struct Tuning {
+        /// How tough enemies start.
+        let hp: Double
+        /// How much tougher each segment makes them, compounding.
+        let growth: Double
+        /// Extra shooters a hit takes, as a share, per segment.
+        let bite: Double
+    }
+
+    private var tuning: Tuning {
+        switch difficulty {
+        case .easy: Tuning(hp: 0.6, growth: 1.023, bite: 0.05)
+        case .medium: Tuning(hp: 0.65, growth: 1.023, bite: 0.07)
+        case .hard: Tuning(hp: 0.5, growth: 1.03, bite: 0.1)
         }
-        // Squads can double at a gate, so enemies toughen faster than linearly.
-        return d * (1 + Double(segments) * 0.12) * pow(1.02, Double(segments))
+    }
+
+    private var hpScale: Double {
+        tuning.hp * (1 + Double(segments) * 0.12) * pow(tuning.growth, Double(segments))
     }
 
     /// Seconds between volleys.
@@ -391,7 +410,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         for e in enemies where abs(e.y - Self.squadY) < e.kind.radius + reach * 0.6
             && abs(e.x - squadX) < e.kind.radius + reach {
             hit.insert(e.id)
-            events.append(take(e.kind == .boss ? e.kind.bite : e.kind.bite * biteScale, at: e.x, e.y))
+            events.append(take(bite(of: e.kind), at: e.x, e.y, shieldable: e.kind != .boss))
         }
         enemies.removeAll { hit.contains($0.id) }
         var smashed: Set<Int> = []
@@ -404,8 +423,8 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         return events
     }
 
-    private mutating func take(_ bite: Int, at x: Double, _ y: Double) -> Event {
-        if shields > 0 && bite < Self.maxSquad {
+    private mutating func take(_ bite: Int, at x: Double, _ y: Double, shieldable: Bool = true) -> Event {
+        if shieldable && shields > 0 {
             shields -= 1
             return Event(kind: .shieldBlocked, x: x, y: y)
         }
@@ -454,11 +473,11 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     private mutating func randomOp(good: Bool, tier: Int) -> Op {
         let roll = Double.random(in: 0..<1, using: &rng)
         if good {
-            if roll < 0.3 { return .multiply(tier >= 4 && roll < 0.08 ? 3 : 2) }
-            return .add(Int.random(in: 2...6, using: &rng) * tier + 2)
+            if roll < Self.multiplyChance { return .multiply(2) }
+            return .add(Int.random(in: 2...5, using: &rng) + tier / 4)
         }
         if roll < 0.25 { return .divide(2) }
-        return .subtract(Int.random(in: 2...5, using: &rng) * tier)
+        return .subtract(Int.random(in: 1...3, using: &rng) + tier - 1)
     }
 
     private mutating func spawnEnemies(light: Bool = false) {
@@ -504,11 +523,15 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         }
     }
 
-    /// Later enemies bite harder, so big squads still feel hits.
-    var biteScale: Int { 1 + segments / 12 }
+    /// Shooters lost to one enemy: more the further the run goes, so big
+    /// squads still feel hits. A Boss takes half the squad.
+    func bite(of kind: EnemyKind) -> Int {
+        guard kind != .boss else { return max(kind.bite, (squad + 1) / 2) }
+        return Int(Double(kind.bite) * (1 + Double(segments) * tuning.bite))
+    }
 
     private mutating func spawnBoss() {
-        let hp = 160 * hpScale * (1 + Double(bosses) * 0.5)
+        let hp = 100 * hpScale * (1 + Double(bosses) * 0.4)
         enemies.append(Enemy(id: newID(), kind: .boss, x: Self.width / 2, y: -20, hp: hp, maxHP: hp))
     }
 

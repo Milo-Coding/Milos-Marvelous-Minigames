@@ -17,7 +17,7 @@ struct GateRushView: View {
             } else {
                 PuzzleSetupView(
                     gameID: GateRushGame.gameID,
-                    rules: "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies.\n\n" + bestScoresLine(GateRushGame.gameID),
+                    rules: "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes: if it reaches you, it takes half your squad, and at least 20 shooters. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies.\n\n" + bestScoresLine(GateRushGame.gameID),
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Squad \($0.squad)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,

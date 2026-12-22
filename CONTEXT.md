@@ -234,14 +234,14 @@ _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
 ### Gate Rush
 
 **Gate Rush**:
-Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. Harder difficulties scroll faster and have tougher enemies; each keeps its own Best.
+Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. Harder difficulties scroll faster, and their enemies toughen and bite harder sooner; each keeps its own Best.
 
 **Squad**:
 The crowd of shooters the player steers in Gate Rush. More shooters means more firepower; the run ends when the Squad is down to nobody.
 _Avoid_: Army, crowd, team
 
 **Gate**:
-A sliding sign in Gate Rush that adds to, takes from, multiplies or divides the Squad passing through it. Green Gates help, red ones hurt. Each slides along its own half of the road.
+A sliding sign in Gate Rush that adds to, takes from, multiplies or divides the Squad passing through it. Green Gates help, red ones hurt. Multiplying ones are rare. Each slides along its own half of the road.
 _Avoid_: Multiplier, door
 
 **Crate**:
@@ -252,7 +252,7 @@ _Avoid_: Barrel, chest, Booster (Grill Sort), Powerup (Match Three)
 Blocks the next hit on the Squad in Gate Rush, except a Boss's.
 
 **Boss**:
-The big enemy that comes every 8 waves in Gate Rush, with its health shown across the top of the road. If it reaches the Squad, the run is over.
+The big enemy that comes every 8 waves in Gate Rush, with its health shown across the top of the road. If it reaches the Squad it takes half the shooters, and at least 20, then leaves without paying points.
 
 ### Hero defense
 
