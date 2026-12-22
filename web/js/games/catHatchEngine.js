@@ -8,10 +8,12 @@ import { clone } from "../core/store.js";
 export const DIRS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 export const COLOR_NAMES = ["Red", "Blue", "Green", "Yellow", "Purple"];
 const UNDO_DEPTH = 200;
+// apart: the fewest steps between a Cat and any Block of its color; nearShare: how
+// many of the Cats may break that; clearing: some Block must be moved out of the way.
 const CONFIG = {
-  easy: { size: 6, colors: 3, blocks: 6, walls: 0, seconds: 120, minCats: 9, maxRoom: 2, walkSteps: 40 },
-  medium: { size: 7, colors: 4, blocks: 8, walls: 3, seconds: 150, minCats: 13, maxRoom: 3, walkSteps: 70 },
-  hard: { size: 8, colors: 5, blocks: 10, walls: 5, seconds: 180, minCats: 18, maxRoom: 3, walkSteps: 110 },
+  easy: { size: 6, colors: 3, blocks: 5, walls: 0, seconds: 120, minCats: 8, maxRoom: 3, walkSteps: 80, apart: 2, nearShare: 0.4, clearing: false },
+  medium: { size: 7, colors: 4, blocks: 5, walls: 3, seconds: 150, minCats: 10, maxRoom: 4, walkSteps: 160, apart: 2, nearShare: 0, clearing: true },
+  hard: { size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500, apart: 3, nearShare: 0, clearing: true },
 };
 
 const norm = (cells) => {
@@ -46,7 +48,8 @@ export const widthOf = (b) => Math.max(...b.shape.map((c) => c[1])) + 1;
  * Places Walls and Blocks, then slides Blocks around at random. A cell that
  * started empty and was first reached by Block B may hold a Cat of B's color:
  * replaying the slides swallows each Cat before anything else needs its cell,
- * so the board can always be solved. Returns null when the try came out thin.
+ * so the board can always be solved. Returns null when the try came out thin
+ * or too easy.
  */
 export function deal(c, rng) {
   const n = c.size;
@@ -80,30 +83,100 @@ export function deal(c, rng) {
   for (let s = 0; s < c.walkSteps; s++) {
     const i = rint(rng, blocks.length), d = rpick(rng, names), dist = 1 + rint(rng, n);
     const [dr, dc] = DIRS[d];
+    const b = blocks[i];
     for (let k = 0; k < dist; k++) {
-      const next = cellsOf(blocks[i]).map(([r, col]) => [r + dr, col + dc]);
-      if (!next.every(([r, col]) => r >= 0 && r < n && col >= 0 && col < n && (owner[r * n + col] === -1 || owner[r * n + col] === i))) break;
-      for (const [r, col] of cellsOf(blocks[i])) owner[r * n + col] = -1;
-      for (const [r, col] of next) owner[r * n + col] = i;
-      blocks[i].row += dr; blocks[i].col += dc;
+      const row = b.row + dr, col = b.col + dc;
+      const open = b.shape.every(([r, c0]) => {
+        const at = (row + r) * n + col + c0;
+        return row + r >= 0 && row + r < n && col + c0 >= 0 && col + c0 < n && (owner[at] === -1 || owner[at] === i);
+      });
+      if (!open) break;
+      for (const [r, c0] of b.shape) owner[(b.row + r) * n + b.col + c0] = -1;
+      b.row = row; b.col = col;
       solution.push({ block: i, dir: d });
-      for (const [r, col] of next) {
-        const at = r * n + col;
-        if (startEmpty[at] && first[at] === -1) { first[at] = i; order.push([r, col]); }
+      for (const [r, c0] of b.shape) {
+        const at = (row + r) * n + col + c0;
+        owner[at] = i;
+        if (startEmpty[at] && first[at] === -1) { first[at] = i; order.push([row + r, col + c0]); }
       }
     }
   }
-  let cats = [];
-  for (let i = 0; i < blocks.length; i++) {
-    const reached = order.filter(([r, col]) => first[r * n + col] === i);
-    if (!reached.length) return null;
-    const k = 1 + rint(rng, Math.min(c.maxRoom, reached.length));
-    for (const cell of rshuffle(rng, reached).slice(0, k)) cats.push({ color: start[i].color, cell });
-    start[i].room = k;
+  // Plant Cats, on cells away from every Block of their color where possible.
+  const picks = [];
+  for (const b of start) {
+    const near = [], far = [];
+    for (const [r, col] of rshuffle(rng, order.filter(([r, col]) => first[r * n + col] === b.id))) {
+      const d = Math.min(...start.filter((x) => x.color === b.color).flatMap(cellsOf).map(([r2, c2]) => Math.abs(r - r2) + Math.abs(col - c2)));
+      (d < c.apart ? near : far).push([r, col]);
+    }
+    const usable = c.nearShare > 0 ? [...far, ...near] : far;
+    if (!usable.length) return null;
+    picks.push({ cells: usable.slice(0, c.maxRoom), far: far.length });
   }
-  if (cats.length < c.minCats) return null;
+  let total = picks.reduce((sum, p) => sum + p.cells.length, 0);
+  if (total < c.minCats) return null;
+  const target = c.minCats + rint(rng, 3);
+  while (total > target) {
+    const p = rpick(rng, picks.filter((q) => q.cells.length > 1));
+    p.cells.pop();
+    total--;
+  }
+  const near = picks.reduce((sum, p) => sum + Math.max(0, p.cells.length - p.far), 0);
+  if (near > total * c.nearShare) return null;
+  let cats = [];
+  picks.forEach((p, i) => {
+    for (const cell of p.cells) cats.push({ color: start[i].color, cell });
+    start[i].room = p.cells.length;
+  });
+  if (c.clearing && !needsClearing(n, walls, { blocks: start, cats })) return null;
   cats = rshuffle(rng, cats).map((cat, id) => ({ id, ...cat }));
   return { walls, board: { blocks: start, cats }, solution };
+}
+
+/**
+ * Whether some Block must be moved out of the way (dragged without dropping
+ * a Cat) before the board can be solved. It plays generously: a Block that
+ * can reach any Cat of its color vanishes, along with that color's Cats.
+ * Blocks still stuck after that are stuck in real play too, until one of
+ * them is moved aside. So a yes is always right; a no may be too modest.
+ */
+export function needsClearing(n, walls, board) {
+  let stuck = board.blocks;
+  const gone = new Set();
+  for (let freed = true; freed && stuck.length; ) {
+    freed = false;
+    for (const b of stuck) {
+      if (!canReachACat(n, walls, board.cats, stuck, gone, b)) continue;
+      stuck = stuck.filter((x) => x !== b);
+      gone.add(b.color);
+      freed = true;
+    }
+  }
+  return stuck.length > 0;
+}
+
+function canReachACat(n, walls, cats, blocks, gone, b) {
+  const shut = new Uint8Array(n * n), goal = new Uint8Array(n * n), seen = new Uint8Array(n * n);
+  for (const [r, c] of walls) shut[r * n + c] = 1;
+  for (const o of blocks) if (o !== b) for (const [r, c] of cellsOf(o)) shut[r * n + c] = 1;
+  for (const { color, cell: [r, c] } of cats) {
+    if (color === b.color) goal[r * n + c] = 1;
+    else if (!gone.has(color)) shut[r * n + c] = 1;
+  }
+  const queue = [[b.row, b.col]];
+  seen[b.row * n + b.col] = 1;
+  while (queue.length) {
+    const [row, col] = queue.pop();
+    for (const [dr, dc] of Object.values(DIRS)) {
+      const r0 = row + dr, c0 = col + dc;
+      if (r0 < 0 || c0 < 0 || r0 >= n || c0 >= n || seen[r0 * n + c0]) continue;
+      if (!b.shape.every(([r, c]) => r0 + r < n && c0 + c < n && !shut[(r0 + r) * n + c0 + c])) continue;
+      if (b.shape.some(([r, c]) => goal[(r0 + r) * n + c0 + c])) return true;
+      seen[r0 * n + c0] = 1;
+      queue.push([r0, c0]);
+    }
+  }
+  return false;
 }
 
 function raw(difficulty, size, walls, board, seconds) {
