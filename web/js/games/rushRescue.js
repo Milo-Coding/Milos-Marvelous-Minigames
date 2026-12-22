@@ -7,23 +7,59 @@ import * as R from "./rushRescueEngine.js";
 const ID = "rushRescue", BOARD_MS = 170, SHOWN_IN_LINE = 12;
 const PAINTS = ["rgb(230,56,54)", "rgb(41,115,230)", "rgb(51,179,82)", "rgb(250,194,26)", "rgb(153,77,217)"];
 const RULES = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and you lose a heart. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, or you lose all 3 hearts, the game is over.";
-const ROT = { up: 0, right: 90, down: 180, left: 270 };
+const ROT = { right: 0, down: 90, left: 180, up: 270 };
 
-/** A vehicle drawn pointing up, `len` cells long, with `aboard` seats filled. */
-function vehicleSVG(len, color, aboard, w, hgt) {
-  const seatsN = len * 2, rows = len;
-  let seat = "";
-  for (let i = 0; i < seatsN; i++) {
-    const r = Math.floor(i / 2), c = i % 2;
-    const cx = 30 + c * 40, cy = 55 + (r * (100 * len - 100)) / Math.max(1, rows - 1);
-    seat += `<circle cx="${cx}" cy="${cy}" r="11" fill="${i < aboard ? "rgb(255,217,179)" : "rgba(0,0,0,.25)"}" stroke="rgba(0,0,0,.3)" stroke-width="2"/>`;
+/** Mixes an "rgb(r,g,b)" color with white (`to` 255) or black (`to` 0). */
+const mix = (color, to, by) => `rgb(${color.match(/\d+/g).map((n) => Math.round(n * (1 - by) + to * by)).join(",")})`;
+
+/**
+ * A vehicle seen from above (a port of the app's VehicleArt): wheels, a
+ * painted body, windows, lights and an arrow on the roof. In a bay (`aboard`
+ * set) the roof is open to show its seats filling up. `along` and `across` are
+ * its size in pixels. Drawn pointing right, 100 units wide, then turned.
+ */
+function vehicleSVG(len, color, direction, along, across, aboard = null) {
+  const L = (100 * along) / across, rear = 4 - L / 2, front = L / 2 - 4, half = 36, bus = len === 4;
+  const rect = (x, y, w, hgt, r, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${hgt}" rx="${r}" fill="${fill}" ${more}/>`;
+  const both = (draw) => draw(-1) + draw(1);
+  const GLASS = "rgba(199,230,255,.9)", paint = `rr-${color.replace(/\D+/g, "-")}`;
+  const body = (fill, more) => rect(rear, -half, front - rear, half * 2, bus ? 14 : 24, fill, more);
+  let art = `<linearGradient id="${paint}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(color, 255, 0.25)}"/><stop offset=".5" stop-color="${color}"/><stop offset="1" stop-color="${mix(color, 0, 0.2)}"/></linearGradient>`;
+
+  // Wheels, shadow, body and lights.
+  for (const x of bus ? [rear + 50, rear + 110, front - 55] : [rear + 42, front - 45]) art += both((k) => rect(x - 15, k * half - 7 - k * 2, 30, 14, 5, "rgb(26,26,26)"));
+  art += body("rgba(0,0,0,.3)", 'transform="translate(3 5)"') + body(`url(#${paint})`, 'stroke="rgba(0,0,0,.25)" stroke-width="2.5"');
+  art += both((k) => rect(front - 10, k * half * 0.7 - 6, 8, 12, 3, "rgb(255,242,153)") + rect(rear + 2, k * half * 0.7 - 5, 6, 10, 2, "rgb(191,13,13)"));
+
+  // Windshield, slightly wider at the front.
+  const back = front - (bus ? 30 : 62), nose = front - (bus ? 12 : 38);
+  art += `<path d="M${back} ${-half * 0.78}L${nose} ${-half * 0.9}V${half * 0.9}L${back} ${half * 0.78}Z" fill="${GLASS}"/>`;
+
+  if (aboard !== null) {
+    // Open roof: two rows of seats, filled seats show a passenger.
+    const x = rear + 14, w = back - rear - 20, hgt = half * 1.44, step = w / len, r = Math.min(step, hgt / 2) * 0.36;
+    art += rect(x, -hgt / 2, w, hgt, 8, "rgba(0,0,0,.35)");
+    for (let i = 0; i < len * 2; i++) {
+      const look = i < aboard ? `fill="rgb(255,217,179)" stroke="${mix(color, 0, 0.35)}" stroke-width="${r * 0.45}"` : `fill="none" stroke="rgba(255,255,255,.35)" stroke-width="${r * 0.2}"`;
+      art += `<circle cx="${x + w - ((i >> 1) + 0.5) * step}" cy="${(i % 2 - 0.5) * hgt / 2}" r="${r}" ${look}/>`;
+    }
+  } else {
+    if (len === 2) {
+      // Rear window and roof.
+      art += rect(rear + 16, -half * 0.7, 16, half * 1.4, 5, GLASS) + rect(rear + 36, -half * 0.74, back - rear - 40, half * 1.48, 10, mix(color, 0, 0.12));
+    } else {
+      // Side windows along both edges, and the roof between them.
+      const from = rear + 18, to = back - 8, count = bus ? 7 : 3, w = (to - from - 6 * (count - 1)) / count;
+      for (let i = 0; i < count; i++) art += both((k) => rect(from + i * (w + 6), k > 0 ? half * 0.58 : -half * 0.88, w, half * 0.3, 3, GLASS));
+      art += rect(from, -half / 2, to - from, half, 8, `rgba(255,255,255,${bus ? 0.25 : 0.12})`);
+    }
+    // Arrow on the roof.
+    const mid = (rear + back) / 2 + 4;
+    art += `<path d="M${mid - 10} -13L${mid + 8} 0L${mid - 10} 13" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
-  return `<svg viewBox="0 0 100 ${100 * len}" width="${w}" height="${hgt}" preserveAspectRatio="none" style="display:block">
-    <rect x="6" y="4" width="88" height="${100 * len - 8}" rx="22" fill="${color}" stroke="rgba(0,0,0,.35)" stroke-width="4"/>
-    <rect x="16" y="14" width="68" height="20" rx="8" fill="rgba(200,230,255,.9)"/>
-    <rect x="14" y="6" width="16" height="6" rx="2" fill="rgb(255,242,153)"/><rect x="70" y="6" width="16" height="6" rx="2" fill="rgb(255,242,153)"/>
-    <rect x="14" y="${100 * len - 12}" width="14" height="5" rx="2" fill="rgb(191,13,13)"/><rect x="72" y="${100 * len - 12}" width="14" height="5" rx="2" fill="rgb(191,13,13)"/>
-    ${seat}</svg>`;
+
+  const flat = direction === "left" || direction === "right", [w, hgt] = flat ? [L, 100] : [100, L];
+  return `<svg viewBox="${-w / 2} ${-hgt / 2} ${w} ${hgt}" width="${flat ? along : across}" height="${flat ? across : along}" style="display:block"><g transform="rotate(${ROT[direction]})">${art}</g></svg>`;
 }
 const person = (color, size = 24) => h("div", { style: { width: size + "px", height: size * 1.4 + "px", position: "relative", flex: "none" } },
   h("div", { style: { position: "absolute", left: "25%", top: 0, width: "50%", height: "36%", borderRadius: "50%", background: "rgb(255,217,179)", border: "1.5px solid rgba(0,0,0,.3)", boxSizing: "border-box" } }),
@@ -129,7 +165,7 @@ export default {
         }
         slot.querySelector(".p").style.display = "none";
         const unit = Math.min(34, 104 / b.vehicle.length);
-        const v = h("div.v", { style: { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)" }, html: vehicleSVG(b.vehicle.length, PAINTS[b.vehicle.color], b.aboard, unit, unit * b.vehicle.length) });
+        const v = h("div.v", { style: { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)" }, html: vehicleSVG(b.vehicle.length, PAINTS[b.vehicle.color], "up", unit * b.vehicle.length, unit, b.aboard) });
         inner?.remove();
         slot.append(v);
         if (wasEmpty) v.animate([{ transform: "translate(-50%, 110px)", opacity: 0 }, { transform: "translate(-50%,-50%)", opacity: 1 }], { duration: 450, easing: "cubic-bezier(.3,1.3,.5,1)" });
@@ -179,8 +215,8 @@ export default {
         const r0 = Math.min(v.row, cells[v.length - 1][0]), c0 = Math.min(v.col, cells[v.length - 1][1]);
         const hz = v.direction === "left" || v.direction === "right";
         const w = hz ? v.length * s : s, hh = hz ? s : v.length * s;
-        const pad = s * 0.08;
-        const art = h("div", { style: { position: "absolute", left: "50%", top: "50%", width: s - 2 * pad + "px", height: v.length * s - 2 * pad + "px", transform: `translate(-50%,-50%) rotate(${ROT[v.direction]}deg)` }, html: vehicleSVG(v.length, PAINTS[v.color], 0, s - 2 * pad, v.length * s - 2 * pad) });
+        const pad = s * 0.05;
+        const art = h("div", { style: { position: "absolute", left: pad + "px", top: pad + "px" }, html: vehicleSVG(v.length, PAINTS[v.color], v.direction, v.length * s - 2 * pad, s - 2 * pad) });
         const el = h("div", { role: "button", "aria-label": `${PAINTS[v.color]} ${v.length === 2 ? "car" : v.length === 3 ? "van" : "bus"} pointing ${v.direction}`,
           style: { position: "absolute", left: 0, top: 0, width: w + "px", height: hh + "px", transform: `translate(${c0 * s}px, ${r0 * s}px)`, cursor: "pointer" }, on: { click: () => tap(v) } }, art);
         els.set(v.id, el);
