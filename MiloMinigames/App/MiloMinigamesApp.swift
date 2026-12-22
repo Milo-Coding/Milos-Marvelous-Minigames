@@ -4,6 +4,7 @@ import SwiftUI
 struct MiloMinigamesApp: App {
     init() {
         SandFallGame.dropOutdatedResults()
+        GateRushGame.dropOutdatedResults()
     }
 
     var body: some Scene {
