@@ -3,6 +3,7 @@
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap } from "../core/store.js";
 import { makeRng, rint, rpick } from "../core/rng.js";
+import { vehicleSVG, lotSVG, starSVG } from "./jamBusterArt.js";
 
 const ID = "jamBuster";
 const HEARTS = 3;
@@ -10,7 +11,8 @@ const CONFIG = { easy: { size: 6, vehicles: 10 }, medium: { size: 8, vehicles: 2
 const STEP = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 const DIRS = ["up", "down", "left", "right"];
 const PAINTS = ["#ff3b30", "#007aff", "#34c759", "#ff9500", "#af52de", "#30b0c7", "#ff2d55", "#ffcc00"];
-const ARROWS = { up: "↑", down: "↓", left: "←", right: "→" };
+/** How long a blocked vehicle takes to reach what it hits, in ms. */
+const LUNGE = 130;
 const RULES = "Every car points one way. Tap a car to drive it straight off the board. If something's in its way it bumps and you lose a heart. Clear every car before you lose all 3 hearts.";
 
 export const cellsOf = (v) => [...Array(v.length)].map((_, k) => [v.row + k * STEP[v.direction][0], v.col + k * STEP[v.direction][1]]);
@@ -91,12 +93,13 @@ export default {
       if (b) {
         engine.hearts--;
         haptic([30, 40, 30]);
-        for (const id of [cur.id, b.id]) {
-          const el = els.get(id);
-          const hz = ["left", "right"].includes(engine.vehicles.find((x) => x.id === id).direction);
-          const d = s * 0.12;
-          el.firstChild.animate([0, d, -d, d, -d, 0].map((x) => ({ transform: hz ? `translateX(${x}px)` : `translateY(${x}px)` })), { duration: 300 });
-        }
+        // The tapped vehicle drives into its blocker and rolls back; the blocker shakes.
+        const [dr, dc] = STEP[cur.direction], [r, c] = cellsOf(cur)[cur.length - 1];
+        const gap = Math.min(...cellsOf(b).map(([br, bc]) => Math.abs(br - r) + Math.abs(bc - c))) - 1, reach = (gap + 0.1) * s;
+        els.get(cur.id).firstChild.animate([{ transform: "none", easing: "ease-in" }, { transform: `translate(${dc * reach}px, ${dr * reach}px)`, offset: LUNGE / (LUNGE + 350), easing: "ease-out" }, { transform: "none" }], { duration: LUNGE + 350 });
+        const axis = b.direction === "left" || b.direction === "right" ? "X" : "Y", d = s * 0.08;
+        els.get(b.id).firstChild.animate([0, d, -d, d, -d, 0].map((x) => ({ transform: `translate${axis}(${x}px)` })), { duration: 300, delay: LUNGE });
+        effect(starSVG(s * 0.9), c + 0.5 + dc * (gap + 0.5), r + 0.5 + dr * (gap + 0.5), [{ transform: "scale(.2)", opacity: 1 }, { transform: "scale(1.15)", opacity: 0 }], { duration: 350, delay: LUNGE });
         heartsEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.3)" }, { transform: "scale(1)" }], { duration: 300 });
       } else {
         engine.vehicles = engine.vehicles.filter((x) => x.id !== cur.id);
@@ -104,6 +107,12 @@ export default {
         const el = els.get(cur.id);
         const side = s * engine.size;
         const [dr, dc] = STEP[cur.direction];
+        // Exhaust hangs where its back end was.
+        for (let i = 0; i < 3; i++) {
+          const back = (i * 0.16 + 0.1) * s, across = (i - 1) * 0.16 * s;
+          effect(`<div style="width:${s * 0.3}px;height:${s * 0.3}px;border-radius:50%;background:rgba(255,255,255,.45)"></div>`, cur.col + 0.5 - dc * 0.4, cur.row + 0.5 - dr * 0.4,
+            [{ transform: "scale(.4)", opacity: 1 }, { transform: `translate(${-dc * back + dr * across}px, ${-dr * back + dc * across}px) scale(1.5)`, opacity: 0 }], { duration: 500 });
+        }
         el.style.transition = "transform .35s ease-in";
         el.style.transform += ` translate(${dc * side}px, ${dr * side}px)`;
         el.style.pointerEvents = "none";
@@ -113,6 +122,14 @@ export default {
       persist();
       hud();
       if (isFinished(engine)) setTimeout(endCard, isWon(engine) ? 350 : 300);
+    }
+
+    /** Plays a short effect centered at (x, y), in cells, then removes it. */
+    function effect(html, x, y, frames, timing) {
+      const art = h("div", { html }), at = h("div", { style: { position: "absolute", left: x * s + "px", top: y * s + "px", transform: "translate(-50%,-50%)", pointerEvents: "none" } }, art);
+      art.style.opacity = 0; // until its delay is over
+      board.append(at);
+      art.animate(frames, { easing: "ease-out", ...timing }).onfinish = () => at.remove();
     }
 
     function hud() {
@@ -136,20 +153,15 @@ export default {
       } }]);
       const side = Math.min(window.innerWidth - 32, 528, window.innerHeight - 160);
       s = side / e.size;
-      let grid = "";
-      for (let i = 1; i < e.size; i++) grid += `<line x1="${i * s}" y1="0" x2="${i * s}" y2="${side}"/><line x1="0" y1="${i * s}" x2="${side}" y2="${i * s}"/>`;
-      board = h("div", { style: { position: "relative", width: side + "px", height: side + "px", borderRadius: "12px", background: "#525252", overflow: "hidden", margin: "0 auto" },
-        html: `<svg width="${side}" height="${side}" style="position:absolute;inset:0"><g stroke="rgba(255,255,255,.12)" stroke-dasharray="4 4">${grid}</g></svg>` });
+      board = h("div", { style: { position: "relative", width: side + "px", height: side + "px", borderRadius: "12px", overflow: "hidden", margin: "0 auto" }, html: lotSVG(e.size, side) });
       els = new Map();
       for (const v of e.vehicles) {
         const cells = cellsOf(v);
         const r0 = Math.min(v.row, cells[v.length - 1][0]), c0 = Math.min(v.col, cells[v.length - 1][1]);
         const hz = v.direction === "left" || v.direction === "right";
         const w = hz ? v.length * s : s, hh = hz ? s : v.length * s;
-        const col = PAINTS[v.paint % PAINTS.length];
-        const shield = { up: "top", down: "bottom", left: "left", right: "right" }[v.direction];
-        const ws = h("div", { style: { position: "absolute", [shield]: s * 0.12 + "px", ...(hz ? { top: "50%", marginTop: -s * 0.3 + "px", width: s * 0.18 + "px", height: s * 0.6 + "px" } : { left: "50%", marginLeft: -s * 0.3 + "px", height: s * 0.18 + "px", width: s * 0.6 + "px" }), borderRadius: s * 0.1 + "px", background: "rgba(255,255,255,.55)" } });
-        const body = h("div", { style: { position: "absolute", inset: s * 0.08 + "px", borderRadius: s * 0.25 + "px", background: `linear-gradient(color-mix(in srgb, ${col} 80%, white), ${col})`, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: s * 0.42 + "px", textShadow: "0 1px 1px rgba(0,0,0,.3)" } }, ARROWS[v.direction], ws);
+        const pad = s * 0.05;
+        const body = h("div", { style: { position: "absolute", left: pad + "px", top: pad + "px" }, html: vehicleSVG(v, PAINTS[v.paint % PAINTS.length], v.length * s - 2 * pad, s - 2 * pad) });
         const el = h("div", { role: "button", "aria-label": `${v.length === 3 ? "Truck" : "Car"} pointing ${v.direction}`, style: { position: "absolute", left: 0, top: 0, width: w + "px", height: hh + "px", transform: `translate(${c0 * s}px, ${r0 * s}px)`, cursor: "pointer" }, on: { click: () => tap(v) } }, body);
         els.set(v.id, el);
         board.append(el);
