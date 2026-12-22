@@ -85,28 +85,29 @@ struct JamBusterView: View {
 }
 
 struct JamBusterBoard: View {
+    /// How long a blocked Vehicle takes to reach what it hits.
+    static let lungeTime = 0.13
+
     let game: JamBusterGame
     let engine: JamBusterEngine
+    @State private var effects: [JamEffect] = []
+    /// Vehicles on their way out: off the engine's board but still in view.
+    @State private var leaving: [JamBusterEngine.Vehicle] = []
 
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
             let s = side / CGFloat(engine.size)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.32))
-                Path { p in
-                    for i in 1..<engine.size {
-                        p.move(to: CGPoint(x: CGFloat(i) * s, y: 0)); p.addLine(to: CGPoint(x: CGFloat(i) * s, y: side))
-                        p.move(to: CGPoint(x: 0, y: CGFloat(i) * s)); p.addLine(to: CGPoint(x: side, y: CGFloat(i) * s))
-                    }
-                }
-                .stroke(.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                JamLotArt(cells: engine.size)
+                ForEach(leaving) { LeavingVehicle(vehicle: $0, cell: s, side: side) }
                 ForEach(engine.vehicles) { v in
-                    VehicleView(vehicle: v, cell: s, shake: game.lastBump.map { $0.vehicle == v.id || $0.blocker == v.id ? $0.count : 0 } ?? 0)
+                    VehicleView(vehicle: v, cell: s, gap: gap(ahead: v), bump: game.lastBump)
                         .offset(x: CGFloat(min(v.col, v.front.col)) * s, y: CGFloat(min(v.row, v.front.row)) * s)
-                        .onTapGesture { withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) } }
-                        .transition(.asymmetric(insertion: .identity, removal: exit(v, side: side)))
+                        .onTapGesture { tap(v) }
+                        .transition(.identity)
                 }
+                ForEach(effects) { JamEffectView(effect: $0, cell: s) }
             }
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -115,66 +116,94 @@ struct JamBusterBoard: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
-    /// Drives off the board in the vehicle's direction.
-    private func exit(_ v: JamBusterEngine.Vehicle, side: CGFloat) -> AnyTransition {
+    private func tap(_ v: JamBusterEngine.Vehicle) {
+        guard !engine.isFinished else { return }
         let d = v.direction.step
-        return .offset(x: CGFloat(d.dc) * side, y: CGFloat(d.dr) * side)
+        if engine.blocker(of: v) != nil {
+            show(.bump, at: v.front, cellsAhead: CGFloat(gap(ahead: v)) + 0.5, d)
+        } else {
+            show(.exhaust, at: (v.row, v.col), cellsAhead: -0.4, d)
+            leaving.append(v)
+            Task {
+                try? await Task.sleep(for: .seconds(0.5))
+                leaving.removeAll { $0 == v }
+            }
+        }
+        withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
+    }
+
+    /// Shows an effect some way ahead of a cell's middle, then clears it away.
+    private func show(_ kind: JamEffect.Kind, at c: (row: Int, col: Int), cellsAhead n: CGFloat, _ d: (dr: Int, dc: Int)) {
+        let effect = JamEffect(kind: kind, x: CGFloat(c.col) + 0.5 + CGFloat(d.dc) * n, y: CGFloat(c.row) + 0.5 + CGFloat(d.dr) * n, step: d)
+        effects.append(effect)
+        Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            effects.removeAll { $0.id == effect.id }
+        }
+    }
+
+    /// Empty cells between a Vehicle and whatever blocks it.
+    private func gap(ahead v: JamBusterEngine.Vehicle) -> Int {
+        guard let b = engine.blocker(of: v) else { return 0 }
+        return b.cells.map { abs($0.row - v.front.row) + abs($0.col - v.front.col) }.min()! - 1
     }
 }
 
-/// A car or truck: a rounded body with a windshield at the front and an
-/// arrow showing where it will drive.
+/// A Vehicle that's clear to go, driving off the board. It runs its own
+/// animation because a removal transition gets dropped here.
+struct LeavingVehicle: View {
+    let vehicle: JamBusterEngine.Vehicle
+    let cell: CGFloat
+    let side: CGFloat
+    @State private var gone = false
+
+    var body: some View {
+        let d = vehicle.direction.step
+        VehicleView(vehicle: vehicle, cell: cell, gap: 0, bump: nil)
+            .offset(x: CGFloat(min(vehicle.col, vehicle.front.col)) * cell + (gone ? CGFloat(d.dc) * side : 0),
+                    y: CGFloat(min(vehicle.row, vehicle.front.row)) * cell + (gone ? CGFloat(d.dr) * side : 0))
+            .animation(.easeIn(duration: 0.4), value: gone)
+            .transition(.identity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { gone = true }
+    }
+}
+
+/// A Vehicle on the board. In a Bump the tapped one drives into its blocker
+/// and rolls back, and the blocker shakes.
 struct VehicleView: View {
     let vehicle: JamBusterEngine.Vehicle
     let cell: CGFloat
-    /// Changes when this vehicle is part of a Bump.
-    let shake: Int
+    /// Empty cells ahead before it hits something.
+    let gap: Int
+    let bump: JamBusterGame.Bump?
+    @State private var lunges = 0
+    @State private var hits = 0
 
     private var horizontal: Bool { vehicle.direction == .left || vehicle.direction == .right }
 
     var body: some View {
-        let long = CGFloat(vehicle.length) * cell, short = cell
-        let color = JamBusterView.paints[vehicle.paint % JamBusterView.paints.count]
-        RoundedRectangle(cornerRadius: cell * 0.25)
-            .fill(color.gradient)
-            .overlay {
-                Image(systemName: arrow)
-                    .font(.system(size: cell * 0.42, weight: .black))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.3), radius: 1)
+        let long = CGFloat(vehicle.length) * cell, d = vehicle.direction.step
+        let reach = (CGFloat(gap) + 0.1) * cell
+        JamVehicleArt(vehicle, color: JamBusterView.paints[vehicle.paint % JamBusterView.paints.count])
+            .padding(cell * 0.05)
+            .frame(width: horizontal ? long : cell, height: horizontal ? cell : long)
+            .modifier(Shake(distance: cell * 0.08, horizontal: horizontal, animatableData: CGFloat(hits)))
+            .animation(.linear(duration: 0.3).delay(JamBusterBoard.lungeTime), value: hits)
+            .keyframeAnimator(initialValue: 0.0, trigger: lunges) { view, t in
+                view.offset(x: CGFloat(d.dc) * reach * t, y: CGFloat(d.dr) * reach * t)
+            } keyframes: { _ in
+                CubicKeyframe(1, duration: JamBusterBoard.lungeTime)
+                CubicKeyframe(0, duration: 0.35)
             }
-            .overlay(alignment: windshieldEdge) {
-                RoundedRectangle(cornerRadius: cell * 0.1)
-                    .fill(.white.opacity(0.55))
-                    .frame(width: horizontal ? cell * 0.18 : cell * 0.6, height: horizontal ? cell * 0.6 : cell * 0.18)
-                    .padding(cell * 0.12)
+            .onChange(of: bump) { _, bump in
+                if bump?.vehicle == vehicle.id { lunges += 1 } else if bump?.blocker == vehicle.id { hits += 1 }
             }
-            .padding(cell * 0.08)
-            .frame(width: horizontal ? long : short, height: horizontal ? short : long)
-            .modifier(Shake(distance: cell * 0.12, horizontal: horizontal, animatableData: CGFloat(shake)))
-            .animation(.linear(duration: 0.3), value: shake)
             .contentShape(Rectangle())
             .accessibilityElement()
             .accessibilityLabel("\(vehicle.length == 3 ? "Truck" : "Car") facing \(vehicle.direction.rawValue)")
             .accessibilityAddTraits(.isButton)
-    }
-
-    private var arrow: String {
-        switch vehicle.direction {
-        case .up: "arrow.up"
-        case .down: "arrow.down"
-        case .left: "arrow.left"
-        case .right: "arrow.right"
-        }
-    }
-
-    private var windshieldEdge: Alignment {
-        switch vehicle.direction {
-        case .up: .top
-        case .down: .bottom
-        case .left: .leading
-        case .right: .trailing
-        }
     }
 }
 
