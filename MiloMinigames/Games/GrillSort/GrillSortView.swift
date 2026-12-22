@@ -203,7 +203,7 @@ struct GrillView: View {
                     .fill(LinearGradient(colors: [Color(white: 0.28), Color(white: 0.16)], startPoint: .top, endPoint: .bottom))
                 grate
                 if let key = grill.lockKey {
-                    lid(key: key)
+                    lid(key: key).zIndex(1)
                 } else {
                     HStack(spacing: 0) {
                         ForEach(0..<GrillSortEngine.spotsPerGrill, id: \.self) { i in spot(i) }

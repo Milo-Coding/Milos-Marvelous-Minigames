@@ -91,8 +91,6 @@ struct JamBusterBoard: View {
     let game: JamBusterGame
     let engine: JamBusterEngine
     @State private var effects: [JamEffect] = []
-    /// Vehicles on their way out: off the engine's board but still in view.
-    @State private var leaving: [JamBusterEngine.Vehicle] = []
 
     var body: some View {
         GeometryReader { geo in
@@ -100,14 +98,15 @@ struct JamBusterBoard: View {
             let s = side / CGFloat(engine.size)
             ZStack(alignment: .topLeading) {
                 JamLotArt(cells: engine.size)
-                ForEach(leaving) { LeavingVehicle(vehicle: $0, cell: s, side: side) }
                 ForEach(engine.vehicles) { v in
                     VehicleView(vehicle: v, cell: s, gap: gap(ahead: v), bump: game.lastBump)
                         .offset(x: CGFloat(min(v.col, v.front.col)) * s, y: CGFloat(min(v.row, v.front.row)) * s)
                         .onTapGesture { tap(v) }
-                        .transition(.identity)
+                        .transition(.asymmetric(insertion: .identity, removal: exit(v, side: side)))
+                        // Without this, a leaving Vehicle goes behind the lot and is hidden.
+                        .zIndex(1)
                 }
-                ForEach(effects) { JamEffectView(effect: $0, cell: s) }
+                ForEach(effects) { JamEffectView(effect: $0, cell: s).zIndex(2) }
             }
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -123,11 +122,6 @@ struct JamBusterBoard: View {
             show(.bump, at: v.front, cellsAhead: CGFloat(gap(ahead: v)) + 0.5, d)
         } else {
             show(.exhaust, at: (v.row, v.col), cellsAhead: -0.4, d)
-            leaving.append(v)
-            Task {
-                try? await Task.sleep(for: .seconds(0.5))
-                leaving.removeAll { $0 == v }
-            }
         }
         withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
     }
@@ -147,26 +141,11 @@ struct JamBusterBoard: View {
         guard let b = engine.blocker(of: v) else { return 0 }
         return b.cells.map { abs($0.row - v.front.row) + abs($0.col - v.front.col) }.min()! - 1
     }
-}
 
-/// A Vehicle that's clear to go, driving off the board. It runs its own
-/// animation because a removal transition gets dropped here.
-struct LeavingVehicle: View {
-    let vehicle: JamBusterEngine.Vehicle
-    let cell: CGFloat
-    let side: CGFloat
-    @State private var gone = false
-
-    var body: some View {
-        let d = vehicle.direction.step
-        VehicleView(vehicle: vehicle, cell: cell, gap: 0, bump: nil)
-            .offset(x: CGFloat(min(vehicle.col, vehicle.front.col)) * cell + (gone ? CGFloat(d.dc) * side : 0),
-                    y: CGFloat(min(vehicle.row, vehicle.front.row)) * cell + (gone ? CGFloat(d.dr) * side : 0))
-            .animation(.easeIn(duration: 0.4), value: gone)
-            .transition(.identity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear { gone = true }
+    /// Drives off the board in the Vehicle's direction.
+    private func exit(_ v: JamBusterEngine.Vehicle, side: CGFloat) -> AnyTransition {
+        let d = v.direction.step
+        return .offset(x: CGFloat(d.dc) * side, y: CGFloat(d.dr) * side)
     }
 }
 

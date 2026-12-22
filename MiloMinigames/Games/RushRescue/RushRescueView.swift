@@ -282,8 +282,9 @@ struct RushRescueBoard: View {
 struct RushRescueGrid: View {
     let game: RushRescueGame
     let engine: RushRescueEngine
-    /// Vehicles on their way out: off the engine's board but still in view.
-    @State private var leaving: [RushRescueEngine.Vehicle] = []
+    /// How often each Vehicle has shaken. Counted per Vehicle, so a new Bump
+    /// never shakes the ones from the last Bump again.
+    @State private var shakes: [Int: Int] = [:]
 
     var body: some View {
         GeometryReader { geo in
@@ -300,9 +301,8 @@ struct RushRescueGrid: View {
                         }
                     }
                 }
-                ForEach(leaving) { LeavingRushVehicle(vehicle: $0, cell: s, side: side) }
                 ForEach(engine.vehicles) { v in
-                    let shake = shakeCount(v)
+                    let shake = shakes[v.id, default: 0]
                     let horizontal = v.direction == .left || v.direction == .right
                     VehicleArt(length: v.length, color: RushRescueView.paint(v.color), direction: v.direction, aboard: nil)
                         .padding(s * 0.05)
@@ -312,7 +312,9 @@ struct RushRescueGrid: View {
                         .contentShape(Rectangle())
                         .offset(x: CGFloat(min(v.col, v.front.col)) * s, y: CGFloat(min(v.row, v.front.row)) * s)
                         .onTapGesture { tap(v) }
-                        .transition(.identity)
+                        .transition(.asymmetric(insertion: .identity, removal: exit(v, side: side)))
+                        // Without this, a leaving Vehicle goes behind the lot and is hidden.
+                        .zIndex(1)
                         .accessibilityElement()
                         .accessibilityLabel("\(RushRescueEngine.colorNames[v.color]) \(v.kind) facing \(v.direction.rawValue)")
                         .accessibilityAddTraits(.isButton)
@@ -326,45 +328,19 @@ struct RushRescueGrid: View {
     }
 
     private func tap(_ v: RushRescueEngine.Vehicle) {
+        let bump = game.lastBump, wiggle = game.lastWiggle
         withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
-        guard let now = game.engine, !now.vehicles.contains(where: { $0.id == v.id }) else { return }
-        leaving.append(v)
-        Task {
-            try? await Task.sleep(for: .seconds(0.5))
-            leaving.removeAll { $0.id == v.id }
+        if let b = game.lastBump, b != bump {
+            shakes[b.vehicle, default: 0] += 1
+            shakes[b.blocker, default: 0] += 1
         }
+        if let w = game.lastWiggle, w != wiggle { shakes[w.vehicle, default: 0] += 1 }
     }
 
-    /// Goes up each time this Vehicle is in a Bump or wiggles for want of a Bay.
-    private func shakeCount(_ v: RushRescueEngine.Vehicle) -> Int {
-        var n = 0
-        if let b = game.lastBump, b.vehicle == v.id || b.blocker == v.id { n = max(n, b.count) }
-        if let w = game.lastWiggle, w.vehicle == v.id { n = max(n, w.count) }
-        return n
-    }
-}
-
-/// A Vehicle that's clear to go, driving off the board. It runs its own
-/// animation because a removal transition gets dropped here.
-struct LeavingRushVehicle: View {
-    let vehicle: RushRescueEngine.Vehicle
-    let cell: CGFloat
-    let side: CGFloat
-    @State private var gone = false
-
-    var body: some View {
-        let v = vehicle, d = v.direction.step, long = CGFloat(v.length) * cell
-        let horizontal = v.direction == .left || v.direction == .right
-        VehicleArt(length: v.length, color: RushRescueView.paint(v.color), direction: v.direction, aboard: nil)
-            .padding(cell * 0.05)
-            .frame(width: horizontal ? long : cell, height: horizontal ? cell : long)
-            .offset(x: CGFloat(min(v.col, v.front.col)) * cell + (gone ? CGFloat(d.dc) * side : 0),
-                    y: CGFloat(min(v.row, v.front.row)) * cell + (gone ? CGFloat(d.dr) * side : 0))
-            .animation(.easeIn(duration: 0.4), value: gone)
-            .transition(.identity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear { gone = true }
+    /// Drives off the board in the Vehicle's direction.
+    private func exit(_ v: RushRescueEngine.Vehicle, side: CGFloat) -> AnyTransition {
+        let d = v.direction.step
+        return .offset(x: CGFloat(d.dc) * side, y: CGFloat(d.dr) * side)
     }
 }
 
