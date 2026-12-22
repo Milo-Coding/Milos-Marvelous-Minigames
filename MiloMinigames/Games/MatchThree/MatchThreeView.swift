@@ -233,8 +233,12 @@ struct MatchThreeBoardView: View {
                         .offset(x: CGFloat(item.index % Self.size) * cs, y: CGFloat(item.index / Self.size) * cs)
                         .transition(.asymmetric(
                             insertion: .offset(y: -cs * 2).combined(with: .opacity),
-                            removal: .scale(scale: 0.1).combined(with: .opacity)
+                            // Shrinks about its own cell; the offset doesn't move the default anchor.
+                            removal: .scale(scale: 0.1, anchor: UnitPoint(x: CGFloat(item.index % Self.size) + 0.5, y: CGFloat(item.index / Self.size) + 0.5))
+                                .combined(with: .opacity)
                         ))
+                        // Without this, a cleared gem goes behind the board and is hidden.
+                        .zIndex(1)
                         .onTapGesture { game.tap(item.index) }
                         .gesture(swipe(from: item.index, cellSize: cs))
                         .accessibilityElement()
@@ -244,6 +248,7 @@ struct MatchThreeBoardView: View {
                 ForEach(game.blasts.sorted { $0.key < $1.key }, id: \.key) { index, special in
                     BlastView(special: special, index: index, cellSize: cs)
                         .transition(.opacity)
+                        .zIndex(2)
                 }
             }
             .frame(width: side, height: side)

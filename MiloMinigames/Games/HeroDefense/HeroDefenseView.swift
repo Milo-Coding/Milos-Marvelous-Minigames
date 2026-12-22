@@ -200,6 +200,7 @@ struct HeroDefenseView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, 10)
                     .transition(.opacity)
+                    .zIndex(1)
                     .allowsHitTesting(false)
             }
             if !engine.isHeroUp {

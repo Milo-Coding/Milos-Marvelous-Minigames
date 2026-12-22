@@ -282,6 +282,9 @@ struct RushRescueBoard: View {
 struct RushRescueGrid: View {
     let game: RushRescueGame
     let engine: RushRescueEngine
+    /// How often each Vehicle has shaken. Counted per Vehicle, so a new Bump
+    /// never shakes the ones from the last Bump again.
+    @State private var shakes: [Int: Int] = [:]
 
     var body: some View {
         GeometryReader { geo in
@@ -299,7 +302,7 @@ struct RushRescueGrid: View {
                     }
                 }
                 ForEach(engine.vehicles) { v in
-                    let shake = shakeCount(v)
+                    let shake = shakes[v.id, default: 0]
                     let horizontal = v.direction == .left || v.direction == .right
                     VehicleArt(length: v.length, color: RushRescueView.paint(v.color), direction: v.direction, aboard: nil)
                         .padding(s * 0.05)
@@ -308,8 +311,10 @@ struct RushRescueGrid: View {
                         .animation(.linear(duration: 0.3), value: shake)
                         .contentShape(Rectangle())
                         .offset(x: CGFloat(min(v.col, v.front.col)) * s, y: CGFloat(min(v.row, v.front.row)) * s)
-                        .onTapGesture { withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) } }
+                        .onTapGesture { tap(v) }
                         .transition(.asymmetric(insertion: .identity, removal: exit(v, side: side)))
+                        // Without this, a leaving Vehicle goes behind the lot and is hidden.
+                        .zIndex(1)
                         .accessibilityElement()
                         .accessibilityLabel("\(RushRescueEngine.colorNames[v.color]) \(v.kind) facing \(v.direction.rawValue)")
                         .accessibilityAddTraits(.isButton)
@@ -322,12 +327,14 @@ struct RushRescueGrid: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
-    /// Goes up each time this Vehicle is in a Bump or wiggles for want of a Bay.
-    private func shakeCount(_ v: RushRescueEngine.Vehicle) -> Int {
-        var n = 0
-        if let b = game.lastBump, b.vehicle == v.id || b.blocker == v.id { n = max(n, b.count) }
-        if let w = game.lastWiggle, w.vehicle == v.id { n = max(n, w.count) }
-        return n
+    private func tap(_ v: RushRescueEngine.Vehicle) {
+        let bump = game.lastBump, wiggle = game.lastWiggle
+        withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
+        if let b = game.lastBump, b != bump {
+            shakes[b.vehicle, default: 0] += 1
+            shakes[b.blocker, default: 0] += 1
+        }
+        if let w = game.lastWiggle, w != wiggle { shakes[w.vehicle, default: 0] += 1 }
     }
 
     /// Drives off the board in the Vehicle's direction.

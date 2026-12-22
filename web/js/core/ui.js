@@ -73,10 +73,12 @@ export function toggle(checked, onChange) {
   return h("label.toggle", input, h("span"));
 }
 
-/** A modal dialog with buttons; resolves to the chosen button's value or null. */
+/** A modal dialog with buttons; resolves to the chosen button's value or null.
+ *  Leaving the page (the back button) closes it, as null. */
 export function dialog(title, message, buttons, { cancel = true } = {}) {
   return new Promise((resolve) => {
-    const done = (v) => { ov.remove(); resolve(v); };
+    const leave = () => done(null);
+    const done = (v) => { removeEventListener("hashchange", leave); ov.remove(); resolve(v); };
     const ov = h("div.overlay", { on: { click: (e) => { if (cancel && e.target === ov) done(null); } } },
       h("div.card.dialog",
         h("h3", title),
@@ -86,6 +88,7 @@ export function dialog(title, message, buttons, { cancel = true } = {}) {
             { on: { click: () => done(b.value ?? b.label) } }, b.label)),
           cancel && h("button.btn", { on: { click: () => done(null) } }, "Cancel"))));
     document.body.append(ov);
+    addEventListener("hashchange", leave);
   });
 }
 

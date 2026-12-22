@@ -205,7 +205,11 @@ struct CatHatchBoard: View {
                         .padding(s * 0.08)
                         .frame(width: s, height: s)
                         .offset(x: CGFloat(cat.cell.col) * s, y: CGFloat(cat.cell.row) * s)
-                        .transition(.scale(scale: 0.2).combined(with: .opacity))
+                        // Shrinks about its own cell; the offset doesn't move the default anchor.
+                        .transition(.scale(scale: 0.2, anchor: UnitPoint(x: CGFloat(cat.cell.col) + 0.5, y: CGFloat(cat.cell.row) + 0.5))
+                            .combined(with: .opacity))
+                        // Above the Blocks, so a Cat is seen dropping into its hatch.
+                        .zIndex(3)
                         .accessibilityElement()
                         .accessibilityLabel("\(CatHatchEngine.colorNames[cat.color]) cat, row \(cat.cell.row + 1), column \(cat.cell.col + 1)")
                 }
@@ -214,7 +218,7 @@ struct CatHatchBoard: View {
                         .frame(width: CGFloat(b.width) * s, height: CGFloat(b.height) * s)
                         .contentShape(CellsShape(cells: b.shape))
                         .offset(x: CGFloat(b.col) * s, y: CGFloat(b.row) * s)
-                        .zIndex(game.dragging == b.id ? 1 : 0)
+                        .zIndex(game.dragging == b.id ? 2 : 1)
                         .gesture(
                             DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
                                 .onChanged { v in
@@ -225,7 +229,8 @@ struct CatHatchBoard: View {
                                 }
                                 .onEnded { _ in game.endDrag() }
                         )
-                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .transition(.scale(scale: 0.5, anchor: UnitPoint(x: CGFloat(b.col) / CGFloat(b.width) + 0.5, y: CGFloat(b.row) / CGFloat(b.height) + 0.5))
+                            .combined(with: .opacity))
                         .accessibilityElement()
                         .accessibilityLabel("\(CatHatchEngine.colorNames[b.color]) block, room for \(b.room) more")
                 }
