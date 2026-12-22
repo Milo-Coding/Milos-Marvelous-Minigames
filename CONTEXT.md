@@ -146,7 +146,7 @@ A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
 
 **Cat Hatch**:
-Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 6×6, 7×7 and 8×8 boards, 3, 4 and 5 colors, and 2:00, 2:30 and 3:00; Medium and Hard add Walls. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
+Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 6×6, 7×7 and 8×8 boards, 3, 4 and 5 colors, and 2:00, 2:30 and 3:00; Medium and Hard add Walls. On Medium and Hard no Cat starts next to a Block of its color (on Hard, at least 3 steps away) and at least one Block has to be moved out of the way; on Easy a few Cats may start close. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
 _Avoid_: Drop the Cat (another app's name)
 
 **Block**:

@@ -19,7 +19,7 @@ struct CatHatchView: View {
     static func paint(_ color: Int) -> Color { paints[color % paints.count] }
     static func mark(_ color: Int) -> String { marks[color % marks.count] }
 
-    static let rules = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Drop every cat before time runs out. Undo takes back a whole drag."
+    static let rules = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Sometimes you have to move a block out of the way first. Drop every cat before time runs out. Undo takes back a whole drag."
 
     var body: some View {
         Group {

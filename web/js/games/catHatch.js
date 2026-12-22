@@ -8,7 +8,7 @@ const PAINTS = ["rgb(237,84,92)", "rgb(64,128,237)", "rgb(82,189,92)", "rgb(250,
 const DARK = ["rgb(80,22,26)", "rgb(17,35,80)", "rgb(20,62,26)", "rgb(110,74,6)", "rgb(58,26,92)"];
 /** A mark per color, so colors can be told apart without relying on hue. */
 const MARKS = ["♥", "●", "♣", "★", "☾"];
-const RULES = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Drop every cat before time runs out. Undo takes back a whole drag.";
+const RULES = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Sometimes you have to move a block out of the way first. Drop every cat before time runs out. Undo takes back a whole drag.";
 
 /** A round, sitting cat with its color's mark on the tummy. */
 function catSVG(color, size) {
