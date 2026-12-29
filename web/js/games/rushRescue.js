@@ -6,7 +6,7 @@ import * as R from "./rushRescueEngine.js";
 
 const ID = "rushRescue", BOARD_MS = 170, SHOWN_IN_LINE = 12;
 const PAINTS = ["rgb(230,56,54)", "rgb(41,115,230)", "rgb(51,179,82)", "rgb(250,194,26)", "rgb(153,77,217)"];
-const RULES = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and you lose a heart. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, or you lose all 3 hearts, the game is over.";
+const RULES = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over.";
 const ROT = { right: 0, down: 90, left: 180, up: 270 };
 
 /** Mixes an "rgb(r,g,b)" color with white (`to` 255) or black (`to` 0). */
@@ -68,13 +68,13 @@ const person = (color, size = 24) => h("div", { style: { width: size + "px", hei
 export default {
   mount(ctx) {
     const root = ctx.root;
-    let engine = null, pending = saves.load(ID), paused = false, timer = null, s = 40, heartsEl, countEl, lineEl, baysEl, boardEl, els = new Map(), endShown = false;
+    let engine = null, pending = saves.load(ID), paused = false, timer = null, s = 40, countEl, lineEl, baysEl, boardEl, els = new Map(), endShown = false;
     const persist = () => { if (!engine) return; if (R.isFinished(engine)) saves.delete(ID); else saves.save(ID, engine); };
     const stopClock = () => { clearInterval(timer); timer = null; };
     ctx.onHide(() => { if (engine && !R.isFinished(engine) && !paused) { paused = true; render(); } persist(); });
     ctx.onCleanup(() => { stopClock(); persist(); });
 
-    const summary = (e) => `${cap(e.difficulty)} · ${e.rescued}/${e.totalPassengers} rescued · ${e.hearts} hearts`;
+    const summary = (e) => `${cap(e.difficulty)} · ${e.rescued}/${e.totalPassengers} rescued`;
     function setup() {
       ctx.setActions([]);
       stopClock();
@@ -99,7 +99,6 @@ export default {
         const base = el.style.transform;
         el.animate([{ transform: base }, { transform: `${base} translate(${dc * s * 0.18}px, ${dr * s * 0.18}px)` }, { transform: base }], { duration: 220 });
         els.get(res.into)?.animate([{ filter: "brightness(1)" }, { filter: "brightness(1.6)" }, { filter: "brightness(1)" }], { duration: 300 });
-        heartsEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.3)" }, { transform: "scale(1)" }], { duration: 300 });
       } else if (res.kind === "noBay") {
         haptic(20);
         const base = el.style.transform;
@@ -139,7 +138,6 @@ export default {
 
     function update(departedBay = null) {
       const e = engine;
-      heartsEl.textContent = [...Array(R.HEARTS)].map((_, i) => (i < e.hearts ? "♥" : "♡")).join(" ");
       countEl.textContent = `🙋 ${e.rescued}/${e.totalPassengers}`;
       clear(lineEl);
       e.line.slice(0, SHOWN_IN_LINE).forEach((c, i) => {
@@ -177,8 +175,8 @@ export default {
       const e = engine;
       stopClock();
       const items = R.isWon(e)
-        ? [h("div", { style: { fontSize: "56px" } }, "🚌"), h("h2", "Everyone's Safe!"), h("p", `${cap(e.difficulty)} · ${e.totalPassengers} rescued · ${e.hearts} hearts left`)]
-        : [h("h2", e.hearts <= 0 ? "Out of Hearts" : "No Room!"), h("p", e.hearts <= 0 ? "Three bumps and the rescue is off." : "Every bay is full and none fits the passenger at the front."),
+        ? [h("div", { style: { fontSize: "56px" } }, "🚌"), h("h2", "Everyone's Safe!"), h("p", `${cap(e.difficulty)} · ${e.totalPassengers} rescued`)]
+        : [h("h2", "No Room!"), h("p", "Every bay is full and none fits the passenger at the front."),
           h("b.mono", `${e.rescued}/${e.totalPassengers} rescued`), h("button.btn", { style: { color: "var(--orange)" }, on: { click: () => { R.restart(engine); endShown = false; persist(); render(); } } }, "Try This Board Again")];
       overlayCard(root, ...items,
         h("button.btn.prominent", { style: { background: "var(--orange)" }, on: { click: () => newGame(e.difficulty) } }, "Play Again"),
@@ -197,7 +195,6 @@ export default {
       const W = Math.min(window.innerWidth - 32, 528);
       const side = Math.max(220, Math.min(W, window.innerHeight - 330));
       s = side / e.size;
-      heartsEl = h("div", { style: { color: "var(--red)", fontSize: "24px", letterSpacing: "2px" } });
       countEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 700 } });
       lineEl = h("div", { style: { display: "flex", gap: "2px", alignItems: "flex-end", height: "38px" } });
       baysEl = h("div", { style: { display: "flex", gap: "6px", padding: "6px", borderRadius: "14px", background: "rgb(71,71,71)" } });
@@ -223,7 +220,7 @@ export default {
         boardEl.append(el);
       }
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "12px", width: W + "px", margin: "0 auto" } },
-        h("div.hud", heartsEl, countEl), lineEl, baysEl, boardEl));
+        h("div.hud", { style: { justifyContent: "flex-end" } }, countEl), lineEl, baysEl, boardEl));
       update();
       if (paused && !R.isFinished(e)) {
         root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },

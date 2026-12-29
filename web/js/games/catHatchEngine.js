@@ -8,12 +8,12 @@ import { clone } from "../core/store.js";
 export const DIRS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 export const COLOR_NAMES = ["Red", "Blue", "Green", "Yellow", "Purple"];
 const UNDO_DEPTH = 200;
-// apart: the fewest steps between a Cat and any Block of its color; nearShare: how
-// many of the Cats may break that; clearing: some Block must be moved out of the way.
+// apart: the fewest steps between a Cat and any Block of its color; stuck: the
+// fewest Blocks that start shut in, so others must be moved out of the way.
 const CONFIG = {
-  easy: { size: 6, colors: 3, blocks: 5, walls: 0, seconds: 120, minCats: 8, maxRoom: 3, walkSteps: 80, apart: 2, nearShare: 0.4, clearing: false },
-  medium: { size: 7, colors: 4, blocks: 5, walls: 3, seconds: 150, minCats: 10, maxRoom: 4, walkSteps: 160, apart: 2, nearShare: 0, clearing: true },
-  hard: { size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500, apart: 3, nearShare: 0, clearing: true },
+  easy: { size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500, apart: 3, stuck: 1 },
+  medium: { size: 9, colors: 5, blocks: 6, walls: 8, seconds: 180, minCats: 18, maxRoom: 6, walkSteps: 1000, apart: 3, stuck: 3 },
+  hard: { size: 10, colors: 5, blocks: 7, walls: 12, seconds: 200, minCats: 22, maxRoom: 7, walkSteps: 2000, apart: 3, stuck: 4 },
 };
 
 const norm = (cells) => {
@@ -101,17 +101,15 @@ export function deal(c, rng) {
       }
     }
   }
-  // Plant Cats, on cells away from every Block of their color where possible.
+  // Plant Cats, on cells away from every Block of their color.
   const picks = [];
   for (const b of start) {
-    const near = [], far = [];
-    for (const [r, col] of rshuffle(rng, order.filter(([r, col]) => first[r * n + col] === b.id))) {
+    const far = rshuffle(rng, order.filter(([r, col]) => first[r * n + col] === b.id)).filter(([r, col]) => {
       const d = Math.min(...start.filter((x) => x.color === b.color).flatMap(cellsOf).map(([r2, c2]) => Math.abs(r - r2) + Math.abs(col - c2)));
-      (d < c.apart ? near : far).push([r, col]);
-    }
-    const usable = c.nearShare > 0 ? [...far, ...near] : far;
-    if (!usable.length) return null;
-    picks.push({ cells: usable.slice(0, c.maxRoom), far: far.length });
+      return d >= c.apart;
+    });
+    if (!far.length) return null;
+    picks.push({ cells: far.slice(0, c.maxRoom) });
   }
   let total = picks.reduce((sum, p) => sum + p.cells.length, 0);
   if (total < c.minCats) return null;
@@ -121,26 +119,24 @@ export function deal(c, rng) {
     p.cells.pop();
     total--;
   }
-  const near = picks.reduce((sum, p) => sum + Math.max(0, p.cells.length - p.far), 0);
-  if (near > total * c.nearShare) return null;
   let cats = [];
   picks.forEach((p, i) => {
     for (const cell of p.cells) cats.push({ color: start[i].color, cell });
     start[i].room = p.cells.length;
   });
-  if (c.clearing && !needsClearing(n, walls, { blocks: start, cats })) return null;
+  if (stuckBlocks(n, walls, { blocks: start, cats }) < c.stuck) return null;
   cats = rshuffle(rng, cats).map((cat, id) => ({ id, ...cat }));
   return { walls, board: { blocks: start, cats }, solution };
 }
 
 /**
- * Whether some Block must be moved out of the way (dragged without dropping
- * a Cat) before the board can be solved. It plays generously: a Block that
- * can reach any Cat of its color vanishes, along with that color's Cats.
- * Blocks still stuck after that are stuck in real play too, until one of
- * them is moved aside. So a yes is always right; a no may be too modest.
+ * How many Blocks stay shut in until some Block is moved out of the way
+ * (dragged without dropping a Cat). It plays generously: a Block that can
+ * reach any Cat of its color vanishes, along with that color's Cats. Blocks
+ * still stuck after that are stuck in real play too, until one of them is
+ * moved aside. So the count may be too low, never too high.
  */
-export function needsClearing(n, walls, board) {
+export function stuckBlocks(n, walls, board) {
   let stuck = board.blocks;
   const gone = new Set();
   for (let freed = true; freed && stuck.length; ) {
@@ -152,7 +148,7 @@ export function needsClearing(n, walls, board) {
       freed = true;
     }
   }
-  return stuck.length > 0;
+  return stuck.length;
 }
 
 function canReachACat(n, walls, cats, blocks, gone, b) {

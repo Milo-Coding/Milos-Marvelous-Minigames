@@ -15,7 +15,7 @@ The home screen that lists every Minigame as a card.
 _Avoid_: Menu, home, launcher
 
 **Save**:
-The single in-progress game a Minigame keeps so the player can resume it; the player can delete it from the Library.
+The single in-progress game a Minigame keeps so the player can resume it; the player can delete it from the Library, or clear every Save at once. Bests are not Saves and are kept.
 _Avoid_: Slot, profile
 
 ### Two-player board games
@@ -115,10 +115,10 @@ Each car points one way; tapping a car drives it straight out unless something b
 _Avoid_: Traffic Escape
 
 **Bump**:
-Tapping a blocked Vehicle in Jam Buster or Rush Rescue: it hits whatever is in its way and costs a Heart; losing 3 Hearts ends the game.
+Tapping a blocked Vehicle in Jam Buster or Rush Rescue: it hits whatever is in its way and stays put. In Jam Buster it costs a Heart, and losing 3 Hearts ends the game; in Rush Rescue it's free.
 
 **Heart**:
-One of the 3 lives in Jam Buster and Rush Rescue; each Bump costs one.
+One of the 3 lives in Jam Buster; each Bump costs one.
 _Avoid_: Life, strike
 
 **Rush Rescue**:
@@ -146,7 +146,7 @@ A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
 
 **Cat Hatch**:
-Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 6×6, 7×7 and 8×8 boards, 3, 4 and 5 colors, and 2:00, 2:30 and 3:00; Medium and Hard add Walls. On Medium and Hard no Cat starts next to a Block of its color (on Hard, at least 3 steps away) and at least one Block has to be moved out of the way; on Easy a few Cats may start close. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
+Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 8×8, 9×9 and 10×10 boards with 5, 8 and 12 Walls, at least 14, 18 and 22 Cats, and 3:00, 3:00 and 3:20; all use 5 colors. Every Cat starts at least 3 steps from any Block of its color, and at least 1, 3 and 4 Blocks start shut in, so other Blocks have to be moved out of the way. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
 _Avoid_: Drop the Cat (another app's name)
 
 **Block**:
@@ -306,7 +306,7 @@ _Avoid_: Boss, Warlord (Bow Rider)
 ### Rolling Fort
 
 **Rolling Fort**:
-A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors, Weapons and upgrades, and Energy on Specials. Played for score: meters rolled, with a Best per difficulty. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. Harder difficulties start them tougher, toughen them faster and send them more often.
+A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors, Weapons and upgrades, and Energy on Specials. Played for score: meters rolled, with a Best per difficulty. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. Harder difficulties start them tougher, toughen them faster and send them more often. It can run at 1×, 2× or 4× speed.
 
 **Cart**:
 The bottom of the fort, on wheels. It has no health and can't be upgraded or sold; with no Floors left, the Hero stands on it.

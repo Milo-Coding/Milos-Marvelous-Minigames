@@ -8,6 +8,8 @@ import Observation
 final class RollingFortGame {
     typealias Engine = RollingFortEngine
     static let gameID = "rollingFort"
+    static let speeds = [1, 2, 4]
+    private static let speedKey = "rollingFort.speed"
 
     /// A label floating up from where something happened.
     struct Popup: Identifiable, Equatable {
@@ -27,6 +29,10 @@ final class RollingFortGame {
     }
     private(set) var isPaused = false {
         didSet { updateClock() }
+    }
+    /// How many times faster than normal the fort runs; remembered between runs.
+    var speed = speeds.first { $0 == UserDefaults.standard.integer(forKey: speedKey) } ?? 1 {
+        didSet { UserDefaults.standard.set(speed, forKey: Self.speedKey) }
     }
     /// The Floor whose card is open.
     var selectedFloor: Int?
@@ -214,7 +220,7 @@ final class RollingFortGame {
                 let d = now - last
                 last = now
                 guard isClockRunning else { break }
-                step(min(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18, 0.1))
+                step(min(Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18, 0.1) * Double(speed))
             }
             clockTask = nil
         }
