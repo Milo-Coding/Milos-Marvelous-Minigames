@@ -12,5 +12,6 @@ enum GameRegistry {
         SandFallDescriptor(), WordGuessDescriptor(), GateRushDescriptor(),
         BowRiderDescriptor(), IceSurviveDescriptor(), ArenaDraftDescriptor(),
         RushRescueDescriptor(), CatHatchDescriptor(), RollingFortDescriptor(),
+        CoinBounceDescriptor(),
     ]
 }

@@ -332,6 +332,31 @@ _Avoid_: Boss (Gate Rush), Warlord (Bow Rider), Great Bear (Ice Survive)
 
 Rolling Fort's Hero stands on the top Floor and fires on its own; unlike a hero defense Hero it isn't moved, only upgraded (more damage and health). Flyers skip the Floors and bite the Hero. The run ends when the Hero's health runs out.
 
+### Coin Bounce
+
+**Coin Bounce**:
+Coins bounce in an open-topped Drum and pay each time they hit a Pad; the player spends the cash on more Coins, Merges and Pads. Win by earning the Goal before 4 minutes run out. Easy, Medium and Hard ask for $2,500, $5,000 and $10,000.
+
+**Goal**:
+How much to earn in all in Coin Bounce. It counts everything paid, so spending cash never lowers it.
+_Avoid_: Score, target
+
+**Drum**:
+The steel tub the Coins bounce in, open at the top. A Coin that hops out falls past it and rides the belt in again.
+_Avoid_: Well, bucket, vessel
+
+**Coin**:
+One bouncing piece in Coin Bounce: Copper, Gold, Emerald, Sapphire, Ruby or Diamond, each paying three times the one before ($1 to $243). New ones are always Copper, and the Drum holds up to 12. Not Rolling Fort's coins, which are its money.
+_Avoid_: Token, ball
+
+**Merge**:
+Turning two Coins of the lowest matching kind into one of the next.
+_Avoid_: Combine, fuse
+
+**Pad** (Coin Bounce):
+A striped bar on a wall of the Drum that throws Coins back and pays their value. A game starts with one at the bottom and holds up to 5. Not a hero defense Pad, which is a circle to stand on.
+_Avoid_: Bumper, paddle
+
 ### Arena Draft
 
 **Arena Draft**:
