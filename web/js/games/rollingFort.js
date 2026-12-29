@@ -1,13 +1,14 @@
 // Rolling Fort view: the fort rolls and fires on its own; buy Floors, tap a
 // Floor to arm, upgrade or sell it, and spend Energy on a Blast or a Repair.
-import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop, localPoint } from "../core/ui.js";
-import { saves, bests, cap } from "../core/store.js";
+import { h, clear, puzzleSetup, confirmDestructive, scoreCard, segmented, bestScoresLine, makeCanvas, roundRect, haptic, loop, localPoint } from "../core/ui.js";
+import { saves, bests, prefs, cap } from "../core/store.js";
 import { FX, lighten, rgb } from "./fx.js";
 import { person, star, fill, lifeBar } from "./sprites.js";
 import * as R from "./rollingFortEngine.js";
 
 const ID = "rollingFort", TINT = "rgb(217,89,38)";
 const RULES = "Your fort rolls on by itself through endless zombies. The hero on top and the weapons on the floors fire on their own. Zombies you take down pay coins: buy a floor, then tap it to buy a weapon for it (one of three on offer: rifle, flamer, cannon or rocket), upgrade it or sell it. You can also upgrade the hero or your energy. Energy builds up over time: spend it on a Blast that hits every zombie on screen, or a Repair that patches up the hero and every floor. Every floor has its own health; when it runs out the floor is gone and everything above drops down. Walkers stop the fort and bite the bottom floor. Flyers skip the floors and go straight for the hero. A Brute comes every 250 m, tall enough to hit the bottom two floors at once. With no floors in the way, the hero gets bitten. The run ends when the hero's health runs out. Your score is meters rolled. Harder difficulties start the zombies tougher and toughen them faster.";
+const SPEEDS = [1, 2, 4];
 const ICON = { rifle: "🎯", flamer: "🔥", cannon: "💣", rocket: "🚀" };
 const WALL = { null: rgb(0.5, 0.36, 0.24), rifle: rgb(0.55, 0.42, 0.3), flamer: rgb(0.6, 0.38, 0.28), cannon: rgb(0.5, 0.47, 0.43), rocket: rgb(0.48, 0.42, 0.5) };
 const METAL = { rifle: rgb(0.25, 0.25, 0.25), flamer: rgb(0.7, 0.3, 0.15), cannon: rgb(0.18, 0.18, 0.18), rocket: rgb(0.35, 0.4, 0.3) };
@@ -25,6 +26,7 @@ export default {
     const root = ctx.root;
     let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
     let cv, unit = 3, els = {}, selected = null, offerShown = false, time = 0;
+    let speed = prefs.get(ID + ".speed", 1);
     // Saves from before the Hero had health can't be resumed.
     if (pending && pending.heroHP == null) { saves.delete(ID); pending = null; }
     const fx = new FX();
@@ -277,7 +279,7 @@ export default {
           saves.delete(ID); engine = null; render();
         } },
       ].filter(Boolean));
-      const maxW = Math.min(window.innerWidth - 32, 480), maxH = window.innerHeight - 260;
+      const maxW = Math.min(window.innerWidth - 32, 480), maxH = window.innerHeight - 305;
       unit = Math.max(1.6, Math.min(maxW / R.W, maxH / R.H));
       cv = makeCanvas(R.W * unit, R.H * unit);
       const stat = (label, key, big, align = "center") => { els[key] = h("div.mono", { style: { fontSize: big ? "26px" : "18px", fontWeight: 800 } }); return h("div", { style: { textAlign: align } }, h("div", { style: { fontSize: "11px", color: "var(--text2)" } }, label), els[key]); };
@@ -299,6 +301,7 @@ export default {
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "center" } },
         h("div.hud", { style: { width: cv.width + "px", alignItems: "flex-end" } }, stat("Meters", "meters", true, "left"), stat("❤️ Hero", "heroHP"), stat("🪙 Coins", "coins"), stat(`Best · ${cap(e.difficulty)}`, "best", false, "right")),
         field,
+        h("div", { style: { width: cv.width + "px" } }, segmented(SPEEDS.map((v) => ({ value: v, label: `${v}×` })), speed, (v) => { speed = v; prefs.set(ID + ".speed", v); })),
         h("div", { style: { display: "flex", gap: "8px", width: cv.width + "px" } },
           shopBtn("floor", () => act(() => { const n = R.floorCount(engine); R.buyFloor(engine); if (R.floorCount(engine) > n) selected = engine.floors[n].id; })), shopBtn("hero", () => act(() => R.upgradeHero(engine))), shopBtn("energyUp", () => act(() => R.upgradeEnergy(engine)))),
         h("div", { style: { display: "flex", gap: "8px", width: cv.width + "px", alignItems: "center" } },
@@ -326,7 +329,7 @@ export default {
       stop = loop((dt) => {
         const frozen = paused || R.isOver(engine) || !!engine.offer;
         if (!frozen) {
-          for (const ev of R.tick(engine, Math.min(dt, 0.1))) show(ev);
+          for (const ev of R.tick(engine, Math.min(dt, 0.1) * speed)) show(ev);
           if (selected != null && !engine.floors.some((f) => f.id === selected)) selected = null;
           if (R.isOver(engine)) { selected = null; isNewBest = bests.record(R.score(engine), ID, engine.difficulty); persist(); }
           sinceSave += dt;

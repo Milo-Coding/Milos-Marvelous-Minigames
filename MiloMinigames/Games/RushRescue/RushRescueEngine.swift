@@ -2,16 +2,14 @@ import Foundation
 
 /// Rush Rescue: colored Vehicles (car, van, bus) sit on a square grid, each
 /// pointing one way. Tapping a Vehicle with a clear path drives it off the
-/// board and into the next free Bay; tapping a blocked one is a Bump and
-/// costs a Heart. Passengers wait in one line: the front Passenger boards the
+/// board and into the next free Bay; tapping a blocked one is a Bump, at
+/// no cost. Passengers wait in one line: the front Passenger boards the
 /// earliest-parked Vehicle of its color, and a full Vehicle leaves, freeing
 /// its Bay. Rescue every Passenger and clear every Vehicle. The game is lost
-/// after 3 Bumps, or when every Bay is full and none can take the front
-/// Passenger.
+/// when every Bay is full and none can take the front Passenger.
 ///
 /// Time is the UI's business: each `board()` lets one Passenger board.
 struct RushRescueEngine: Codable, Equatable, Sendable {
-    static let startingHearts = 3
     static let colorNames = ["red", "blue", "green", "yellow", "purple"]
 
     typealias Direction = JamBusterEngine.Direction
@@ -95,7 +93,6 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
     /// Passenger colors, front first.
     private(set) var line: [Int]
     private(set) var rescued = 0
-    private(set) var hearts = startingHearts
     private(set) var taps = 0
     private var parkings = 0
     let totalVehicles: Int
@@ -192,7 +189,7 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
     var isWon: Bool { line.isEmpty && vehicles.isEmpty && bays.allSatisfy { $0 == nil } }
     /// Every Bay is full and none can take the front Passenger.
     var isStuck: Bool { !line.isEmpty && bays.allSatisfy { $0 != nil } && boardingBay == nil }
-    var isLost: Bool { !isWon && (hearts <= 0 || isStuck) }
+    var isLost: Bool { !isWon && isStuck }
     var isFinished: Bool { isWon || isLost }
     var hasStarted: Bool { taps > 0 }
     var vehiclesCleared: Int { totalVehicles - vehicles.count }
@@ -207,7 +204,7 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
             .min { bays[$0]!.order < bays[$1]!.order }
     }
 
-    var canBoard: Bool { hearts > 0 && boardingBay != nil }
+    var canBoard: Bool { boardingBay != nil }
 
     /// The first Vehicle in `v`'s way, or nil if its path is clear.
     func blocker(of v: Vehicle) -> Vehicle? {
@@ -253,10 +250,7 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
     mutating func tap(_ id: Int) -> TapResult {
         guard !isFinished, let v = vehicles.first(where: { $0.id == id }) else { return .ignored }
         taps += 1
-        if let b = blocker(of: v) {
-            hearts -= 1
-            return .bumped(into: b.id)
-        }
+        if let b = blocker(of: v) { return .bumped(into: b.id) }
         guard let bay = bays.firstIndex(where: { $0 == nil }) else { return .noBay }
         vehicles.removeAll { $0.id == id }
         parkings += 1
@@ -281,13 +275,12 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         while board() != nil {}
     }
 
-    /// Back to the board this game was dealt, with full Hearts.
+    /// Back to the board this game was dealt.
     mutating func restart() {
         vehicles = startVehicles
         line = startLine
         bays = Array(repeating: nil, count: bays.count)
         rescued = 0
-        hearts = Self.startingHearts
         taps = 0
         parkings = 0
     }

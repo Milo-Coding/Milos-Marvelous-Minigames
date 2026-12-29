@@ -217,6 +217,10 @@ struct RollingFortView: View {
 
     private func controls(_ engine: Engine) -> some View {
         VStack(spacing: 8) {
+            Picker("Speed", selection: $game.speed) {
+                ForEach(RollingFortGame.speeds, id: \.self) { Text("\($0)×").tag($0) }
+            }
+            .pickerStyle(.segmented)
             HStack(spacing: 8) {
                 shopButton("Floor", icon: "plus.square.fill", price: engine.nextFloorPrice, enabled: engine.canBuyFloor, action: game.buyFloor)
                 shopButton("Hero Lv \(engine.heroLevel)", icon: "figure.stand", price: engine.heroUpgradePrice, enabled: engine.canUpgradeHero, action: game.upgradeHero)

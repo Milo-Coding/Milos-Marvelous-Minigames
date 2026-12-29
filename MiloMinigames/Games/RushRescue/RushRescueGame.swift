@@ -113,7 +113,7 @@ final class RushRescueGame {
 
     func resume() { isPaused = false }
 
-    /// Replays the board this game was dealt, with full Hearts.
+    /// Replays the board this game was dealt.
     func restart() {
         guard var engine else { return }
         engine.restart()

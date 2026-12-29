@@ -18,11 +18,18 @@ function library() {
   let editing = false;
   const grid = h("div.grid");
   const editBtn = h("button.linkbtn", { on: { click: () => { editing = !editing; draw(); } } });
+  const clearBtn = h("button.btn.danger", { on: { click: async () => {
+    if (await confirmDestructive("Clear all saves?", "Clear All", "Every game in progress will be deleted. Best scores are kept. This can't be undone.")) {
+      for (const g of GAMES) saves.delete(g.id);
+      draw();
+    }
+  } } }, "Clear All Saves");
   const draw = () => {
     const withSaves = GAMES.filter((g) => saves.has(g.id));
     if (!withSaves.length) editing = false;
     editBtn.textContent = editing ? "Done" : "Edit";
     editBtn.style.visibility = withSaves.length ? "visible" : "hidden";
+    clearBtn.disabled = !withSaves.length;
     grid.classList.toggle("editing", editing);
     clear(grid);
     for (const g of GAMES) {
@@ -69,7 +76,8 @@ function library() {
     h("div", { style: { display: "flex", alignItems: "flex-end" } },
       h("h1.lib-title", { style: { flex: 1 } }, "Milo's Marvelous Minigames"),
       h("div", { style: { padding: "0 10px 8px" } }, editBtn)),
-    grid));
+    grid,
+    h("div", { style: { textAlign: "center", padding: "8px 16px 24px" } }, clearBtn)));
 }
 
 async function openGame(id) {

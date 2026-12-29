@@ -25,8 +25,8 @@ struct RushRescueView: View {
             } else {
                 PuzzleSetupView(
                     gameID: RushRescueGame.gameID,
-                    rules: "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and you lose a heart. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, or you lose all 3 hearts, the game is over.",
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.rescued)/\($0.totalPassengers) rescued · \($0.hearts) hearts" },
+                    rules: "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over.",
+                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.rescued)/\($0.totalPassengers) rescued" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
                     onStart: { game.abandon(); game.newGame($0) }
@@ -85,7 +85,7 @@ struct RushRescueView: View {
         VStack(spacing: 14) {
             Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(.orange)
             Text("Paused").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(engine.rescued)/\(engine.totalPassengers) rescued · \(engine.hearts) hearts")
+            Text("\(engine.difficulty.title) · \(engine.rescued)/\(engine.totalPassengers) rescued")
                 .foregroundStyle(.secondary)
             Button("Resume") { withAnimation { game.resume() } }
                 .buttonStyle(.borderedProminent)
@@ -108,13 +108,11 @@ struct RushRescueView: View {
             if engine.isWon {
                 Image(systemName: "bus.fill").font(.system(size: 56)).foregroundStyle(.orange)
                 Text("Everyone's Safe!").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(engine.totalPassengers) rescued · \(engine.hearts) hearts left")
+                Text("\(engine.difficulty.title) · \(engine.totalPassengers) rescued")
                     .foregroundStyle(.secondary)
             } else {
-                Text(engine.hearts <= 0 ? "Out of Hearts" : "No Room!").font(.largeTitle.bold())
-                Text(engine.hearts <= 0
-                     ? "Three bumps and the rescue is off."
-                     : "Every bay is full and none fits the passenger at the front.")
+                Text("No Room!").font(.largeTitle.bold())
+                Text("Every bay is full and none fits the passenger at the front.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                 Text("\(engine.rescued)/\(engine.totalPassengers) rescued").font(.headline.monospacedDigit())
@@ -174,16 +172,6 @@ struct RushRescueBoard: View {
 
     private var header: some View {
         HStack {
-            HStack(spacing: 4) {
-                ForEach(0..<RushRescueEngine.startingHearts, id: \.self) { i in
-                    Image(systemName: i < engine.hearts ? "heart.fill" : "heart")
-                        .foregroundStyle(.red)
-                        .symbolEffect(.bounce, value: engine.hearts)
-                }
-            }
-            .font(.title2)
-            .accessibilityElement()
-            .accessibilityLabel("\(engine.hearts) hearts left")
             Spacer()
             Label {
                 Text("\(engine.rescued)/\(engine.totalPassengers)")

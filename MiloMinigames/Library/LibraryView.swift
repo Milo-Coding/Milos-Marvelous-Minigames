@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var savedGameIDs: Set<String> = []
     /// The game whose save is waiting on a delete confirmation.
     @State private var confirmDelete: (id: String, title: String)?
+    @State private var confirmClearAll = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -45,6 +46,10 @@ struct LibraryView: View {
                         }
                     }
                     .padding()
+                    Button("Clear All Saves", systemImage: "trash", role: .destructive) { confirmClearAll = true }
+                        .buttonStyle(.bordered)
+                        .disabled(savedGameIDs.isEmpty)
+                        .padding(.bottom)
                 }
             }
             .navigationTitle("Milo's Marvelous Minigames")
@@ -59,6 +64,12 @@ struct LibraryView: View {
             } message: { _ in
                 Text("This can't be undone.")
             }
+            .alert("Clear all saves?", isPresented: $confirmClearAll) {
+                Button("Clear All", role: .destructive, action: clearAllSaves)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Every game in progress will be deleted. Best scores are kept. This can't be undone.")
+            }
             .onAppear(perform: refreshSaves)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { refreshSaves() }
@@ -68,6 +79,11 @@ struct LibraryView: View {
 
     private func deleteSave(_ gameID: String) {
         SaveStore.shared.delete(gameID)
+        refreshSaves()
+    }
+
+    private func clearAllSaves() {
+        savedGameIDs.forEach(SaveStore.shared.delete)
         refreshSaves()
     }
 

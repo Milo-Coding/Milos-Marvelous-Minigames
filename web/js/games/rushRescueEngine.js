@@ -2,7 +2,6 @@
 // passengers boards parked vehicles of their color.
 import { makeRng, rnext, rint, rpick } from "../core/rng.js";
 
-export const HEARTS = 3;
 export const STEP = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 const DIRS = ["up", "down", "left", "right"];
 const CONFIG = {
@@ -15,7 +14,7 @@ export const cellsOf = (v) => [...Array(v.length)].map((_, k) => [v.row + k * ST
 export const seats = (v) => v.length * 2;
 
 function raw(difficulty, size, bays, vehicles, line) {
-  return { difficulty, size, vehicles: vehicles.map((v) => ({ ...v })), bays: Array(bays).fill(null), line: [...line], rescued: 0, hearts: HEARTS, taps: 0, parkings: 0,
+  return { difficulty, size, vehicles: vehicles.map((v) => ({ ...v })), bays: Array(bays).fill(null), line: [...line], rescued: 0, taps: 0, parkings: 0,
     totalVehicles: vehicles.length, totalPassengers: line.length, startVehicles: vehicles.map((v) => ({ ...v })), startLine: [...line] };
 }
 
@@ -100,10 +99,10 @@ export function boardingBay(e) {
   return best;
 }
 export const isStuck = (e) => e.line.length > 0 && e.bays.every((b) => b != null) && boardingBay(e) == null;
-export const isLost = (e) => !isWon(e) && (e.hearts <= 0 || isStuck(e));
+export const isLost = (e) => !isWon(e) && isStuck(e);
 export const isFinished = (e) => isWon(e) || isLost(e);
 export const hasStarted = (e) => e.taps > 0;
-const canBoard = (e) => e.hearts > 0 && boardingBay(e) != null;
+const canBoard = (e) => boardingBay(e) != null;
 
 function plays(e, order) {
   settle(e);
@@ -115,7 +114,7 @@ export function tap(e, id) {
   if (isFinished(e) || !v) return { kind: "ignored" };
   e.taps++;
   const b = blocker(e, v);
-  if (b) { e.hearts--; return { kind: "bumped", into: b.id }; }
+  if (b) return { kind: "bumped", into: b.id };
   const bay = e.bays.findIndex((x) => x == null);
   if (bay < 0) return { kind: "noBay" };
   e.vehicles = e.vehicles.filter((x) => x.id !== id);
@@ -138,5 +137,5 @@ export function restart(e) {
   e.vehicles = e.startVehicles.map((v) => ({ ...v }));
   e.line = [...e.startLine];
   e.bays = Array(e.bays.length).fill(null);
-  e.rescued = 0; e.hearts = HEARTS; e.taps = 0; e.parkings = 0;
+  e.rescued = 0; e.taps = 0; e.parkings = 0;
 }

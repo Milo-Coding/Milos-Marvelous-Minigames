@@ -71,19 +71,17 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
         let walkSteps: Int
         /// The fewest steps between a Cat and any Block of its color.
         let apart: Int
-        /// How many of the Cats, as a share, may be closer than that.
-        let nearShare: Double
-        /// Whether some Block must be moved out of the way to solve the board.
-        let clearing: Bool
+        /// The fewest Blocks that start shut in, so others must be moved out of the way.
+        let stuck: Int
 
         static func of(_ d: PuzzleDifficulty) -> Config {
             switch d {
-            case .easy: Config(size: 6, colors: 3, blocks: 5, walls: 0, seconds: 120, minCats: 8, maxRoom: 3, walkSteps: 80,
-                                apart: 2, nearShare: 0.4, clearing: false)
-            case .medium: Config(size: 7, colors: 4, blocks: 5, walls: 3, seconds: 150, minCats: 10, maxRoom: 4, walkSteps: 160,
-                                  apart: 2, nearShare: 0, clearing: true)
-            case .hard: Config(size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500,
-                                apart: 3, nearShare: 0, clearing: true)
+            case .easy: Config(size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500,
+                                apart: 3, stuck: 1)
+            case .medium: Config(size: 9, colors: 5, blocks: 6, walls: 8, seconds: 180, minCats: 18, maxRoom: 6, walkSteps: 1000,
+                                  apart: 3, stuck: 3)
+            case .hard: Config(size: 10, colors: 5, blocks: 7, walls: 12, seconds: 200, minCats: 22, maxRoom: 7, walkSteps: 2000,
+                                apart: 3, stuck: 4)
             }
         }
     }
@@ -227,48 +225,42 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
                 }
             }
         }
-        // Plant Cats, on cells away from every Block of their color where possible.
-        var picks: [(cells: [Cell], far: Int)] = []
+        // Plant Cats, on cells away from every Block of their color.
+        var picks: [[Cell]] = []
         for i in blocks.indices {
             let sameColor = startBlocks.filter { $0.color == startBlocks[i].color }.flatMap(\.cells)
-            var near: [Cell] = [], far: [Cell] = []
-            for cell in order.filter({ firstReached[$0.row * n + $0.col] == i }).shuffled(using: &rng) {
-                let steps = sameColor.map { abs($0.row - cell.row) + abs($0.col - cell.col) }.min()!
-                if steps < c.apart { near.append(cell) } else { far.append(cell) }
+            let far = order.filter { firstReached[$0.row * n + $0.col] == i }.shuffled(using: &rng).filter { cell in
+                sameColor.allSatisfy { abs($0.row - cell.row) + abs($0.col - cell.col) >= c.apart }
             }
-            let usable = c.nearShare > 0 ? far + near : far
-            guard !usable.isEmpty else { return nil }
-            picks.append((Array(usable.prefix(c.maxRoom)), far.count))
+            guard !far.isEmpty else { return nil }
+            picks.append(Array(far.prefix(c.maxRoom)))
         }
-        var total = picks.reduce(0) { $0 + $1.cells.count }
+        var total = picks.reduce(0) { $0 + $1.count }
         guard total >= c.minCats else { return nil }
         let target = c.minCats + Int.random(in: 0...2, using: &rng)
         while total > target {
-            let i = picks.indices.filter { picks[$0].cells.count > 1 }.randomElement(using: &rng)!
-            picks[i].cells.removeLast()
+            let i = picks.indices.filter { picks[$0].count > 1 }.randomElement(using: &rng)!
+            picks[i].removeLast()
             total -= 1
         }
-        let near = picks.reduce(0) { $0 + max(0, $1.cells.count - $1.far) }
-        guard Double(near) <= Double(total) * c.nearShare else { return nil }
         var cats: [Cat] = []
         var finalBlocks = startBlocks
         for (i, pick) in picks.enumerated() {
-            for cell in pick.cells { cats.append(Cat(id: cats.count, color: startBlocks[i].color, cell: cell)) }
-            finalBlocks[i].room = pick.cells.count
+            for cell in pick { cats.append(Cat(id: cats.count, color: startBlocks[i].color, cell: cell)) }
+            finalBlocks[i].room = pick.count
         }
-        if c.clearing, !needsClearing(size: n, walls: walls, board: Board(blocks: finalBlocks, cats: cats)) { return nil }
+        guard stuckBlocks(size: n, walls: walls, board: Board(blocks: finalBlocks, cats: cats)) >= c.stuck else { return nil }
         cats.shuffle(using: &rng)
         cats = cats.enumerated().map { Cat(id: $0.offset, color: $0.element.color, cell: $0.element.cell) }
         return (walls, Board(blocks: finalBlocks, cats: cats), solution)
     }
 
-    /// Whether some Block must be moved out of the way (dragged without
-    /// dropping a Cat) before the board can be solved. It plays generously: a
-    /// Block that can reach any Cat of its color vanishes, along with that
-    /// color's Cats. Blocks still stuck after that are stuck in real play too,
-    /// until one of them is moved aside. So a yes is always right; a no may be
-    /// too modest.
-    static func needsClearing(size n: Int, walls: Set<Cell>, board: Board) -> Bool {
+    /// How many Blocks stay shut in until some Block is moved out of the way
+    /// (dragged without dropping a Cat). It plays generously: a Block that can
+    /// reach any Cat of its color vanishes, along with that color's Cats.
+    /// Blocks still stuck after that are stuck in real play too, until one of
+    /// them is moved aside. So the count may be too low, never too high.
+    static func stuckBlocks(size n: Int, walls: Set<Cell>, board: Board) -> Int {
         var stuck = board.blocks
         var gone: Set<Int> = []
         var freed = true
@@ -280,7 +272,7 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
                 freed = true
             }
         }
-        return !stuck.isEmpty
+        return stuck.count
     }
 
     private static func canReachACat(_ b: Block, size n: Int, walls: Set<Cell>, cats: [Cat], blocks: [Block], gone: Set<Int>) -> Bool {

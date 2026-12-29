@@ -15,21 +15,20 @@ struct RushRescueTests {
         #expect(e.tap(0) == .escaped(bay: 0))
         #expect(e.vehicles.map(\.id) == [1])
         #expect(e.bays[0]?.vehicle.id == 0)
-        #expect(e.hearts == 3)
     }
 
-    @Test func blockedPathBumpsAndCostsAHeart() {
+    @Test func blockedPathBumpsAndStaysPut() {
         var e = Engine(size: 4, bays: 2, vehicles: [car(0, 1, 0, .right), car(1, 0, 3, .down)], line: Array(repeating: 0, count: 8))
         #expect(e.tap(0) == .bumped(into: 1))
-        #expect(e.hearts == 2)
+        #expect(e.vehicles.count == 2)
         #expect(e.bays.allSatisfy { $0 == nil })
     }
 
-    @Test func threeBumpsLose() {
+    @Test func bumpsNeverLose() {
         var e = Engine(size: 4, bays: 2, vehicles: [car(0, 1, 0, .right), car(1, 0, 3, .down)], line: Array(repeating: 0, count: 8))
-        for _ in 0..<3 { e.tap(0) }
-        #expect(e.isLost)
-        #expect(e.tap(1) == .ignored)
+        for _ in 0..<10 { e.tap(0) }
+        #expect(!e.isLost)
+        #expect(e.tap(1) == .escaped(bay: 0))
     }
 
     @Test func passengersBoardAndAFullVehicleLeaves() {
@@ -72,7 +71,6 @@ struct RushRescueTests {
         var e = Engine(size: 4, bays: 1, vehicles: [car(0, 0, 0, .right), car(1, 2, 0, .right, color: 1)], line: [0, 0, 0, 0, 1, 1, 1, 1])
         e.tap(0)
         #expect(e.tap(1) == .noBay)
-        #expect(e.hearts == 3)
         #expect(e.vehicles.map(\.id) == [1])
         #expect(!e.isLost) // the front Passenger can still board
     }

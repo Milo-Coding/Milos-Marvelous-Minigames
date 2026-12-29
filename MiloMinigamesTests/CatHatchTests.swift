@@ -98,15 +98,13 @@ struct CatHatchTests {
             let room = d.board.blocks.filter { $0.color == color }.reduce(0) { $0 + $1.room }
             #expect(cats == room)
         }
-        // Cats start away from Blocks of their color, and past Easy something must be moved aside.
+        // Cats start away from Blocks of their color, and some Blocks start shut in.
         let near = d.board.cats.filter { cat in
             d.board.blocks.filter { $0.color == cat.color }.flatMap(\.cells)
                 .contains { abs($0.row - cat.cell.row) + abs($0.col - cat.cell.col) < config.apart }
         }
-        #expect(Double(near.count) <= Double(d.board.cats.count) * config.nearShare)
-        if config.clearing {
-            #expect(Engine.needsClearing(size: config.size, walls: d.walls, board: d.board))
-        }
+        #expect(near.isEmpty)
+        #expect(Engine.stuckBlocks(size: config.size, walls: d.walls, board: d.board) >= config.stuck)
         let covered = Set(d.board.blocks.flatMap(\.cells)).union(d.walls)
         #expect(d.board.cats.allSatisfy { !covered.contains($0.cell) })
         var e = Engine(size: config.size, walls: d.walls, board: d.board)
@@ -116,15 +114,15 @@ struct CatHatchTests {
         #expect(e.isWon, "seed \(seed) on \(difficulty)")
     }
 
-    @Test func needsClearingWhenBlocksShutEachOtherIn() {
+    @Test func countsBlocksThatShutEachOtherIn() {
         // A corridor: each Block's Cat is behind the other Block.
         let wall = Set((0..<4).flatMap { [Cell(1, $0), Cell(2, $0), Cell(3, $0)] })
         let one = [Cell(0, 0)]
         let blocks = [block(0, 0, 1, shape: one), block(1, 0, 2, color: 1, shape: one)]
         let shutIn = Engine.Board(blocks: blocks, cats: [cat(0, 0, 3), cat(1, 0, 0, color: 1)])
-        #expect(Engine.needsClearing(size: 4, walls: wall, board: shutIn))
+        #expect(Engine.stuckBlocks(size: 4, walls: wall, board: shutIn) == 2)
         let open = Engine.Board(blocks: blocks, cats: [cat(0, 0, 0), cat(1, 0, 3, color: 1)])
-        #expect(!Engine.needsClearing(size: 4, walls: wall, board: open))
+        #expect(Engine.stuckBlocks(size: 4, walls: wall, board: open) == 0)
     }
 
     @Test func sameSeedSameBoard() {
