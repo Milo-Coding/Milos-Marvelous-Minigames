@@ -1,128 +1,56 @@
-// Grid Blast: drag pieces from the Tray onto an 8x8 grid; full rows and
-// columns clear. Pieces never turn. Ends when nothing in the Tray fits.
-import { pauseAction } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, cap, plural } from "../core/store.js";
-import { makeRng, rnext, rint } from "../core/rng.js";
-import { drawBlock, blockColor } from "./blocks.js";
+// Grid Blast view: one canvas holds the grid, the Tray and the dragged piece.
+import { h, makeCanvas, roundRect, haptic, isDark } from "../core/ui.js";
+import { plural } from "../core/store.js";
+import { sound } from "../core/sound.js";
+import { runGame, runHeader } from "../core/rungame.js";
+import { popupText } from "../core/well.js";
+import { blockColor, drawBlock, toyRoom } from "./blocks.js";
+import * as G from "./gridBlastEngine.js";
 
-const ID = "gridBlast", SIZE = 8, TRAY = 3;
-const RULES = "Drag a piece from the tray onto the grid. Fill a whole row or column to clear it. Clear with placement after placement to build a Streak that multiplies your points. Once all three pieces are placed you get three more; the game ends when none of them fit.";
+const { SIZE, TRAY, fits, fitsAnywhere, wouldClear } = G;
+const TINT = "#5c57e6";
+const RULES = `Drag a piece from the tray onto the grid. Fill a whole row or column and it clears.
 
-function piece(cells, color) {
-  const minR = Math.min(...cells.map((c) => c[0])), minC = Math.min(...cells.map((c) => c[1]));
-  const cs = cells.map(([r, c]) => [r - minR, c - minC]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return { cells: cs, color, width: Math.max(...cs.map((c) => c[1])) + 1, height: Math.max(...cs.map((c) => c[0])) + 1 };
-}
-const fromRows = (rows, color) => piece(rows.flatMap((line, r) => [...line].map((ch, c) => (ch === "X" ? [r, c] : null)).filter(Boolean)), color);
-const turned = (p) => piece(p.cells.map(([r, c]) => [c, p.height - 1 - r]), p.color);
-const same = (a, b) => JSON.stringify(a.cells) === JSON.stringify(b.cells);
-function family(name, rows, color, turns = true) {
-  const all = [fromRows(rows, color)];
-  if (turns) for (let i = 0; i < 3; i++) { const n = turned(all.at(-1)); if (!all.some((x) => same(x, n))) all.push(n); }
-  return { name, turns: all, cellCount: all[0].cells.length };
-}
-const FAMILIES = [
-  family("dot", ["X"], 0), family("line2", ["XX"], 1), family("line3", ["XXX"], 2), family("line4", ["XXXX"], 3),
-  family("line5", ["XXXXX"], 4), family("square2", ["XX", "XX"], 5, false), family("square3", ["XXX", "XXX", "XXX"], 6, false),
-  family("smallL", ["X.", "XX"], 7), family("L", ["X.", "X.", "XX"], 8), family("J", [".X", ".X", "XX"], 9),
-  family("bigL", ["X..", "X..", "XXX"], 10), family("T", ["XXX", ".X."], 11), family("S", [".XX", "XX."], 1), family("Z", ["XX.", ".XX"], 3),
-];
-function weight(f, d) {
-  const big = ["line5", "square3", "bigL"].includes(f.name);
-  if (d === "easy") return big ? 0.3 : ["S", "Z"].includes(f.name) ? 0.5 : f.cellCount <= 3 ? 3 : 1.2;
-  if (d === "medium") return f.cellCount === 1 ? 0.6 : 1;
-  return big ? 2.2 : f.cellCount <= 2 ? 0.5 : 1;
-}
+• Pieces never turn.
+• Clear with one placement after another to build a Streak. It multiplies every clear.
+• Clearing several lines at once pays far more than one by one.
+• Once all three pieces are placed, you get three more.
+• The game ends when none of them fit.
 
-function fits(e, p, r0, c0) {
-  return p.cells.every(([r, c]) => r0 + r >= 0 && r0 + r < SIZE && c0 + c >= 0 && c0 + c < SIZE && e.grid[r0 + r][c0 + c] == null);
-}
-function fitsAnywhere(e, p) {
-  for (let r = 0; r <= SIZE - p.height; r++) for (let c = 0; c <= SIZE - p.width; c++) if (fits(e, p, r, c)) return true;
-  return false;
-}
-const hasMove = (e) => e.tray.some((p) => p && fitsAnywhere(e, p));
-function wouldClear(e, p, r0, c0) {
-  if (!fits(e, p, r0, c0)) return { rows: [], cols: [] };
-  const f = e.grid.map((row) => row.map((x) => x != null));
-  for (const [r, c] of p.cells) f[r0 + r][c0 + c] = true;
-  return { rows: [...Array(SIZE).keys()].filter((r) => f[r].every(Boolean)), cols: [...Array(SIZE).keys()].filter((c) => f.every((row) => row[c])) };
-}
-function randomPiece(e) {
-  const ws = FAMILIES.map((f) => weight(f, e.difficulty));
-  let pick = rnext(e.rng) * ws.reduce((a, b) => a + b, 0);
-  let fam = FAMILIES[0];
-  for (let i = 0; i < FAMILIES.length; i++) { if (pick < ws[i]) { fam = FAMILIES[i]; break; } pick -= ws[i]; }
-  return fam.turns[rint(e.rng, fam.turns.length)];
-}
-function dealTray(e) {
-  for (let i = 0; i < 50; i++) {
-    e.tray = [...Array(TRAY)].map(() => randomPiece(e));
-    if (e.difficulty !== "easy" || hasMove(e)) return;
-  }
-  e.tray[0] = FAMILIES[0].turns[0];
-}
-function create(difficulty, seed) {
-  const e = { difficulty, rng: makeRng(seed), grid: [...Array(SIZE)].map(() => Array(SIZE).fill(null)), tray: [], score: 0, streak: 0, placements: 0, linesCleared: 0 };
-  dealTray(e);
-  return e;
-}
-function place(e, i, r0, c0) {
-  const p = e.tray[i];
-  if (!p || !fits(e, p, r0, c0)) return null;
-  const { rows, cols } = wouldClear(e, p, r0, c0);
-  for (const [r, c] of p.cells) e.grid[r0 + r][c0 + c] = p.color;
-  e.tray[i] = null;
-  e.placements++;
-  const cleared = new Map();
-  for (const r of rows) for (let c = 0; c < SIZE; c++) cleared.set(r * SIZE + c, e.grid[r][c]);
-  for (const c of cols) for (let r = 0; r < SIZE; r++) cleared.set(r * SIZE + c, e.grid[r][c]);
-  for (const k of cleared.keys()) e.grid[Math.floor(k / SIZE)][k % SIZE] = null;
-  const lines = rows.length + cols.length;
-  let points = p.cells.length;
-  if (lines) { e.streak++; points += 10 * lines * lines * e.streak; e.linesCleared += lines; } else e.streak = 0;
-  e.score += points;
-  if (e.tray.every((x) => x == null)) dealTray(e);
-  return { cleared, points, lines };
-}
+The pieces are picked at random, and the mix never changes during a game.`;
 
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let engine = null, pending = saves.load(ID), drag = null, burst = null, previousBest = 0, isNewBest = false, stop = null;
-    let cv, scoreEl, streakEl, bestEl, boardX, boardY, cell, trayY, traySlot, ended = false;
-    const persist = () => { if (!engine) return; if (!hasMove(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    ctx.onCleanup(() => { stop?.(); persist(); });
-
-    function setup() {
-      ctx.setActions([]);
-      stop?.(); stop = null;
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES + "\n\n" + bestScoresLine(ID),
-        savedSummary: pending && `${cap(pending.difficulty)} · ${pending.score} points`,
-        startNeedsConfirmation: !!pending && pending.placements > 0,
-        onResume: () => { start(pending); },
-        onStart: (d) => { start(create(d, (Math.random() * 2 ** 32) >>> 0)); persist(); },
-      });
-    }
-    function start(e) { pending = null; drag = null; burst = null; isNewBest = false; ended = false; previousBest = bests.best(ID, e.difficulty); engine = e; persist(); render(); }
+    let cv, header, streakEl, drag = null, burst = null, boardX, boardY, cell, trayY, traySlot;
+    const game = runGame(ctx, {
+      id: "gridBlast", tint: TINT, rules: RULES, E: G, draw, scene: () => toyRoom(TINT), newRun: () => G.create(),
+      // Saves from Easy and Hard had another mix of pieces.
+      canLoad: (e) => !e.difficulty || e.difficulty === "medium",
+      summary: (e) => `Score ${e.score.toLocaleString()}`,
+      result: (e) => ({ title: "No Room Left", detail: plural(e.linesCleared, "line") }),
+      isSettled: () => !burst, onLeave: () => { drag = null; burst = null; }, onFrame: drawBoard,
+    });
 
     const lift = () => cell * 1.2;
     function pieceOrigin(p, fx, fy) { return [fx - (p.width * cell) / 2, fy - lift() - p.height * cell]; }
     function target() {
       if (!drag) return null;
-      const p = engine.tray[drag.index];
+      const p = game.engine.tray[drag.index];
       const [ox, oy] = pieceOrigin(p, drag.x, drag.y);
       const r = Math.round((oy - boardY) / cell), c = Math.round((ox - boardX) / cell);
-      return fits(engine, p, r, c) ? [r, c] : null;
+      return fits(game.engine, p, r, c) ? [r, c] : null;
     }
 
-    function draw() {
-      const g = cv.ctx, W = cv.width, H = cv.height, e = engine;
+    function drawBoard() {
+      const g = cv.ctx, W = cv.width, H = cv.height, e = game.engine;
       g.clearRect(0, 0, W, H);
-      roundRect(g, boardX - 4, boardY - 4, cell * SIZE + 8, cell * SIZE + 8, 14);
-      g.fillStyle = "rgba(120,120,128,.18)";
+      // The toy's plastic frame, and the tray below.
+      const side = cell * SIZE, slab = (pad, r, dy, color) => { roundRect(g, boardX - pad, boardY - pad + dy, side + pad * 2, side + pad * 2, r); g.fillStyle = color; g.fill(); };
+      slab(9, 20, 5, "#232057");
+      slab(9, 20, 0, TINT);
+      slab(2, 12, 0, "#17143d");
+      roundRect(g, 0, trayY, W, H - trayY, 24);
+      g.fillStyle = isDark() ? "rgba(70,70,90,.6)" : "rgba(255,255,255,.65)";
       g.fill();
       const t = target();
       const p = drag && e.tray[drag.index];
@@ -133,7 +61,7 @@ export default {
         const isLit = lit.rows.includes(r) || lit.cols.includes(c);
         if (e.grid[r][c] != null) drawBlock(g, x, y, cell - 2, isLit && p ? blockColor(p.color) : blockColor(e.grid[r][c]));
         else if (ghost.has(k)) drawBlock(g, x, y, cell - 2, blockColor(p.color), isLit ? 0.85 : 0.4);
-        else { roundRect(g, x, y, cell - 2, cell - 2, cell * 0.18); g.fillStyle = "rgba(120,120,128,.14)"; g.fill(); }
+        else { roundRect(g, x, y, cell - 2, cell - 2, cell * 0.18); g.fillStyle = "rgba(255,255,255,.07)"; g.fill(); }
       }
       if (burst) {
         const k = Math.min(1, (performance.now() - burst.t) / 400);
@@ -142,20 +70,16 @@ export default {
           drawBlock(g, x, y, s, blockColor(col ?? 0), 1 - k);
         }
         const tk = (performance.now() - burst.t) / 900;
-        g.save();
-        g.globalAlpha = Math.max(0, 1 - tk);
-        g.fillStyle = "#ff9500";
-        g.font = `900 ${cell * 0.8}px ui-rounded, system-ui`;
-        g.textAlign = "center";
-        g.fillText(`+${burst.points}${burst.streak >= 2 ? `  ×${burst.streak}` : ""}`, boardX + (cell * SIZE) / 2, boardY + (cell * SIZE) / 2 - tk * 30);
-        g.restore();
+        const mid = boardX + side / 2;
+        if (burst.lines >= 2) popupText(g, `${burst.lines} Lines!`, mid, boardY + side / 2 - cell, cell * 0.8, tk);
+        popupText(g, `+${burst.points}${burst.streak >= 2 ? `  ×${burst.streak}` : ""}`, mid, boardY + side / 2, cell * 0.85, tk);
         if (tk >= 1) burst = null;
       }
       // Tray
       const small = cell * 0.55;
       e.tray.forEach((tp, i) => {
         if (!tp || drag?.index === i) return;
-        const cx = traySlot * (i + 0.5), cy = trayY + traySlot * 0.5;
+        const cx = traySlot * (i + 0.5), cy = (trayY + H) / 2;
         const dim = !fitsAnywhere(e, tp);
         for (const [r, c] of tp.cells) drawBlock(g, cx - (tp.width * small) / 2 + c * small, cy - (tp.height * small) / 2 + r * small, small - 1, blockColor(tp.color), dim ? 0.35 : 1);
       });
@@ -169,74 +93,55 @@ export default {
     }
 
     function hud() {
-      scoreEl.textContent = engine.score;
-      bestEl.textContent = Math.max(previousBest, engine.score);
-      streakEl.textContent = `Streak ×${engine.streak}`;
-      streakEl.style.visibility = engine.streak >= 2 ? "visible" : "hidden";
+      const e = game.engine;
+      header.set(e.score, game.shownBest());
+      streakEl.textContent = e.streak ? `🔥 Streak ×${e.streak}` : "No Streak";
+      streakEl.classList.toggle("on", e.streak > 0);
+      streakEl.style.transform = `scale(${1 + 0.04 * Math.min(e.streak, 6)})`;
+      cv.canvas.classList.toggle("over", game.isOver());
     }
 
-    function playing() {
-      const e = engine;
-      ctx.setActions([hasMove(e) && pauseAction({
-        tint: "var(--accent)", canPause: () => !!engine && hasMove(engine), summary: () => `${cap(e.difficulty)} · Score ${engine.score}`, rules: RULES, onRestart: () => { start(create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
-      }), { label: "New Game", onClick: async () => {
-        if (e.placements > 0 && hasMove(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-        saves.delete(ID); engine = null; render();
-      } }].filter(Boolean));
+    function drop() {
+      if (!drag) return;
+      const e = game.engine, t = target(), i = drag.index;
+      drag = null;
+      const res = t && G.place(e, i, t[0], t[1]);
+      if (!res) return;
+      haptic(res.lines ? 30 : 8);
+      if (res.lines) {
+        burst = { t: performance.now(), cells: [...res.cleared], points: res.points, lines: res.lines, streak: e.streak };
+        sound.pop(e.streak + res.lines - 1);
+      } else sound.play("bump");
+      game.commit();
+      hud();
+    }
+
+    function draw() {
       const W = Math.min(window.innerWidth - 32, 528);
-      cell = Math.min(W / SIZE, (window.innerHeight - 300) / (SIZE + 4));
-      boardX = (W - cell * SIZE) / 2; boardY = 6;
-      trayY = boardY + cell * SIZE + 20; traySlot = W / TRAY;
-      cv = makeCanvas(W, trayY + cell * 3.2);
-      scoreEl = h("div.mono", { style: { fontSize: "34px", fontWeight: 800 } });
-      bestEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 700 } });
-      streakEl = h("div", { style: { color: "var(--orange)", background: "rgba(255,149,0,.15)", fontWeight: 600, padding: "4px 10px", borderRadius: "99px" } });
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } },
-        h("div.hud", { style: { alignItems: "flex-end" } },
-          h("div", h("div", { style: { fontSize: "12px", color: "var(--text2)" } }, "Score"), scoreEl), streakEl,
-          h("div", { style: { textAlign: "right" } }, h("div", { style: { fontSize: "12px", color: "var(--text2)" } }, `Best · ${cap(e.difficulty)}`), bestEl)),
-        h("div.center", cv.canvas)));
+      cell = Math.min((W - 18) / SIZE, (window.innerHeight - 250) / (SIZE + 3));
+      boardX = (W - cell * SIZE) / 2;
+      boardY = 9;
+      trayY = boardY + cell * SIZE + 30;
+      traySlot = W / TRAY;
+      cv = makeCanvas(W, trayY + cell * 3);
+      cv.canvas.style.touchAction = "none";
+      header = runHeader();
+      streakEl = h("div.streak");
       const pt = (ev) => { const r = cv.canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
       cv.canvas.addEventListener("pointerdown", (ev) => {
-        if (!hasMove(engine)) return;
-        const [x, y] = pt(ev);
-        if (y < trayY - 10) return;
-        const i = Math.min(TRAY - 1, Math.floor(x / traySlot));
-        if (!engine.tray[i]) return;
+        const [x, y] = pt(ev), i = Math.min(TRAY - 1, Math.floor(x / traySlot));
+        if (game.isOver() || game.paused || y < trayY - 10 || !game.engine.tray[i]) return;
         drag = { index: i, x, y };
-        cv.canvas.setPointerCapture(ev.pointerId);
+        try { cv.canvas.setPointerCapture(ev.pointerId); } catch {}
         haptic(5);
+        sound.play("tap");
       });
-      cv.canvas.addEventListener("pointermove", (ev) => { if (drag) { [drag.x, drag.y] = pt(ev); } });
-      const end = () => {
-        if (!drag) return;
-        const t = target();
-        const i = drag.index;
-        drag = null;
-        if (!t) return;
-        const res = place(engine, i, t[0], t[1]);
-        if (!res) return;
-        haptic(res.lines ? 30 : 8);
-        if (res.lines) burst = { t: performance.now(), cells: [...res.cleared], points: res.points, streak: engine.streak };
-        if (!hasMove(engine)) isNewBest = bests.record(engine.score, ID, engine.difficulty);
-        persist();
-        hud();
-      };
-      cv.canvas.addEventListener("pointerup", end);
+      cv.canvas.addEventListener("pointermove", (ev) => { if (drag) [drag.x, drag.y] = pt(ev); });
+      cv.canvas.addEventListener("pointerup", drop);
       cv.canvas.addEventListener("pointercancel", () => { drag = null; });
+      const el = h("div", { style: { display: "flex", flexDirection: "column", gap: "14px", alignItems: "center" } }, header.el, streakEl, cv.canvas);
       hud();
-      stop?.();
-      stop = loop(() => {
-        draw();
-        if (!hasMove(engine) && !burst && !ended) {
-          ended = true;
-          scoreCard(root, { title: "No Room Left", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, detail: `${cap(engine.difficulty)} · ${plural(engine.linesCleared, "line")}`,
-            tint: "var(--indigo)", onAgain: () => start(create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
-        }
-      });
+      return el;
     }
-
-    function render() { if (engine) playing(); else setup(); }
-    render();
   },
 };

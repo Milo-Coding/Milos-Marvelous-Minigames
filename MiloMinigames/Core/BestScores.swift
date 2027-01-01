@@ -1,26 +1,39 @@
 import Foundation
 
-/// The highest score reached per Minigame and difficulty, for the scored
-/// Minigames (Grid Blast, Stack Fall, Sand Fall, Gate Rush…).
+/// The highest score reached in each Minigame that is played for score. Most
+/// keep one Best; a game may keep several under its own keys.
 struct BestScores {
+    /// The key of a game's only Best.
+    static let run = "run"
+    private static let oldKeys = PuzzleDifficulty.allCases.map(\.rawValue)
+
     let defaults: UserDefaults
 
     static var shared: BestScores { BestScores(defaults: .standard) }
 
-    private func key(_ gameID: String, _ difficulty: PuzzleDifficulty) -> String {
-        "\(gameID).best.\(difficulty.rawValue)"
+    private func key(_ gameID: String, _ key: String) -> String { "\(gameID).best.\(key)" }
+
+    func best(for gameID: String, _ key: String = run) -> Int {
+        defaults.integer(forKey: self.key(gameID, key))
     }
 
-    func best(for gameID: String, _ difficulty: PuzzleDifficulty) -> Int {
-        defaults.integer(forKey: key(gameID, difficulty))
-    }
-
-    /// Records a finished game's score. Returns true when it beats the old Best.
+    /// Records a finished run's score. Returns true when it beats the old Best.
     @discardableResult
-    func record(_ score: Int, for gameID: String, _ difficulty: PuzzleDifficulty) -> Bool {
-        guard score > best(for: gameID, difficulty) else { return false }
-        defaults.set(score, forKey: key(gameID, difficulty))
+    func record(_ score: Int, for gameID: String, _ key: String = run) -> Bool {
+        guard score > best(for: gameID, key) else { return false }
+        defaults.set(score, forKey: self.key(gameID, key))
         return true
+    }
+
+    /// For a game that dropped its difficulties: makes the highest of the old
+    /// Bests that can still be compared its only Best, and removes the rest.
+    func keepOne(for gameID: String, of difficulties: [PuzzleDifficulty] = PuzzleDifficulty.allCases) {
+        record(difficulties.map { best(for: gameID, $0) }.max() ?? 0, for: gameID)
+        clearOld(gameID)
+    }
+
+    private func clearOld(_ gameID: String) {
+        for k in Self.oldKeys { defaults.removeObject(forKey: key(gameID, k)) }
     }
 
     /// Clears a Minigame's Bests once when its rules change enough that old
@@ -29,7 +42,14 @@ struct BestScores {
     func resetIfRulesChanged(for gameID: String, rules: Int) {
         let key = "\(gameID).bestRules"
         guard defaults.integer(forKey: key) < rules else { return }
-        for d in PuzzleDifficulty.allCases { defaults.removeObject(forKey: self.key(gameID, d)) }
+        clearOld(gameID)
         defaults.set(rules, forKey: key)
     }
+}
+
+/// Games that still have difficulties keep a Best for each.
+extension BestScores {
+    func best(for gameID: String, _ difficulty: PuzzleDifficulty) -> Int { best(for: gameID, difficulty.rawValue) }
+    @discardableResult
+    func record(_ score: Int, for gameID: String, _ difficulty: PuzzleDifficulty) -> Bool { record(score, for: gameID, difficulty.rawValue) }
 }

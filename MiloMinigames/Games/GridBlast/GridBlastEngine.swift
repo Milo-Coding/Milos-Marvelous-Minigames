@@ -3,7 +3,7 @@ import Foundation
 /// Grid Blast: drag the 3 pieces in the Tray onto an 8×8 grid. A full row or
 /// column clears. Once all 3 are placed a new Tray is dealt; the game ends
 /// when nothing left in the Tray fits. Pieces never rotate.
-struct GridBlastEngine: Codable, Equatable, Sendable {
+struct GridBlastEngine: RunEngine, Equatable {
     static let size = 8
     static let traySize = 3
 
@@ -77,24 +77,8 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
         Family("Z", ["XX.", ".XX"], color: 3),
     ]
 
-    /// How often each family is dealt, by difficulty: Easy leans small,
-    /// Hard leans on 3×3 squares, 1×5 lines and big Ls.
-    static func weight(_ f: Family, _ d: PuzzleDifficulty) -> Double {
-        switch d {
-        case .easy:
-            switch f.name {
-            case "line5", "square3", "bigL": 0.3
-            case "S", "Z": 0.5
-            default: f.cellCount <= 3 ? 3 : 1.2
-            }
-        case .medium: f.cellCount == 1 ? 0.6 : 1
-        case .hard:
-            switch f.name {
-            case "line5", "square3", "bigL": 2.2
-            default: f.cellCount <= 2 ? 0.5 : 1
-            }
-        }
-    }
+    /// How often a family is dealt. The mix is the same all run.
+    static func weight(_ f: Family) -> Double { f.cellCount == 1 ? 0.6 : 1 }
 
     enum PlaceError: Error, Equatable { case noPiece, doesNotFit }
 
@@ -108,7 +92,11 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
         var lines: Int { rows.count + cols.count }
     }
 
-    let difficulty: PuzzleDifficulty
+    /// From when the mix of pieces depended on a difficulty: what is now the
+    /// only mix was Medium's, so only its Saves still load.
+    private enum OldMix: String, Codable { case medium }
+    private var difficulty = OldMix.medium
+
     /// Each cell's color, or nil when empty; row 0 is the top.
     private(set) var grid: [[Int?]]
     /// The pieces waiting to be placed; nil once placed.
@@ -122,8 +110,7 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
+    init(seed: UInt64 = .random(in: .min ... .max)) {
         rng = SeededGenerator(seed: seed)
         grid = Self.emptyGrid
         tray = []
@@ -131,8 +118,7 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
     }
 
     /// A game on a hand-made grid and Tray (for tests). Rows of "X" and ".".
-    init(grid rows: [String], tray: [Piece?], difficulty: PuzzleDifficulty = .medium, seed: UInt64 = 1) {
-        self.difficulty = difficulty
+    init(grid rows: [String], tray: [Piece?], seed: UInt64 = 1) {
         rng = SeededGenerator(seed: seed)
         grid = (0..<Self.size).map { r in
             let line = r < rows.count ? Array(rows[r]) : []
@@ -141,13 +127,15 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
         self.tray = tray
     }
 
+    func restarted() -> GridBlastEngine { GridBlastEngine() }
+
     static var emptyGrid: [[Int?]] {
         Array(repeating: Array(repeating: nil, count: size), count: size)
     }
 
     private mutating func randomPiece() -> Piece {
         let fams = Self.families
-        let weights = fams.map { Self.weight($0, difficulty) }
+        let weights = fams.map(Self.weight)
         var pick = Double.random(in: 0..<weights.reduce(0, +), using: &rng)
         var family = fams[0]
         for (f, w) in zip(fams, weights) {
@@ -157,13 +145,9 @@ struct GridBlastEngine: Codable, Equatable, Sendable {
         return family.turns[Int.random(in: 0..<family.turns.count, using: &rng)]
     }
 
-    /// Deals 3 new pieces. On Easy at least one of them always fits.
+    /// Deals 3 new pieces, whether or not they fit.
     private mutating func dealTray() {
-        for _ in 0..<50 {
-            tray = (0..<Self.traySize).map { _ in randomPiece() }
-            if difficulty != .easy || hasMove { return }
-        }
-        tray[0] = Self.families[0].turns[0]
+        tray = (0..<Self.traySize).map { _ in randomPiece() }
     }
 
     // MARK: - State

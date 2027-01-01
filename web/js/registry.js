@@ -4,8 +4,8 @@ import { levels } from "./core/levels.js";
 
 // How far the player has come, for the card; the tagline shows before there is
 // any progress.
-const best = (unit) => (id) => {
-  const top = bests.top(id);
+const best = (unit, keys) => (id) => {
+  const top = bests.top(id, keys);
   return top ? "Best " + (unit ? plural(top, unit) : top.toLocaleString()) : null;
 };
 const levelsDone = (id) => {
@@ -26,7 +26,7 @@ export const GAMES = [
   { id: "paintSort", title: "Paint Sort", tagline: "One color per vial", progress: levelsDone, load: () => import("./games/paintSort.js") },
   { id: "gridBlast", title: "Grid Blast", tagline: "Fit pieces, clear lines", progress: best(), load: () => import("./games/gridBlast.js") },
   { id: "stackFall", title: "Stack Fall", tagline: "Stack tidy, fall fast", progress: best(), load: () => import("./games/stackFall.js") },
-  { id: "sandFall", title: "Sand Fall", tagline: "Blocks that crumble", progress: best(), load: () => import("./games/sandFall.js") },
+  { id: "sandFall", title: "Sand Fall", tagline: "Blocks that crumble", progress: best(null, ["3", "4", "5"]), load: () => import("./games/sandFall.js") },
   { id: "wordGuess", title: "Word Guess", tagline: "Six tries, one word", load: () => import("./games/wordGuess.js") },
   { id: "gateRush", title: "Gate Rush", tagline: "Grow the squad", progress: best(), load: () => import("./games/gateRush.js") },
   { id: "bowRider", title: "Bow Rider", tagline: "Ride out, defend", progress: best("wave"), load: () => import("./games/bowRider.js") },
@@ -37,3 +37,10 @@ export const GAMES = [
   { id: "rollingFort", title: "Rolling Fort", tagline: "Build it, roll it", progress: best("meter"), load: () => import("./games/rollingFort.js") },
   { id: "coinBounce", title: "Coin Bounce", tagline: "Bounce to a fortune", load: () => import("./games/coinBounce.js") },
 ];
+
+/** Bests of games whose rules changed: see GAME_RULES.md, Fair resets. */
+export function dropOutdated() {
+  bests.keepOne("stackFall");
+  bests.keepOne("gridBlast", ["medium"]);
+  bests.resetIfRulesChanged("sandFall", 3);
+}

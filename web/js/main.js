@@ -3,8 +3,9 @@
 import { h, clear, confirmDestructive } from "./core/ui.js";
 import { saves } from "./core/store.js";
 import { sound } from "./core/sound.js";
-import { GAMES } from "./registry.js";
+import { GAMES, dropOutdated } from "./registry.js";
 
+dropOutdated();
 const app = document.getElementById("app");
 let cleanup = [];
 

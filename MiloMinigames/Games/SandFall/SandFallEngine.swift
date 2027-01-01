@@ -5,7 +5,7 @@ import Foundation
 /// settles. When one color's sand reaches from the left wall to the right
 /// wall, all of that connected sand clears. Every 5 bands the pieces fall
 /// faster; the game ends when a new piece has no room to appear.
-struct SandFallEngine: Codable, Equatable, Sendable {
+struct SandFallEngine: RunEngine, WellEngine, Equatable {
     typealias Kind = StackFallEngine.Kind
 
     /// Small pieces in a wide Well: a piece holds too little sand to spread
@@ -24,25 +24,18 @@ struct SandFallEngine: Codable, Equatable, Sendable {
     /// Seconds per step of sand: each loose grain moves one grain a step.
     static let sandStep = 1.0 / 120
     static let bandsPerLevel = 5
-    /// Which set of rules this engine plays. 2: the 15-wide Well with 4×4
-    /// grain blocks and steeper sand. Older Bests are cleared, and older
-    /// Saves don't load since they lack `rulesVersion`.
-    static let rules = 2
+    /// Which set of rules this engine plays. 3: bands pay more at higher
+    /// levels, and the colors and starting level are picked separately. Older
+    /// Bests are cleared, and older Saves don't load since they lack `colors`.
+    static let rules = 3
+    /// How many sand colors a run may have.
+    static let colorChoices = 3...5
     static let previewCount = 2
 
     /// A grain byte: the low 3 bits are the color (1…5, 0 is empty), the
     /// next 2 a shade so the sand looks grainy.
     static func color(of grain: UInt8) -> UInt8 { grain & 0b111 }
     static func shade(of grain: UInt8) -> UInt8 { (grain >> 3) & 0b11 }
-
-    /// How many sand colors each difficulty uses.
-    static func colorCount(_ d: PuzzleDifficulty) -> Int {
-        switch d {
-        case .easy: 3
-        case .medium: 4
-        case .hard: 5
-        }
-    }
 
     /// A piece waiting to fall: its shape and sand color.
     struct Next: Codable, Equatable, Sendable {
@@ -81,11 +74,14 @@ struct SandFallEngine: Codable, Equatable, Sendable {
         let grains: [Int]
         /// ×1 for the first band since the last piece landed, ×2 for the next…
         let chain: Int
-        var points: Int { grains.count * chain }
+        let level: Int
+        var points: Int { grains.count * chain * level }
     }
 
-    let difficulty: PuzzleDifficulty
-    private(set) var rulesVersion = Self.rules
+    /// How many sand colors there are, the same all run. Each count keeps its
+    /// own Best.
+    let colors: Int
+    let startLevel: Int
     /// Row by row from the top, `width` grains a row.
     private(set) var grains: [UInt8]
     private(set) var active: Piece
@@ -110,8 +106,9 @@ struct SandFallEngine: Codable, Equatable, Sendable {
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
+    init(colors: Int, startLevel: Int = 1, seed: UInt64 = .random(in: .min ... .max)) {
+        self.colors = colors
+        self.startLevel = startLevel
         rng = SeededGenerator(seed: seed)
         grains = Array(repeating: 0, count: Self.width * Self.height)
         active = .spawn(Next(kind: .o, color: 1))
@@ -123,8 +120,9 @@ struct SandFallEngine: Codable, Equatable, Sendable {
     /// A game with hand-made sand (rows of digits 1–5 and ".", one character
     /// a grain, bottom-aligned and left-aligned) and the given pieces coming
     /// next (for tests).
-    init(sand rows: [String], next: [Next], difficulty: PuzzleDifficulty = .hard, seed: UInt64 = 1) {
-        self.difficulty = difficulty
+    init(sand rows: [String], next: [Next], colors: Int = 5, startLevel: Int = 1, seed: UInt64 = 1) {
+        self.colors = colors
+        self.startLevel = startLevel
         rng = SeededGenerator(seed: seed)
         var g = [UInt8](repeating: 0, count: Self.width * Self.height)
         for (i, line) in rows.reversed().enumerated() {
@@ -143,8 +141,9 @@ struct SandFallEngine: Codable, Equatable, Sendable {
         isSettled = false
     }
 
+    func restarted() -> SandFallEngine { SandFallEngine(colors: colors, startLevel: startLevel) }
+
     private mutating func refillQueue() {
-        let colors = Self.colorCount(difficulty)
         while queue.count < Kind.allCases.count + Self.previewCount {
             queue += Kind.allCases.shuffled(using: &rng).map {
                 Next(kind: $0, color: UInt8(Int.random(in: 1...colors, using: &rng)))
@@ -171,7 +170,8 @@ struct SandFallEngine: Codable, Equatable, Sendable {
 
     var isFinished: Bool { isOver }
     var hasStarted: Bool { locked > 0 }
-    var level: Int { 1 + bands / Self.bandsPerLevel }
+    var bestKey: String { "\(colors)" }
+    var level: Int { startLevel + bands / Self.bandsPerLevel }
     var next: [Next] { Array(queue.prefix(Self.previewCount)) }
 
     /// Seconds per block of falling: 0.8 at level 1, shrinking to 0.1.
@@ -416,7 +416,7 @@ struct SandFallEngine: Codable, Equatable, Sendable {
             }
             if reachesRight {
                 chain += 1
-                let clear = Clear(color: color, grains: patch.sorted(), chain: chain)
+                let clear = Clear(color: color, grains: patch.sorted(), chain: chain, level: level)
                 for i in patch { grains[i] = 0 }
                 score += clear.points
                 bands += 1

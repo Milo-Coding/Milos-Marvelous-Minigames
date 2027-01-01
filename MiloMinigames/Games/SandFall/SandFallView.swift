@@ -4,117 +4,71 @@ struct SandFallView: View {
     typealias Engine = SandFallEngine
 
     @State private var game = SandFallGame()
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage("sandFall.colors") private var colors = 4
+    @AppStorage("sandFall.speed") private var speed = 1
 
-    static let tint = Color.orange
+    static let tint = Color(red: 0.87, green: 0.49, blue: 0.13)
 
-    static let rules = "Pieces of colored sand fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. A landed piece crumbles into sand. When one color's sand reaches from the left wall to the right wall, all of it clears. Clearing more bands from one piece multiplies their points. Every 5 bands the pieces fall faster. Easy uses 3 colors, Medium 4 and Hard 5."
+    static let rules = """
+        Pieces of colored sand fall into the hourglass and crumble when they land.
+
+        • When one color's sand reaches from the left wall to the right wall, all of it clears.
+        • Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once.
+        • Clear more bands with the same piece and their points multiply.
+        • Every 5 bands the pieces fall a level faster, and every clear pays more.
+        • The game ends when a new piece has no room.
+
+        Pick 3, 4 or 5 colors before you start. They stay the same all game, and each has its own Best. You can also start at a higher speed.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                PuzzleSetupView(
-                    gameID: SandFallGame.gameID,
-                    rules: Self.rules + "\n\n" + bestScoresLine(SandFallGame.gameID),
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Level \($0.level)" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Sand Fall")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let engine = game.engine {
-                if !engine.isOver && !game.isPaused {
-                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
-                }
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation {
-                        game.pause()
-                        confirmAbandon = true
-                    } else {
-                        game.abandon()
-                    }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear {
-            game.loadSave()
-            game.isOnScreen = scenePhase == .active
-        }
-        .onDisappear {
-            game.isOnScreen = false
-            game.persist()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
-            if phase != .active { game.pause() }
-        }
+        RunScreen(session: game.session, title: "Sand Fall", tint: Self.tint, rules: Self.rules,
+                  summary: { "\($0.colors) colors · Score \($0.score.formatted()) · Level \($0.level)" },
+                  result: { ("Filled Up!", "\($0.colors) colors · Level \($0.level) · \(plural($0.bands, "band"))") },
+                  bestKey: "\(colors)", isSettled: game.flash == nil, backdrop: AnyView(DesertBackdrop()),
+                  onPlay: { game.session.play(Engine(colors: colors, startLevel: speed)) },
+                  options: {
+                      OptionCard(title: "Sand Colors", note: "More colors are harder. Each has its own Best.") {
+                          ToyPicker(options: Engine.colorChoices.map { ($0, "\($0)") }, selection: $colors, tint: Self.tint)
+                      }
+                      SpeedPicker(speed: $speed, tint: Self.tint)
+                  },
+                  board: playing)
     }
 
     private func playing(_ engine: Engine) -> some View {
         VStack(spacing: 12) {
-            header(engine)
+            RunHeader(score: engine.score, best: game.session.shownBest, stats: [("Level", "\(engine.level)"), ("Bands", "\(engine.bands)")])
             GeometryReader { geo in
                 let side: CGFloat = 76
-                let cell = floor(min((geo.size.width - side - 12) / CGFloat(Engine.columns),
-                                     geo.size.height / CGFloat(Engine.rows)))
+                let cell = floor(min((geo.size.width - side - 32) / CGFloat(Engine.columns),
+                                     (geo.size.height - 44) / CGFloat(Engine.rows)))
                 HStack(alignment: .top, spacing: 12) {
-                    well(engine, cell: cell)
+                    VStack(spacing: 0) {
+                        BrassCap(isTop: true)
+                        well(engine, cell: cell)
+                            .background(LinearGradient(colors: [Color(red: 0.16, green: 0.11, blue: 0.16), Color(red: 0.25, green: 0.16, blue: 0.16)], startPoint: .top, endPoint: .bottom))
+                            .overlay(alignment: .leading) {
+                                // Light on the glass.
+                                LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing).frame(width: cell * 2).allowsHitTesting(false)
+                            }
+                            .padding(.horizontal, 4)
+                            .background(.white.opacity(0.55))
+                        BrassCap(isTop: false)
+                    }
+                    .fixedSize()
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 6)
                     nextPanel(engine, width: side)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
         .padding()
+        .saturation(engine.isOver ? 0.25 : 1)
+        .animation(.easeOut(duration: 0.6), value: engine.isOver)
         .sensoryFeedback(.impact(weight: .light), trigger: engine.locked)
         .sensoryFeedback(.impact(weight: .heavy), trigger: engine.bands)
         .sensoryFeedback(.error, trigger: engine.isOver) { _, over in over }
-        .overlay {
-            if game.isPaused && !engine.isOver {
-                pauseCard(engine)
-            } else if engine.isOver {
-                ScoreCardView(title: "Game Over", score: engine.score, best: game.shownBest,
-                              isNewBest: game.isNewBest,
-                              detail: "Level \(engine.level) · \(plural(engine.bands, "band"))",
-                              tint: Self.tint,
-                              onPlayAgain: { game.newGame(engine.difficulty) },
-                              onBack: { dismiss() })
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(.spring(duration: 0.35), value: engine.isOver)
-    }
-
-    private func header(_ engine: Engine) -> some View {
-        HStack(alignment: .bottom) {
-            stat("Score", "\(engine.score)", big: true)
-            Spacer()
-            stat("Level", "\(engine.level)")
-            Spacer()
-            stat("Bands", "\(engine.bands)")
-            Spacer()
-            stat("Best · \(engine.difficulty.title)", "\(game.shownBest)")
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {
-        VStack(alignment: big ? .leading : .center) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value)
-                .font((big ? Font.title : .title3).bold().monospacedDigit())
-                .contentTransition(.numericText())
-        }
     }
 
     // MARK: - Well
@@ -151,7 +105,6 @@ struct SandFallView: View {
         }
         .frame(width: width, height: height)
         .clipped()
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)).padding(-4))
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
@@ -172,7 +125,7 @@ struct SandFallView: View {
     private func nextPanel(_ engine: Engine, width: CGFloat) -> some View {
         VStack(spacing: 16) {
             VStack(spacing: 10) {
-                Text("Next").font(.caption.bold()).foregroundStyle(.secondary)
+                Text("Next").font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(.secondary)
                 ForEach(Array(engine.next.enumerated()), id: \.offset) { i, next in
                     SandPiecePreview(next: next, cell: i == 0 ? 13 : 10)
                         .frame(width: width - 12, height: i == 0 ? 36 : 28)
@@ -180,18 +133,11 @@ struct SandFallView: View {
             }
             .padding(.vertical, 8)
             .frame(width: width)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Next: " + engine.next.map { "\(SandImage.colorName($0.color)) \($0.kind)" }.joined(separator: ", "))
             Spacer(minLength: 0)
         }
-    }
-
-    // MARK: - Pause
-
-    private func pauseCard(_ engine: Engine) -> some View {
-        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)", rules: Self.rules,
-                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 
@@ -309,6 +255,57 @@ struct BandFlash: View {
         .opacity(gone ? 0 : 0.95)
         .onAppear { withAnimation(.easeOut(duration: 0.45)) { gone = true } }
         .allowsHitTesting(false)
+    }
+}
+
+/// The turned brass at either end of the hourglass.
+private struct BrassCap: View {
+    let isTop: Bool
+
+    var body: some View {
+        let brass = LinearGradient(colors: [Color(red: 0.55, green: 0.33, blue: 0.1), Color(red: 1, green: 0.83, blue: 0.45), Color(red: 0.62, green: 0.38, blue: 0.12)], startPoint: .leading, endPoint: .trailing)
+        VStack(spacing: 0) {
+            Capsule().fill(brass).frame(height: 10).padding(.horizontal, isTop ? 0 : 8)
+            Capsule().fill(brass).frame(height: 10).padding(.horizontal, isTop ? 8 : 0)
+        }
+        .overlay { Capsule().fill(.black.opacity(0.25)).frame(height: 1) }
+        .padding(.horizontal, -8)
+        .zIndex(1)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Dunes under a hot sky, or under the moon in dark mode.
+private struct DesertBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        Canvas { ctx, size in
+            let all = Path(CGRect(origin: .zero, size: size)), w = size.width, h = size.height
+            let sky: [Color] = dark ? [Color(red: 0.06, green: 0.06, blue: 0.18), Color(red: 0.24, green: 0.13, blue: 0.24)]
+                : [Color(red: 0.62, green: 0.84, blue: 0.95), Color(red: 1, green: 0.91, blue: 0.74)]
+            ctx.fill(all, with: .linearGradient(Gradient(colors: sky), startPoint: .zero, endPoint: CGPoint(x: 0, y: h * 0.7)))
+            let sun = CGRect(x: w * 0.74, y: h * 0.09, width: 64, height: 64)
+            ctx.fill(Path(ellipseIn: sun.insetBy(dx: -22, dy: -22)), with: .color((dark ? Color.white : .yellow).opacity(0.16)))
+            ctx.fill(Path(ellipseIn: sun), with: .color(dark ? Color(white: 0.9) : Color(red: 1, green: 0.88, blue: 0.5)))
+            let dunes: [(y: Double, swell: Double, shift: Double, color: Color)] = [
+                (0.52, 0.05, 0.4, Color(red: 0.96, green: 0.77, blue: 0.5)), (0.64, 0.06, 2.6, Color(red: 0.92, green: 0.67, blue: 0.38)), (0.8, 0.05, 4.4, Color(red: 0.86, green: 0.57, blue: 0.29)),
+            ]
+            for d in dunes {
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: h))
+                for i in 0...40 {
+                    let x = Double(i) / 40
+                    // A dune has a long side and a steep one.
+                    let wave = sin(x * 5 + d.shift + 0.5 * sin(x * 5 + d.shift))
+                    p.addLine(to: CGPoint(x: w * x, y: h * (d.y + d.swell * wave)))
+                }
+                p.addLine(to: CGPoint(x: w, y: h))
+                let c = dark ? d.color.darker(0.68) : d.color
+                ctx.fill(p, with: .linearGradient(Gradient(colors: [c.lighter(0.12), c.darker(0.1)]), startPoint: CGPoint(x: 0, y: h * (d.y - d.swell)), endPoint: CGPoint(x: 0, y: h * (d.y + 0.25))))
+            }
+        }
     }
 }
 

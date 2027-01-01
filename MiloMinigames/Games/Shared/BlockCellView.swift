@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One bevelled block, shared by Grid Blast and Stack Fall.
+/// One glossy toy block, shared by Grid Blast and Stack Fall.
 struct BlockCellView: View {
     let color: Color
     var size: CGFloat
@@ -18,25 +18,24 @@ struct BlockCellView: View {
     static func color(_ index: Int) -> Color { palette[index % palette.count] }
 
     var body: some View {
-        let radius = size * 0.18
-        RoundedRectangle(cornerRadius: radius)
-            .fill(color)
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(LinearGradient(colors: [.white.opacity(0.45), .clear, .black.opacity(0.22)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: radius * 0.6)
-                    .fill(color)
-                    .padding(size * 0.16)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(.black.opacity(0.15), lineWidth: max(0.5, size * 0.03))
-            }
+        Canvas { ctx, size in ctx.toyBlock(CGRect(origin: .zero, size: size), color) }
             .frame(width: size, height: size)
             .opacity(opacity)
+    }
+}
+
+extension GraphicsContext {
+    /// A glossy toy block: a dark lip below, a rounded face and a shine.
+    func toyBlock(_ rect: CGRect, _ color: Color) {
+        let s = rect.width, r = rect.insetBy(dx: s * 0.03, dy: s * 0.03)
+        fill(Path(roundedRect: r, cornerRadius: s * 0.24), with: .color(color.darker(0.38)))
+        let face = CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * 0.88)
+        fill(Path(roundedRect: face, cornerRadius: s * 0.24),
+             with: .linearGradient(Gradient(colors: [color.lighter(0.22), color]), startPoint: face.origin, endPoint: CGPoint(x: face.minX, y: face.maxY)))
+        let inner = face.insetBy(dx: s * 0.17, dy: s * 0.17)
+        fill(Path(roundedRect: inner, cornerRadius: s * 0.12), with: .color(color.darker(0.1)))
+        let shine = CGRect(x: face.minX + s * 0.12, y: face.minY + s * 0.07, width: face.width - s * 0.24, height: s * 0.16)
+        fill(Path(roundedRect: shine, cornerRadius: s * 0.08), with: .color(.white.opacity(0.55)))
     }
 }
 

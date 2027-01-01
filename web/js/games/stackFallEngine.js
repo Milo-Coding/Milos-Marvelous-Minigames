@@ -1,6 +1,6 @@
 // Stack Fall: four-block pieces fall into a 10x20 Well; full rows clear and
 // every 10 rows the pieces fall faster. Kinds 0..6 are I O T S Z J L.
-import { makeRng, rshuffle } from "../core/rng.js";
+import { makeRng, randomSeed, rshuffle } from "../core/rng.js";
 
 export const COLS = 10, ROWS = 20, PREVIEW = 3;
 const LOCK_DELAY = 0.5, MAX_RESETS = 15;
@@ -11,7 +11,6 @@ const SPAWN = [
   [[0, 1], [0, 2], [1, 0], [1, 1]], [[0, 0], [0, 1], [1, 1], [1, 2]], [[0, 0], [1, 0], [1, 1], [1, 2]], [[0, 2], [1, 0], [1, 1], [1, 2]],
 ];
 export const KIND_COLOR = [4, 2, 8, 3, 0, 6, 1];
-const START_LEVEL = { easy: 1, medium: 5, hard: 10 };
 
 export function kindCells(kind, rotation) {
   let cells = SPAWN[kind];
@@ -40,14 +39,18 @@ function spawn(e, kind) {
   if (!fits(e, e.active)) e.isOver = true;
 }
 
-export function create(difficulty, seed) {
-  const e = { difficulty, startLevel: START_LEVEL[difficulty], rng: makeRng(seed), grid: [...Array(ROWS)].map(() => Array(COLS).fill(null)),
+/** startLevel is picked before the run: a higher one falls faster and pays
+ *  more from the first piece. */
+export function create(startLevel, seed = randomSeed()) {
+  const e = { startLevel, rng: makeRng(seed), grid: [...Array(ROWS)].map(() => Array(COLS).fill(null)),
     active: null, hold: null, canHold: true, queue: [], score: 0, lines: 0, locked: 0, isOver: false, fallTimer: 0, lockTimer: 0, lockResets: 0, lowestRow: 0 };
   refill(e);
   spawn(e, takeNext(e));
   return e;
 }
 
+export const restarted = (e) => create(e.startLevel);
+export const isFinished = (e) => e.isOver;
 export const level = (e) => e.startLevel + Math.floor(e.lines / 10);
 export const nextKinds = (e) => e.queue.slice(0, PREVIEW);
 export const hasStarted = (e) => e.locked > 0 || e.score > 0;

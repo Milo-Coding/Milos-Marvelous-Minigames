@@ -4,11 +4,10 @@ struct StackFallView: View {
     typealias Engine = StackFallEngine
 
     @State private var game = StackFallGame()
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage("stackFall.speed") private var speed = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let tint = Color.teal
+    static let tint = Color(red: 0.05, green: 0.58, blue: 0.66)
 
     /// Each piece kind's color in `BlockCellView.palette`.
     static func color(_ kind: Engine.Kind) -> Color {
@@ -24,112 +23,56 @@ struct StackFallView: View {
         return BlockCellView.color(index)
     }
 
-    static let rules = "Pieces fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. Hold keeps one piece for later. Fill a row to clear it; every 10 rows the pieces fall faster. The game ends when a new piece has no room."
+    static let rules = """
+        Pieces fall into the well. Fill a whole row and it clears.
+
+        • Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once.
+        • Hold keeps one piece for later.
+        • Every 10 rows the pieces fall a level faster, and every clear pays more.
+        • Clearing several rows at once pays far more than one by one.
+        • The game ends when a new piece has no room.
+
+        You can start at a higher speed. It all counts toward the same Best.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                PuzzleSetupView(
-                    gameID: StackFallGame.gameID,
-                    rules: Self.rules + "\n\n" + bestScoresLine(StackFallGame.gameID),
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Level \($0.level)" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Stack Fall")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let engine = game.engine {
-                if !engine.isOver && !game.isPaused {
-                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
-                }
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation {
-                        game.pause()
-                        confirmAbandon = true
-                    } else {
-                        game.abandon()
-                    }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear {
-            game.loadSave()
-            game.isOnScreen = scenePhase == .active
-        }
-        .onDisappear {
-            game.isOnScreen = false
-            game.persist()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
-            if phase != .active { game.pause() }
-        }
+        RunScreen(session: game.session, title: "Stack Fall", tint: Self.tint, rules: Self.rules,
+                  summary: { "Score \($0.score.formatted()) · Level \($0.level)" },
+                  result: { ("Stacked Up!", "Level \($0.level) · \(plural($0.lines, "row"))") },
+                  isSettled: game.flash == nil, backdrop: AnyView(ToyRoomBackdrop(tint: Self.tint)),
+                  onPlay: { game.session.play(Engine(startLevel: speed)) },
+                  options: { SpeedPicker(speed: $speed, tint: Self.tint) },
+                  board: playing)
     }
 
     private func playing(_ engine: Engine) -> some View {
         VStack(spacing: 12) {
-            header(engine)
+            RunHeader(score: engine.score, best: game.session.shownBest, stats: [("Level", "\(engine.level)"), ("Rows", "\(engine.lines)")])
             GeometryReader { geo in
                 let side: CGFloat = 76
-                let cell = floor(min((geo.size.width - side - 12) / CGFloat(Engine.columns),
-                                     geo.size.height / CGFloat(Engine.rows)))
+                let cell = floor(min((geo.size.width - side - 28) / CGFloat(Engine.columns),
+                                     (geo.size.height - 16) / CGFloat(Engine.rows)))
                 HStack(alignment: .top, spacing: 12) {
-                    well(engine, cell: cell)
+                    well(engine, cell: cell).padding(8)
+                        .background {
+                            // The toy's plastic frame.
+                            RoundedRectangle(cornerRadius: 16).fill(Self.tint.darker(0.35)).offset(y: 5)
+                            RoundedRectangle(cornerRadius: 16).fill(LinearGradient(colors: [Self.tint.lighter(0.3), Self.tint], startPoint: .top, endPoint: .bottom))
+                            RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.07, green: 0.1, blue: 0.2)).padding(6)
+                        }
                     sidePanel(engine, width: side)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
         .padding()
+        .saturation(engine.isOver ? 0.25 : 1)
+        .animation(.easeOut(duration: 0.6), value: engine.isOver)
+        .modifier(Jolt(ticks: reduceMotion ? 0 : game.rumble))
         .sensoryFeedback(.impact(weight: .light), trigger: engine.locked)
         .sensoryFeedback(.impact(weight: .heavy), trigger: engine.lines)
         .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: game.rumble)
         .sensoryFeedback(.error, trigger: engine.isOver) { _, over in over }
-        .overlay {
-            if game.isPaused && !engine.isOver {
-                pauseCard(engine)
-            } else if engine.isOver {
-                ScoreCardView(title: "Game Over", score: engine.score, best: game.shownBest,
-                              isNewBest: game.isNewBest,
-                              detail: "Level \(engine.level) · \(plural(engine.lines, "row"))",
-                              tint: Self.tint,
-                              onPlayAgain: { game.newGame(engine.difficulty) },
-                              onBack: { dismiss() })
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(.spring(duration: 0.35), value: engine.isOver)
-    }
-
-    private func header(_ engine: Engine) -> some View {
-        HStack(alignment: .bottom) {
-            stat("Score", "\(engine.score)", big: true)
-            Spacer()
-            stat("Level", "\(engine.level)")
-            Spacer()
-            stat("Rows", "\(engine.lines)")
-            Spacer()
-            stat("Best · \(engine.difficulty.title)", "\(game.shownBest)")
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {
-        VStack(alignment: big ? .leading : .center) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value)
-                .font((big ? Font.title : .title3).bold().monospacedDigit())
-                .contentTransition(.numericText())
-        }
     }
 
     // MARK: - Well
@@ -141,10 +84,10 @@ struct StackFallView: View {
                 for c in 0..<Engine.columns {
                     let rect = CGRect(x: CGFloat(c) * cell, y: CGFloat(r) * cell, width: cell, height: cell)
                     if let kind = engine.grid[r][c] {
-                        Self.drawBlock(ctx, rect, Self.color(kind))
+                        ctx.toyBlock(rect, Self.color(kind))
                     } else {
                         ctx.fill(Path(roundedRect: rect.insetBy(dx: cell * 0.45, dy: cell * 0.45), cornerRadius: 1),
-                                 with: .color(.secondary.opacity(0.25)))
+                                 with: .color(.white.opacity(0.2)))
                     }
                 }
             }
@@ -157,19 +100,21 @@ struct StackFallView: View {
                     ctx.stroke(path, with: .color(color.opacity(0.7)), lineWidth: 1.5)
                 }
                 for c in engine.active.cells where c.row >= 0 {
-                    Self.drawBlock(ctx, CGRect(x: CGFloat(c.col) * cell, y: CGFloat(c.row) * cell, width: cell, height: cell), color)
+                    ctx.toyBlock(CGRect(x: CGFloat(c.col) * cell, y: CGFloat(c.row) * cell, width: cell, height: cell), color)
                 }
             }
         }
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)).padding(-4))
         .overlay(alignment: .topLeading) {
             if let flash = game.flash {
                 ZStack(alignment: .topLeading) {
                     ForEach(flash.rows, id: \.self) { r in
                         RowFlash(width: width, height: cell).offset(y: CGFloat(r) * cell)
                     }
-                    PopupText(text: "+\(flash.points)")
+                    VStack(spacing: 0) {
+                        if let name = flash.name { PopupText(text: name) }
+                        PopupText(text: "+\(flash.points)")
+                    }
                         .frame(width: width, height: height)
                 }
                 .id(flash.id)
@@ -190,42 +135,28 @@ struct StackFallView: View {
         .accessibilityAction(named: "Drop") { game.hardDrop() }
     }
 
-    /// One bevelled block, drawn like `BlockCellView`.
-    static func drawBlock(_ ctx: GraphicsContext, _ rect: CGRect, _ color: Color) {
-        let r = rect.insetBy(dx: 1, dy: 1)
-        let radius = r.width * 0.18
-        let outer = Path(roundedRect: r, cornerRadius: radius)
-        ctx.fill(outer, with: .color(color))
-        ctx.fill(outer, with: .linearGradient(
-            Gradient(colors: [.white.opacity(0.45), .clear, .black.opacity(0.22)]),
-            startPoint: r.origin, endPoint: CGPoint(x: r.maxX, y: r.maxY)))
-        ctx.fill(Path(roundedRect: r.insetBy(dx: r.width * 0.16, dy: r.width * 0.16), cornerRadius: radius * 0.6),
-                 with: .color(color))
-        ctx.stroke(outer, with: .color(.black.opacity(0.15)), lineWidth: max(0.5, r.width * 0.03))
-    }
-
     // MARK: - Hold and Next
 
     private func sidePanel(_ engine: Engine, width: CGFloat) -> some View {
         VStack(spacing: 16) {
             Button { game.hold() } label: {
                 VStack(spacing: 6) {
-                    Text("Hold").font(.caption.bold()).foregroundStyle(.secondary)
+                    Text("Hold").font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(.secondary)
                     MiniPiece(kind: engine.hold, cell: 12)
                         .frame(width: width - 12, height: 40)
                         .opacity(engine.canHold ? 1 : 0.35)
                 }
                 .padding(.vertical, 8)
                 .frame(width: width)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Self.tint.opacity(engine.canHold ? 0.8 : 0.2), lineWidth: 2))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Self.tint.opacity(engine.canHold ? 1 : 0.25), lineWidth: 3))
             }
             .buttonStyle(.plain)
             .disabled(!engine.canHold || engine.isOver)
             .accessibilityLabel("Hold, \(engine.hold.map { "\($0)" } ?? "empty")")
 
             VStack(spacing: 10) {
-                Text("Next").font(.caption.bold()).foregroundStyle(.secondary)
+                Text("Next").font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(.secondary)
                 ForEach(Array(engine.next.enumerated()), id: \.offset) { i, kind in
                     MiniPiece(kind: kind, cell: i == 0 ? 13 : 10)
                         .frame(width: width - 12, height: i == 0 ? 36 : 28)
@@ -233,18 +164,11 @@ struct StackFallView: View {
             }
             .padding(.vertical, 8)
             .frame(width: width)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Next: " + engine.next.map { "\($0)" }.joined(separator: ", "))
             Spacer(minLength: 0)
         }
-    }
-
-    // MARK: - Pause
-
-    private func pauseCard(_ engine: Engine) -> some View {
-        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)", rules: Self.rules,
-                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 
@@ -286,6 +210,43 @@ struct RowFlash: View {
             .opacity(gone ? 0 : 0.9)
             .onAppear { withAnimation(.easeOut(duration: 0.35)) { gone = true } }
             .allowsHitTesting(false)
+    }
+}
+
+/// Nudges a view down and back on every tick.
+struct Jolt: ViewModifier {
+    let ticks: Int
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: CGFloat(0), trigger: ticks) { view, y in view.offset(y: y) } keyframes: { _ in
+            CubicKeyframe(7, duration: 0.03)
+            CubicKeyframe(0, duration: 0.04)
+        }
+    }
+}
+
+/// A bright wall with big soft toy blocks on it, out of focus.
+struct ToyRoomBackdrop: View {
+    let tint: Color
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            LinearGradient(colors: dark ? [tint.darker(0.6), tint.darker(0.8)] : [tint.lighter(0.62), tint.lighter(0.84)], startPoint: .top, endPoint: .bottom)
+            Canvas { ctx, size in
+                let spots: [(x: Double, y: Double, side: Double, turn: Double, color: Int)] = [
+                    (0.08, 0.14, 90, -14, 0), (0.92, 0.1, 120, 18, 2), (0.96, 0.48, 80, -20, 7), (0.02, 0.56, 110, 12, 5), (0.14, 0.92, 130, 20, 3), (0.88, 0.88, 100, -10, 8),
+                ]
+                for s in spots {
+                    var g = ctx
+                    g.opacity = dark ? 0.16 : 0.3
+                    g.translateBy(x: size.width * s.x, y: size.height * s.y)
+                    g.rotate(by: .degrees(s.turn))
+                    g.toyBlock(CGRect(x: -s.side / 2, y: -s.side / 2, width: s.side, height: s.side), BlockCellView.color(s.color))
+                }
+            }
+            .blur(radius: 5)
+        }
     }
 }
 

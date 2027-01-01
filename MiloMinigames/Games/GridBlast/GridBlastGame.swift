@@ -1,8 +1,8 @@
 import SwiftUI
 import Observation
 
-/// UI-side state for Grid Blast: the dragged piece, where it would land, the
-/// clear bursts, Best scores and the save slot.
+/// UI-side state for Grid Blast: the dragged piece, where it would land,
+/// sounds and the clear bursts.
 @MainActor
 @Observable
 final class GridBlastGame {
@@ -20,75 +20,34 @@ final class GridBlastGame {
         let id: Int
         let cells: [Cell: Int]
         let points: Int
+        let lines: Int
         let streak: Int
     }
 
-    private let store: SaveStore
-    private let best: BestScores
-    private(set) var engine: GridBlastEngine?
-    private(set) var pendingSave: GridBlastEngine?
+    let session: RunSession<GridBlastEngine>
+    var engine: GridBlastEngine? { session.engine }
     private(set) var drag: Drag?
     private(set) var burst: Burst?
-    /// The finished game beat the old Best.
-    private(set) var isNewBest = false
-    /// The Best for the game on screen, before this game.
-    private(set) var previousBest = 0
     /// The board's frame in the play area, for working out where a drag lands.
     var boardFrame: CGRect = .zero
-    private var burstTask: Task<Void, Never>?
+    @ObservationIgnored private var burstTask: Task<Void, Never>?
 
     init(store: SaveStore = .shared, best: BestScores = .shared) {
-        self.store = store
-        self.best = best
+        session = RunSession(gameID: Self.gameID, store: store, best: best)
+        session.onNewRun = { [weak self] in
+            self?.drag = nil
+            self?.burstTask?.cancel()
+            self?.burst = nil
+        }
     }
 
     var cellSize: CGFloat { boardFrame.width / CGFloat(GridBlastEngine.size) }
     /// How far above the finger the bottom of a dragged piece floats.
     var lift: CGFloat { cellSize * 1.2 }
 
-    func loadSave() {
-        guard engine == nil else { return }
-        pendingSave = store.load(GridBlastEngine.self, for: Self.gameID)
-    }
-
-    var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { $0.hasStarted && !$0.isFinished } ?? false
-    }
-
-    func newGame(_ difficulty: PuzzleDifficulty) {
-        start(GridBlastEngine(difficulty: difficulty, seed: .random(in: .min ... .max)))
-        persist()
-    }
-
-    func resumeSave() {
-        guard let save = pendingSave else { return }
-        start(save)
-    }
-
-    private func start(_ e: GridBlastEngine) {
-        pendingSave = nil
-        drag = nil
-        clearBurst()
-        isNewBest = false
-        previousBest = best.best(for: Self.gameID, e.difficulty)
-        engine = e
-    }
-
-    func abandon() {
-        engine = nil
-        pendingSave = nil
-        drag = nil
-        clearBurst()
-        store.delete(Self.gameID)
-    }
-
-    /// The Best to show: the stored one, or this game's score once it's higher.
-    var shownBest: Int { max(previousBest, engine?.score ?? 0) }
-
-    // MARK: - Dragging
-
     func dragChanged(_ index: Int, location: CGPoint) {
         guard let engine, !engine.isOver, engine.tray.indices.contains(index), engine.tray[index] != nil else { return }
+        if drag == nil { Sound.tap.play() }
         drag = Drag(index: index, location: location)
     }
 
@@ -115,36 +74,22 @@ final class GridBlastGame {
     }
 
     func place(_ index: Int, at cell: Cell) {
-        guard var engine, let result = try? engine.place(index, at: cell) else { return }
-        self.engine = engine
-        if result.lines > 0 { showBurst(result, streak: engine.streak) }
-        if engine.isOver { isNewBest = best.record(engine.score, for: Self.gameID, engine.difficulty) }
-        persist()
+        guard let result = session.change({ try? $0.place(index, at: cell) }) ?? nil, let engine else { return }
+        if result.lines > 0 {
+            Sound.pop(engine.streak + result.lines - 1).play()
+            showBurst(result, streak: engine.streak)
+        } else {
+            Sound.bump.play()
+        }
     }
 
     private func showBurst(_ r: GridBlastEngine.Placement, streak: Int) {
         burstTask?.cancel()
-        burst = Burst(id: (burst?.id ?? 0) + 1, cells: r.cleared, points: r.points, streak: streak)
+        burst = Burst(id: (burst?.id ?? 0) + 1, cells: r.cleared, points: r.points, lines: r.lines, streak: streak)
         burstTask = Task {
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled else { return }
             burst = nil
-        }
-    }
-
-    private func clearBurst() {
-        burstTask?.cancel()
-        burstTask = nil
-        burst = nil
-    }
-
-    /// Writes the current game, or clears the slot once it's finished.
-    func persist() {
-        guard let engine else { return }
-        if engine.isFinished {
-            store.delete(Self.gameID)
-        } else {
-            store.save(engine, for: Self.gameID)
         }
     }
 }

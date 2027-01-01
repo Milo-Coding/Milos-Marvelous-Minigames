@@ -79,26 +79,21 @@ struct GridBlastTests {
         #expect(!f.isOver)
     }
 
-    @Test func easyAlwaysDealsAPieceThatFits() {
-        for seed in UInt64(1)...40 {
-            #expect(Engine(difficulty: .easy, seed: seed).hasMove)
-        }
-    }
-
-    @Test func hardDealsBigPiecesMoreOftenThanEasy() {
-        func bigShare(_ d: PuzzleDifficulty) -> Double {
-            let pieces = (UInt64(1)...150).flatMap { Engine(difficulty: d, seed: $0).tray.compactMap { $0 } }
-            return Double(pieces.count { $0.cells.count >= 5 }) / Double(pieces.count)
-        }
-        #expect(bigShare(.hard) > bigShare(.easy) * 2)
+    /// Saves from Easy and Hard had another mix of pieces.
+    @Test func onlyOldMediumSavesLoad() throws {
+        let data = String(decoding: try JSONEncoder().encode(Engine(seed: 1)), as: UTF8.self)
+        #expect((try? JSONDecoder().decode(Engine.self, from: Data(data.utf8))) != nil)
+        let hard = data.replacingOccurrences(of: "\"medium\"", with: "\"hard\"")
+        #expect(hard != data)
+        #expect((try? JSONDecoder().decode(Engine.self, from: Data(hard.utf8))) == nil)
     }
 
     @Test func sameSeedDealsTheSameTrays() {
-        #expect(Engine(difficulty: .medium, seed: 9) == Engine(difficulty: .medium, seed: 9))
+        #expect(Engine(seed: 9) == Engine(seed: 9))
     }
 
     @Test func resumesWithTheSameFutureTrays() throws {
-        var original = Engine(difficulty: .medium, seed: 33)
+        var original = Engine(seed: 33)
         var restored = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(original))
         #expect(restored == original)
         for _ in 0..<6 {
@@ -127,5 +122,19 @@ struct BestScoresTests {
         #expect(!best.record(40, for: "g", .easy))
         #expect(best.best(for: "g", .easy) == 50)
         #expect(best.best(for: "g", .hard) == 0)
+    }
+
+    @Test func oldBestsBecomeOne() throws {
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let best = BestScores(defaults: defaults)
+        best.record(50, for: "g", .easy)
+        best.record(30, for: "g", .medium)
+        best.record(70, for: "h", .hard)
+        best.keepOne(for: "g", of: [.medium])
+        best.keepOne(for: "h")
+        #expect(best.best(for: "g") == 30 && best.best(for: "h") == 70)
+        #expect(best.best(for: "g", .easy) == 0)
+        best.keepOne(for: "h")
+        #expect(best.best(for: "h") == 70)
     }
 }

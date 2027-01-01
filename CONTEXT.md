@@ -230,12 +230,20 @@ Every word a guess may be: Webster's Second International (public domain) plus i
 Word Guess games won in a row on one difficulty; a loss resets it. Shown with Played, Win % and the longest Win Run when a game ends.
 _Avoid_: Streak (that's Grid Blast)
 
-### Scored games
+### Run games
 
-Grid Blast, Stack Fall and Sand Fall have no end to reach: they're played for score. Easy/Medium/Hard change how pieces are dealt (Grid Blast), how fast they fall (Stack Fall) or how many sand colors there are (Sand Fall), and each difficulty keeps its own Best.
+Grid Blast, Stack Fall and Sand Fall have no end to reach: each is played for score, one Run at a time. None has Easy, Medium and Hard. Stack Fall and Sand Fall speed up as a Run goes on; Grid Blast stays the same throughout.
+
+**Run**:
+One game played for score, from the start until it ends.
+_Avoid_: Round, attempt
+
+**Starting Speed**:
+The speed level, 1 to 10, a Stack Fall or Sand Fall Run begins at. A higher one pays more for every clear from the first piece, and counts toward the same Best.
+_Avoid_: Difficulty
 
 **Best**:
-The highest score reached in a scored Minigame on one difficulty. A finished game that beats it shows "New Best!".
+The highest score reached in a Minigame played for score. Most keep one Best; Sand Fall keeps one per number of colors, and the games still on Easy, Medium and Hard one per difficulty. A finished game that beats it shows "New Best!".
 _Avoid_: High score, record
 
 **Grid Blast**:
@@ -243,7 +251,7 @@ Drag pieces from the Tray onto an 8×8 grid; a full row or column clears. Pieces
 _Avoid_: Block Blast (another app's name)
 
 **Tray**:
-The 3 Grid Blast pieces waiting to be placed. A new Tray is dealt once all 3 are placed; on Easy at least one of them always fits.
+The 3 Grid Blast pieces waiting to be placed, picked at random. A new Tray is dealt once all 3 are placed, and nothing promises that one of them fits.
 _Avoid_: Hand, queue
 
 **Streak**:
@@ -251,7 +259,7 @@ Grid Blast placements in a row that each clear something. Every clear is multipl
 _Avoid_: Combo (Match Three says Cascade)
 
 **Stack Fall**:
-Four-block pieces fall into the Well; full rows clear and every 10 rows the pieces fall faster. The game ends when a new piece has no room to appear.
+Four-block pieces fall into the Well; full rows clear, and every 10 rows the pieces fall a level faster and clears pay more. The game ends when a new piece has no room to appear.
 _Avoid_: Tetris (trademark)
 
 **Well**:
@@ -269,7 +277,7 @@ The outline in the Well showing where the falling piece would land.
 _Avoid_: Shadow, preview
 
 **Sand Fall**:
-Four-block pieces of one color fall into the Well and crumble into sand when they land. When one color's sand reaches from the left wall to the right wall, all of that connected sand clears. Every 5 bands the pieces fall faster. Easy, Medium and Hard use 3, 4 and 5 colors. The game ends when a new piece has no room to appear. Sand Fall has no Hold and no Ghost.
+Four-block pieces of one color fall into the Well and crumble into sand when they land. When one color's sand reaches from the left wall to the right wall, all of that connected sand clears. Every 5 bands the pieces fall a level faster and clears pay more. The player picks 3, 4 or 5 colors before the Run, and they never change during it. The game ends when a new piece has no room to appear. Sand Fall has no Hold and no Ghost.
 _Avoid_: Sandtrix (another game's name)
 
 **Grain**:
@@ -277,7 +285,7 @@ One speck of Sand Fall sand. Each block of a piece is 4×4 grains. A grain falls
 _Avoid_: Pixel, particle
 
 **Band**:
-A patch of one color's sand that touches both walls of the Sand Fall Well, connected through sides or corners. It clears at once and scores one point per grain.
+A patch of one color's sand that touches both walls of the Sand Fall Well, connected through sides or corners. It clears at once and scores one point per grain, times its place in the Chain and the speed level.
 _Avoid_: Line, row
 
 **Chain**:
