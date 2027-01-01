@@ -1,28 +1,18 @@
 import SwiftUI
 import Observation
 
-/// UI-side state for a hero defense Minigame: the clock, the floating
-/// joystick, Pause, banners, Best scores and the save.
+/// UI-side state for a hero defense Minigame: the floating joystick, the
+/// Workshop, banners, and the sounds and effects for what happens.
 @MainActor
 @Observable
 final class HeroDefenseGame {
     typealias Engine = HeroDefenseEngine
 
-    let gameID: String
     let variant: Engine.Variant
-    private let store: SaveStore
-    private let best: BestScores
-    private(set) var engine: Engine?
-    private(set) var pendingSave: Engine?
-    var isOnScreen = false {
-        didSet { updateClock() }
-    }
-    private(set) var isPaused = false {
-        didSet { updateClock() }
-    }
-    private(set) var banner: String?
-    private(set) var isNewBest = false
-    private(set) var previousBest = 0
+    let session: RunSession<Engine>
+    let shop: UpgradeShop
+    /// What just happened, in words. The id lets the same words show twice.
+    private(set) var banner: (id: Int, text: String)?
     /// Where the current drag began and how far it has gone, for drawing
     /// the joystick.
     private(set) var stick: (origin: CGPoint, offset: CGSize)?
@@ -31,151 +21,126 @@ final class HeroDefenseGame {
     private(set) var cheer = 0
     /// Particles, hit flashes and shake for the field.
     @ObservationIgnored let fx = GameFX()
-    @ObservationIgnored private var clockTask: Task<Void, Never>?
+    /// Numbers floating up from where something was earned.
+    @ObservationIgnored var popups: [(text: String, color: Color, x: Double, y: Double, at: Double)] = []
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var sinceSave = 0.0
+    @ObservationIgnored private var isNudging = false
 
     /// How far, in points, a drag must go to move at full speed.
     static let stickReach: CGFloat = 44
 
-    init(gameID: String, variant: Engine.Variant, store: SaveStore = .shared, best: BestScores = .shared) {
-        self.gameID = gameID
+    init(gameID: String, variant: Engine.Variant) {
         self.variant = variant
-        self.store = store
-        self.best = best
+        session = RunSession(gameID: gameID)
+        shop = UpgradeShop(gameID: gameID, upgrades: Engine.upgrades(variant))
+        session.onNewRun = { [weak self] in
+            self?.stick = nil
+            self?.banner = nil
+            self?.popups = []
+            self?.fx.reset()
+        }
+        session.onRunEnd = { [weak self] in self?.shop.earn($0.reward) }
+        session.onTick = { [weak self] in self?.step($0) }
     }
 
-    private var isClockRunning: Bool { isOnScreen && !isPaused && engine.map { !$0.isOver } ?? false }
-
-    func loadSave() {
-        guard engine == nil else { return }
-        pendingSave = store.load(Engine.self, for: gameID)
-    }
-
-    var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { $0.hasStarted && !$0.isFinished } ?? false
-    }
-
-    func newGame(_ difficulty: PuzzleDifficulty) {
-        start(Engine(variant: variant, difficulty: difficulty, seed: .random(in: .min ... .max)))
-        persist()
-    }
-
-    func resumeSave() {
-        guard let save = pendingSave else { return }
-        start(save)
-        isPaused = true
-    }
-
-    private func start(_ e: Engine) {
-        pendingSave = nil
-        stick = nil
-        banner = nil
-        isNewBest = false
-        previousBest = best.best(for: gameID, e.difficulty)
-        engine = e
-        fx.reset()
-        isPaused = false
-        updateClock()
-    }
-
-    func abandon() {
-        engine = nil
-        pendingSave = nil
-        stick = nil
-        banner = nil
-        isPaused = false
-        store.delete(gameID)
-    }
-
-    func pause() {
-        guard let engine, !engine.isOver else { return }
-        releaseStick()
-        isPaused = true
-        persist()
-    }
-
-    func resume() { isPaused = false }
-
-    var shownBest: Int { max(previousBest, engine?.score ?? 0) }
+    func play() { session.play(Engine(variant: variant, perks: shop.progress.levels)) }
 
     // MARK: - Joystick
 
     func stickChanged(start: CGPoint, translation: CGSize) {
-        guard var engine, !engine.isOver, !isPaused else { return }
-        let len = hypot(translation.width, translation.height)
-        let clamped = len > Self.stickReach
-            ? CGSize(width: translation.width / len * Self.stickReach, height: translation.height / len * Self.stickReach)
-            : translation
-        stick = (start, clamped)
+        guard let engine = session.engine, !engine.isOver, !session.isPaused else { stick = nil; return }
+        let len = hypot(translation.width, translation.height), reach = Self.stickReach, k = len > reach ? reach / len : 1
+        let offset = CGSize(width: translation.width * k, height: translation.height * k)
+        stick = (start, offset)
         // A small dead zone so a tap doesn't nudge the Hero.
-        if len < 6 {
-            engine.move(dx: 0, dy: 0)
-        } else {
-            engine.move(dx: clamped.width / Self.stickReach, dy: clamped.height / Self.stickReach)
-        }
-        self.engine = engine
+        steer(len < 6 ? .zero : CGSize(width: offset.width / reach, height: offset.height / reach))
     }
 
     func releaseStick() {
         stick = nil
-        guard var engine else { return }
-        engine.move(dx: 0, dy: 0)
-        self.engine = engine
+        steer(.zero)
+    }
+
+    private func steer(_ d: CGSize) {
+        session.change(saving: false) { $0.move(dx: Double(d.width), dy: Double(d.height)) }
     }
 
     /// Moves the Hero a short way, for VoiceOver.
     func nudge(dx: Double, dy: Double) {
-        guard var engine, !engine.isOver, !isPaused else { return }
-        engine.move(dx: dx, dy: dy)
-        engine.tick(0.4)
-        engine.move(dx: 0, dy: 0)
-        self.engine = engine
+        isNudging = true
+        defer { isNudging = false }
+        steer(CGSize(width: dx, height: dy))
+        step(0.4)
+        steer(.zero)
     }
 
     // MARK: - Clock
 
     private func step(_ seconds: Double) {
-        guard var engine, !engine.isOver, !isPaused else { return }
-        let events = engine.tick(seconds)
-        self.engine = engine
-        for e in events { handle(e) }
-        if engine.isOver {
-            isNewBest = best.record(engine.score, for: gameID, engine.difficulty)
-            stick = nil
-            persist()
-        }
         sinceSave += seconds
-        if sinceSave > 5 {
-            sinceSave = 0
-            persist()
+        let saves = sinceSave > 5
+        if saves { sinceSave = 0 }
+        // A finger lifted while paused, or a resumed Save, mustn't leave the Hero walking.
+        let isSteered = stick != nil || isNudging
+        let events = session.change(saving: saves) { engine -> [Engine.Event] in
+            if !isSteered { engine.move(dx: 0, dy: 0) }
+            return engine.tick(seconds)
         }
+        for e in events ?? [] { handle(e) }
+        if session.engine?.isOver == true { stick = nil }
     }
 
     private func handle(_ e: Engine.Event) {
-        let night = variant == .iceSurvive
+        let isIce = variant == .iceSurvive
         switch e {
         case .waveStarted(let n):
-            if night {
+            if isIce {
                 show(n % 5 == 0 ? "Night \(n): the Great Bear is out!" : "Night \(n) falls")
             } else {
                 show(n % 5 == 0 ? "Wave \(n): a Warlord comes!" : "Wave \(n)")
             }
+            Sound.whoosh.play()
         case .waveCleared(let n):
-            show(night ? "Dawn! Night \(n) survived" : "Wave \(n) cleared!")
+            show(isIce ? "Dawn! Night \(n) survived" : "Wave \(n) cleared!")
             cheer += 1
+            Sound.star.play()
         case .levelUp(let u, let level):
-            show(u == .barricade || u == .post ? "\(Self.name(u)) \(level == 1 ? "built" : "level \(level)")" : "\(Self.name(u)) level \(level)")
+            show(u == .base ? "\(variant.baseNames[level - 1]) built! New plots are open" : "\(Self.name(u, isIce)) \(level == 1 ? "ready" : "level \(level)")")
             cheer += 1
-        case .repaired: show("Repaired"); cheer += 1
-        case .heroDown:
-            show(night ? "Hero down! What it carried is lost" : "Hero down! Back in \(Int(Engine.heroRespawn)) seconds")
+            (u == .base ? Sound.win : .buy).play()
+            if u == .base { celebrate() }
+        case .cleared(let side):
+            show("\(side.name) cleared! Watch its road")
+            cheer += 1
+            Sound.win.play()
+        case .earned(let r, let n, let x, let y):
+            let color: Color = switch r { case .gold: .yellow; case .wood: Color(red: 0.95, green: 0.75, blue: 0.5); case .meat: Color(red: 1, green: 0.55, blue: 0.5) }
+            popups.removeAll { fx.time - $0.at > 1 }
+            popups.append(("+\(n)", color, x, y - 9, fx.time))
+        case .rescued:
+            show("Survivor rescued!")
+            cheer += 1
+            Sound.star.play()
+        case .noRoom: show("No room: build a Shelter first")
+        case .fireOut:
+            show("The fire is dying! Bring wood")
             hurt += 1
+            Sound.bump.play()
+        case .repaired:
+            show("Repaired")
+            cheer += 1
+            Sound.pop3.play()
+        case .heroDown:
+            show(isIce ? "Hero down! What it carried is lost" : "Hero down! Back in \(Int(Engine.heroRespawn)) seconds")
+            hurt += 1
+            Sound.bump.play()
         case .baseHit:
             hurt += 1
             fx.shake(3)
         case .banked(let wood, let meat):
             show([wood > 0 ? "+\(wood) wood" : nil, meat > 0 ? "+\(meat) meat" : nil].compactMap { $0 }.joined(separator: " · "))
+            Sound.pop2.play()
         case .stackFull:
             if banner == nil { show("Stack full: head home") }
         case .splash(let x, let y):
@@ -188,58 +153,44 @@ final class HeroDefenseGame {
         }
     }
 
-    static func name(_ u: Engine.Upgrade) -> String {
+    /// Dust and sparks all around a Base that just grew.
+    private func celebrate() {
+        guard let e = session.engine else { return }
+        for k in 0..<10 {
+            let a = Double(k) / 10 * 2 * .pi
+            fx.burst(e.baseX + cos(a) * e.baseRadius, e.baseY + sin(a) * e.baseRadius, color: .white, count: 4, speed: 4...12, size: 0.9...1.6, life: 0.5...0.9, look: .smoke, drag: 3)
+        }
+        fx.ring(e.baseX, e.baseY, radius: e.baseRadius * 2.4, color: .yellow, life: 0.7)
+    }
+
+    nonisolated static func name(_ u: Engine.Upgrade, _ isIce: Bool) -> String {
         switch u {
+        case .base: isIce ? "Furnace" : "Base"
+        case .hero: "Hero"
         case .archers: "Archers"
+        case .walls: "Walls"
         case .catapult: "Catapult"
         case .frost: "Frost"
-        case .walls: "Walls"
-        case .hero: "Hero"
-        case .tower: "Spear Tower"
-        case .base: "Base"
+        case .ballista: "Ballista"
+        case .land: "Clear"
+        case .mine: "Gold Mine"
+        case .camp: "Archer Camp"
+        case .tower: "Watchtower"
+        case .sawmill: "Sawmill"
+        case .hut: "Hunter's Hut"
+        case .shelter: "Shelter"
         case .repair: "Repair"
         case .barricade: "Wall"
-        case .post: "Spear Post"
         }
     }
 
     private func show(_ text: String) {
         bannerTask?.cancel()
-        banner = text
+        banner = ((banner?.id ?? 0) + 1, text)
         bannerTask = Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled else { return }
             banner = nil
-        }
-    }
-
-    private func updateClock() {
-        if isClockRunning { startClock() }
-    }
-
-    private func startClock() {
-        guard clockTask == nil else { return }
-        clockTask = Task {
-            var last = ContinuousClock.now
-            while isClockRunning, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(16))
-                let now = ContinuousClock.now
-                let d = now - last
-                last = now
-                guard isClockRunning else { break }
-                let seconds = Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18
-                step(min(seconds, 0.1))
-            }
-            clockTask = nil
-        }
-    }
-
-    func persist() {
-        guard let engine else { return }
-        if engine.isFinished {
-            store.delete(gameID)
-        } else {
-            store.save(engine, for: gameID)
         }
     }
 }

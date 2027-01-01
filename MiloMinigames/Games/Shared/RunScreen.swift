@@ -362,7 +362,7 @@ struct RunHeader: View {
             ForEach(stats, id: \.label) { stat in
                 VStack(spacing: 0) {
                     Text(stat.label).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                    Text(stat.value).contentTransition(.numericText())
+                    Text(stat.value).contentTransition(.numericText()).minimumScaleFactor(0.6)
                 }
             }
             if best > 0 {
@@ -372,8 +372,10 @@ struct RunHeader: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(.thinMaterial, in: Capsule())
+                .fixedSize()
             }
         }
+        .lineLimit(1)
         .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Score \(score). " + stats.map { "\($0.label) \($0.value). " }.joined() + "Best \(best)")

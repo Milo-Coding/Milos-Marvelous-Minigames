@@ -36,8 +36,10 @@ export const saves = {
   delete(gameID) { remove("save." + gameID); },
 };
 
+/** The keys from when every scored game had difficulties. */
+const DIFFICULTIES = ["easy", "medium", "hard"];
 /** The highest score per Minigame. Most keep one Best, under "run"; a game may
- *  keep several under its own keys, and some still have one per difficulty. */
+ *  keep several under its own keys. */
 export const bests = {
   best(gameID, key = "run") { return get(`${gameID}.best.${key}`) ?? 0; },
   /** The highest under any of the keys. */
@@ -96,7 +98,6 @@ export const prefs = {
   set(key, value) { set("pref." + key, value); },
 };
 
-export const DIFFICULTIES = ["easy", "medium", "hard"];
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 row", "2 rows". */
 export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;

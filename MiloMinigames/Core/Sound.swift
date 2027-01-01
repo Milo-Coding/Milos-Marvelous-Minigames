@@ -21,27 +21,34 @@ enum Sound: String, CaseIterable {
     }
 }
 
-@MainActor
-private final class SoundPlayer {
+/// Plays on its own queue: the audio system can stall for seconds, and a game
+/// must never stall with it. Everything inside is only touched on that queue.
+private final class SoundPlayer: @unchecked Sendable {
     static let shared = SoundPlayer()
+    private let queue = DispatchQueue(label: "sounds", qos: .userInteractive)
     /// A few players per sound, so quick repeats overlap instead of cutting off.
     private var pools: [Sound: [AVAudioPlayer]] = [:]
     private let voices = 4
 
     private init() {
         #if os(iOS) // The engine tests run on macOS.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        queue.async { try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers) }
         #endif
     }
 
     func play(_ sound: Sound) {
-        let pool = pools[sound] ?? []
-        if let idle = pool.first(where: { !$0.isPlaying }) {
-            idle.play()
-        } else if pool.count < voices, let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav"),
-                  let player = try? AVAudioPlayer(contentsOf: url) {
-            pools[sound] = pool + [player]
-            player.play()
+        let asked = DispatchTime.now()
+        queue.async { [self] in
+            // After a stall, skip what's late rather than play it all at once.
+            guard DispatchTime.now() < asked + 0.3 else { return }
+            let pool = pools[sound] ?? []
+            if let idle = pool.first(where: { !$0.isPlaying }) {
+                idle.play()
+            } else if pool.count < voices, let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav"),
+                      let player = try? AVAudioPlayer(contentsOf: url) {
+                pools[sound] = pool + [player]
+                player.play()
+            }
         }
     }
 }
