@@ -29,7 +29,7 @@ struct CatHatchView: View {
     var body: some View {
         LevelScreen(session: game.session, title: "Cat Hatch", tint: Self.tint, rules: Self.rules,
                     summary: { "\($0.dropped)/\($0.totalCats) cats · \($0.moves) move\($0.moves == 1 ? "" : "s")" },
-                    result: { ("All Cats Home!", "\($0.moves) moves\($0.stars == 3 ? "" : " · 3 stars takes \($0.starLimits.three)")") }) { playing($0) }
+                    result: { ("All Cats Home!", "\($0.moves) moves\($0.stars == 3 ? "" : " · 3 stars takes \($0.starLimits.three)")") }, hasColorMarks: true) { playing($0) }
     }
 
     private func playing(_ engine: CatHatchEngine) -> some View {
@@ -221,37 +221,68 @@ struct CellsShape: Shape {
     }
 }
 
-/// A Block: a chunky colored frame around a dark hatch, with its color's mark
-/// and a badge with how many more Cats it takes.
+/// One smooth outline around a Block's cells, so its sides run straight past
+/// every join and its inside corners are as round as its outside ones.
+enum CellsOutline {
+    /// `inset` pulls the outline in from the cells' edges, `corner` rounds the
+    /// corners that stick out and `notch` those that turn in, all in cells.
+    static func path(_ shape: [CatHatchEngine.Cell], unit: CGFloat, inset: CGFloat, corner: CGFloat, notch: CGFloat) -> Path {
+        struct Edge { let x, y, dx, dy: Int }
+        let cells = Set(shape)
+        func has(_ r: Int, _ c: Int) -> Bool { cells.contains(.init(r, c)) }
+        // The sides with no neighbor, each running clockwise around its cell.
+        var edges: [Edge] = []
+        for c in shape {
+            if !has(c.row - 1, c.col) { edges.append(Edge(x: c.col, y: c.row, dx: 1, dy: 0)) }
+            if !has(c.row, c.col + 1) { edges.append(Edge(x: c.col + 1, y: c.row, dx: 0, dy: 1)) }
+            if !has(c.row + 1, c.col) { edges.append(Edge(x: c.col + 1, y: c.row + 1, dx: -1, dy: 0)) }
+            if !has(c.row, c.col - 1) { edges.append(Edge(x: c.col, y: c.row + 1, dx: 0, dy: -1)) }
+        }
+        var path = Path()
+        while let first = edges.popLast() {
+            // Follow the sides around, keeping only the corners. Where two
+            // cells touch at a corner, turn right to stay on the same cell.
+            var corners: [(point: CGPoint, turn: Int)] = []
+            var edge = first
+            while true {
+                let x = edge.x + edge.dx, y = edge.y + edge.dy
+                func turn(_ e: Edge) -> Int { edge.dx * e.dy - edge.dy * e.dx }
+                let i = edges.indices.filter { edges[$0].x == x && edges[$0].y == y }.max { turn(edges[$0]) < turn(edges[$1]) }
+                let isBack = first.x == x && first.y == y && i.map { turn(edges[$0]) < turn(first) } ?? true
+                let next = isBack ? first : edges.remove(at: i!)
+                if turn(next) != 0 {
+                    corners.append((CGPoint(x: (CGFloat(x) - inset * CGFloat(edge.dy + next.dy)) * unit,
+                                            y: (CGFloat(y) + inset * CGFloat(edge.dx + next.dx)) * unit), turn(next)))
+                }
+                if isBack { break }
+                edge = next
+            }
+            let last = corners[corners.count - 1].point
+            path.move(to: CGPoint(x: (last.x + corners[0].point.x) / 2, y: (last.y + corners[0].point.y) / 2))
+            for (k, c) in corners.enumerated() {
+                path.addArc(tangent1End: c.point, tangent2End: corners[(k + 1) % corners.count].point, radius: (c.turn > 0 ? corner : notch) * unit)
+            }
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// A Block: a chunky colored frame around a dark hatch, and a badge with how
+/// many more Cats it takes.
 struct BlockArt: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let block: CatHatchEngine.Block
     let unit: CGFloat
     let lifted: Bool
 
     var body: some View {
         let color = CatHatchView.paint(block.color)
-        let cells = Set(block.shape)
         ZStack(alignment: .topLeading) {
             Canvas { ctx, _ in
                 let s = unit
-                // Each cell grows to meet its neighbors, so the Block reads as one piece.
-                func rect(_ c: CatHatchEngine.Cell, inset: CGFloat) -> CGRect {
-                    var r = CGRect(x: CGFloat(c.col) * s, y: CGFloat(c.row) * s, width: s, height: s)
-                    let left = cells.contains(.init(c.row, c.col - 1)) ? -inset : inset
-                    let right = cells.contains(.init(c.row, c.col + 1)) ? -inset : inset
-                    let top = cells.contains(.init(c.row - 1, c.col)) ? -inset : inset
-                    let bottom = cells.contains(.init(c.row + 1, c.col)) ? -inset : inset
-                    r.origin.x += left; r.size.width -= left + right
-                    r.origin.y += top; r.size.height -= top + bottom
-                    return r
-                }
-                // Merged into one outline each, so no seams show between cells.
-                var outer = Path()
-                var inner = Path()
-                for c in block.shape {
-                    outer = outer.union(Path(roundedRect: rect(c, inset: s * 0.05), cornerRadius: s * 0.18))
-                    inner = inner.union(Path(roundedRect: rect(c, inset: s * 0.2), cornerRadius: s * 0.12))
-                }
+                let outer = CellsOutline.path(block.shape, unit: s, inset: 0.05, corner: 0.18, notch: 0.1)
+                let inner = CellsOutline.path(block.shape, unit: s, inset: 0.2, corner: 0.12, notch: 0.2)
                 ctx.fill(outer, with: .color(color.darker(0.25)))
                 var top = ctx
                 top.translateBy(x: 0, y: -s * 0.04)
@@ -259,7 +290,7 @@ struct BlockArt: View {
                 top.fill(inner, with: .color(color.darker(0.55)))
                 top.stroke(inner, with: .color(.black.opacity(0.25)), lineWidth: 1.5)
             }
-            ForEach(block.shape, id: \.self) { c in
+            ForEach(showsMarks ? block.shape : [], id: \.self) { c in
                 Image(systemName: CatHatchView.mark(block.color))
                     .font(.system(size: unit * 0.26))
                     .foregroundStyle(color.opacity(0.45))
@@ -273,7 +304,7 @@ struct BlockArt: View {
                     .frame(width: unit * 0.36, height: unit * 0.36)
                     .background(Circle().fill(color.darker(0.4)).stroke(.white.opacity(0.8), lineWidth: 1.5))
                     .contentTransition(.numericText(countsDown: true))
-                    .offset(x: CGFloat(first.col) * unit + unit * 0.02, y: CGFloat(first.row) * unit - unit * 0.02)
+                    .offset(x: (CGFloat(first.col) + 0.05) * unit, y: (CGFloat(first.row) + 0.01) * unit)
             }
         }
         .scaleEffect(lifted ? 1.04 : 1)
@@ -281,8 +312,9 @@ struct BlockArt: View {
     }
 }
 
-/// A round, sitting cat in one of the Cat Hatch colors, with its color's mark on the tummy.
+/// A round, sitting cat in one of the Cat Hatch colors, with any Mark on the tummy.
 struct CatFigure: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let color: Int
 
     var body: some View {
@@ -316,10 +348,12 @@ struct CatFigure: View {
         }
         .overlay {
             GeometryReader { g in
-                Image(systemName: CatHatchView.mark(color))
-                    .font(.system(size: g.size.width * 0.2))
-                    .foregroundStyle(fur.darker(0.3))
-                    .position(x: g.size.width * 0.5, y: g.size.height * 0.77)
+                if showsMarks {
+                    Image(systemName: CatHatchView.mark(color))
+                        .font(.system(size: g.size.width * 0.2))
+                        .foregroundStyle(fur.darker(0.3))
+                        .position(x: g.size.width * 0.5, y: g.size.height * 0.77)
+                }
             }
         }
         .accessibilityHidden(true)

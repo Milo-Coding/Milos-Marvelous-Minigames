@@ -32,7 +32,7 @@ struct PaintSortView: View {
         LevelScreen(session: game.session, title: "Paint Sort", tint: Self.tint, rules: Self.rules,
                     summary: { "\($0.sortedVials)/\($0.colorCount) sorted · \($0.moveCount) pour\($0.moveCount == 1 ? "" : "s")" },
                     result: { ("All Sorted!", "\($0.moveCount) pours\($0.stars == 3 ? "" : " · 3 stars takes \($0.starLimits.three)")") },
-                    isSettled: game.pour == nil) { playing($0) }
+                    isSettled: game.pour == nil, hasColorMarks: true) { playing($0) }
     }
 
     private func playing(_ engine: PaintSortEngine) -> some View {
@@ -148,6 +148,7 @@ struct VialView: View {
 
     static let layerHeight: CGFloat = 34
     static let width: CGFloat = 44
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
 
     private var tube: UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: Self.width / 2,
@@ -164,10 +165,12 @@ struct VialView: View {
                     Rectangle()
                         .fill(isHidden ? Color(white: 0.42) : PaintSortView.paints[color % PaintSortView.paints.count])
                         .overlay {
-                            Image(systemName: isHidden ? "questionmark" : ColorMark.symbol(color))
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundStyle(.white.opacity(isHidden ? 0.6 : 0.85))
-                                .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
+                            if isHidden || showsMarks {
+                                Image(systemName: isHidden ? "questionmark" : ColorMark.symbol(color))
+                                    .font(.system(size: 14, weight: .heavy))
+                                    .foregroundStyle(.white.opacity(isHidden ? 0.6 : 0.85))
+                                    .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
+                            }
                         }
                         .frame(height: Self.layerHeight)
                         .transition(.opacity)

@@ -17,7 +17,7 @@ Send every cat home in few moves to earn more stars. Dragging one block counts a
 
 Every fifth level is a Challenge with more blocks shut in.`;
 
-/** A round, sitting cat with its color's mark on the tummy. */
+/** A round, sitting cat with any Mark on the tummy. */
 function catSVG(color, size) {
   const fur = PAINTS[color], ink = "rgb(46,33,41)";
   return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" style="display:block">
@@ -35,17 +35,47 @@ function catSVG(color, size) {
   </svg>`;
 }
 
-/** A Block: a chunky colored frame around a dark hatch. Cells grow to meet their neighbors, so it reads as one piece. */
+/**
+ * One smooth outline around a Block's cells, so its sides run straight past
+ * every join and its inside corners are as round as its outside ones. The same
+ * as CellsOutline on iOS: `inset` pulls it in from the cells' edges, `corner`
+ * rounds the corners that stick out and `notch` those that turn in, in cells.
+ */
+function outline(shape, s, inset, corner, notch) {
+  const cells = new Set(shape.map(([r, c]) => r + "," + c)), has = (r, c) => cells.has(r + "," + c);
+  // The sides with no neighbor, each [x, y, dx, dy], running clockwise around its cell.
+  const edges = [];
+  for (const [r, c] of shape) {
+    if (!has(r - 1, c)) edges.push([c, r, 1, 0]);
+    if (!has(r, c + 1)) edges.push([c + 1, r, 0, 1]);
+    if (!has(r + 1, c)) edges.push([c + 1, r + 1, -1, 0]);
+    if (!has(r, c - 1)) edges.push([c, r + 1, 0, -1]);
+  }
+  let d = "";
+  while (edges.length) {
+    // Follow the sides around, rounding each corner. Where two cells touch at
+    // a corner, turn right to stay on the same cell.
+    const first = edges.pop();
+    let edge = first, from = "M";
+    do {
+      const x = edge[0] + edge[2], y = edge[1] + edge[3], turn = (e) => edge[2] * e[3] - edge[3] * e[2];
+      const next = [first, ...edges].filter((e) => e[0] === x && e[1] === y).sort((a, b) => turn(b) - turn(a))[0];
+      if (turn(next)) {
+        const px = x - inset * (edge[3] + next[3]), py = y + inset * (edge[2] + next[2]), r = turn(next) > 0 ? corner : notch;
+        d += `${from}${(px - edge[2] * r) * s} ${(py - edge[3] * r) * s}A${r * s} ${r * s} 0 0 ${turn(next) > 0 ? 1 : 0} ${(px + next[2] * r) * s} ${(py + next[3] * r) * s}`;
+        from = "L";
+      }
+      if (next !== first) edges.splice(edges.indexOf(next), 1);
+      edge = next;
+    } while (edge !== first);
+    d += "Z";
+  }
+  return `<path d="${d}"/>`;
+}
+
+/** A Block: a chunky colored frame around a dark hatch. */
 function blockSVG(b, s) {
-  const cells = new Set(b.shape.map(([r, c]) => r + "," + c));
-  const has = (r, c) => cells.has(r + "," + c);
-  const rect = ([r, c], inset, rad) => {
-    const l = has(r, c - 1) ? -inset : inset, rt = has(r, c + 1) ? -inset : inset;
-    const t = has(r - 1, c) ? -inset : inset, bt = has(r + 1, c) ? -inset : inset;
-    return `<rect x="${c * s + l}" y="${r * s + t}" width="${s - l - rt}" height="${s - t - bt}" rx="${rad}"/>`;
-  };
-  const outer = b.shape.map((c) => rect(c, s * 0.05, s * 0.18)).join("");
-  const inner = b.shape.map((c) => rect(c, s * 0.2, s * 0.12)).join("");
+  const outer = outline(b.shape, s, 0.05, 0.18, 0.1), inner = outline(b.shape, s, 0.2, 0.12, 0.2);
   const marks = b.shape.map(([r, c]) => mark(b.color, c * s + s / 2, r * s + s / 2, s * 0.24, PAINTS[b.color], 'opacity=".5"')).join("");
   const W = C.widthOf(b) * s, H = C.heightOf(b) * s;
   return `<svg width="${W}" height="${H}" style="display:block;overflow:visible">
@@ -85,7 +115,7 @@ export default {
     let blockEls = new Map(), catEls = new Map();
     let drag = null; // {id, x, y, moved: [rows, cols], before}
     const game = levelGame(ctx, {
-      id: "catHatch", tint: TINT, rules: RULES, E: C, draw, onLeave: endDrag,
+      id: "catHatch", tint: TINT, rules: RULES, hasColorMarks: true, E: C, draw, onLeave: endDrag,
       summary: (e) => `${C.dropped(e)}/${e.totalCats} cats · ${plural(e.moves, "move")}`,
       result: (e) => ({ title: "All Cats Home!", detail: plural(e.moves, "move") + (C.starsOf(e) === 3 ? "" : ` · 3 stars takes ${C.starLimits(e)[0]}`) }),
     });
@@ -183,7 +213,7 @@ export default {
         const el = h("div", { role: "button", "aria-label": `${C.COLOR_NAMES[b.color]} block, room for ${b.room} more`,
           style: { position: "absolute", left: 0, top: 0, width: C.widthOf(b) * s + "px", height: C.heightOf(b) * s + "px", transition: "transform .15s ease-out", pointerEvents: "none" },
           html: blockSVG(b, s) },
-        h("div.room", { style: { position: "absolute", left: first[1] * s + s * 0.02 + "px", top: first[0] * s - s * 0.02 + "px", width: s * 0.36 + "px", height: s * 0.36 + "px",
+        h("div.room", { style: { position: "absolute", left: (first[1] + 0.05) * s + "px", top: (first[0] + 0.01) * s + "px", width: s * 0.36 + "px", height: s * 0.36 + "px",
           borderRadius: "50%", background: DARK[b.color], border: "1.5px solid rgba(255,255,255,.8)", color: "#fff", fontWeight: 900, fontSize: s * 0.26 + "px",
           display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, b.room));
         // Only the Block's own cells take touches, not the gaps in an L or T.

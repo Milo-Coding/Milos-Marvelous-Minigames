@@ -19,11 +19,15 @@ The single in-progress game a Minigame keeps so the player can resume it; the pl
 _Avoid_: Slot, profile
 
 **Pause**:
-The same menu in every Minigame: Resume, Restart, Sound, How to Play and Quit to Library, plus Levels in a level game. It covers the board and stops every clock. Leaving the app pauses a real-time game.
+The same menu in every Minigame: Resume, Restart, Sound, How to Play and Quit to Library, plus Levels in a level game and Colorblind Mode in a game with Marks. It covers the board and stops every clock. Leaving the app pauses a real-time game.
 
 **Sound**:
 The one on/off setting for every sound effect, changed in the Library or any Pause menu.
 _Avoid_: Mute, volume
+
+**Colorblind Mode**:
+The one on/off setting that puts Marks on colors in every game that has them, changed in the Library or those games' Pause menus. It starts off, or on if the iPhone is set to Differentiate Without Color.
+_Avoid_: Accessibility mode, symbols
 
 ### Level games
 
@@ -122,7 +126,7 @@ _Avoid_: Combo, chain
 Every board is always solvable. Jam Buster, Rush Rescue, Paint Sort, Cat Hatch, Grill Sort and Ant Art have Levels.
 
 **Mark**:
-The symbol that goes with a color (a heart, a drop, a leaf…) in games that sort by color, so nothing relies on hue alone. In Ant Art it is a texture over every pixel.
+The symbol that goes with a color (a heart, a drop, a leaf…) in games that sort by color, shown in Colorblind Mode only, so nothing there relies on hue alone. In Ant Art it is a texture over every pixel, and in Sand Fall a texture in the sand.
 
 **Grill Sort**:
 A level game at a night market: move food between Grills, and three of a kind on one Grill clears. It's the only game with a countdown, and the time left earns its Stars. Levels grow from 4 Grills and 4 foods to 12 and 16, with deeper Plate Stacks; Locked Grills arrive at Level 7. A Challenge covers the plates, so the next one can't be seen. Undo is unlimited, but doesn't give time back; there is one Shuffle per try.
@@ -211,7 +215,7 @@ A colored, many-celled hatch on the Cat Hatch board, with a number: how many mor
 _Avoid_: Piece, hole, tile
 
 **Cat**:
-One cat sitting in a Cat Hatch cell, in one color with that color's Mark. It stays put; to Blocks of other colors it is in the way.
+One cat sitting in a Cat Hatch cell, in one color, with its Mark in Colorblind Mode. It stays put; to Blocks of other colors it is in the way.
 _Avoid_: Kitty, pet
 
 **Wall**:
@@ -297,7 +301,7 @@ Four-block pieces of one color fall into the Well and crumble into sand when the
 _Avoid_: Sandtrix (another game's name)
 
 **Grain**:
-One speck of Sand Fall sand. Each block of a piece is 4×4 grains. A grain falls straight down, or slides diagonally only where it could keep falling, so piles stay steep and one piece's sand can't spread from wall to wall by itself. Each sand color also has its own texture, so the colors can be told apart without relying on hue alone.
+One speck of Sand Fall sand. Each block of a piece is 4×4 grains. A grain falls straight down, or slides diagonally only where it could keep falling, so piles stay steep and one piece's sand can't spread from wall to wall by itself. In Colorblind Mode each sand color also has its own texture.
 _Avoid_: Pixel, particle
 
 **Band**:

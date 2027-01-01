@@ -2,6 +2,7 @@
 // the same in every game.
 import { h, clear, dialog, confirmDestructive } from "./ui.js";
 import { sound } from "./sound.js";
+import { colorblind } from "./marks.js";
 import { saves } from "./store.js";
 import { levels, isChallenge, levelName } from "./levels.js";
 
@@ -21,11 +22,18 @@ export function soundButton() {
   return b;
 }
 
+/** In the Pause menu of every game that has Marks. */
+function colorblindButton() {
+  const label = () => `👁 Colorblind Mode ${colorblind.isOn ? "On" : "Off"}`;
+  const b = toyButton(label(), () => { colorblind.isOn = !colorblind.isOn; b.textContent = label(); });
+  return b;
+}
+
 /**
  * Covers the game with the Pause menu. Returns the element; it removes itself
  * when a choice closes it, and when the page is left.
  */
-export function pauseMenu(container, { tint = "var(--accent)", summary, rules, onResume, onRestart, restartLosesRun = false, onLevels, onSkip }) {
+export function pauseMenu(container, { tint = "var(--accent)", summary, rules, onResume, onRestart, restartLosesRun = false, hasColorMarks, onLevels, onSkip }) {
   const close = () => { removeEventListener("hashchange", close); el.remove(); };
   const el = h("div.pause", { role: "dialog", "aria-label": "Paused", style: { "--tint": tint } },
     h("div.toycard",
@@ -40,6 +48,7 @@ export function pauseMenu(container, { tint = "var(--accent)", summary, rules, o
       onLevels && toyButton("🗺 Levels", () => { close(); onLevels(); }),
       onSkip && toyButton("⏭ Skip Level", () => { close(); onSkip(); }),
       soundButton(),
+      hasColorMarks && colorblindButton(),
       toyButton("? How to Play", () => showRules(rules)),
       toyButton("⌂ Quit to Library", () => { close(); location.hash = "#/"; })));
   addEventListener("hashchange", close);

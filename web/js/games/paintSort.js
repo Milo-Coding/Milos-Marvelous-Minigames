@@ -23,7 +23,7 @@ export default {
   mount(ctx) {
     let selected = null, pouring = false, vialEls = [], boardEl, hudEl, footerEl;
     const game = levelGame(ctx, {
-      id: "paintSort", tint: TINT, rules: RULES, E: P, draw,
+      id: "paintSort", tint: TINT, rules: RULES, hasColorMarks: true, E: P, draw,
       summary: (e) => `${P.sorted(e)}/${P.colorCount(e)} sorted · ${plural(e.moveCount, "pour")}`,
       result: (e) => ({ title: "All Sorted!", detail: plural(e.moveCount, "pour") + (P.starsOf(e) === 3 ? "" : ` · 3 stars takes ${P.starLimits(e)[0]}`) }),
       isSettled: () => !pouring,

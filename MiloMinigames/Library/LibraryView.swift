@@ -84,11 +84,14 @@ struct LibraryView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer()
-            SoundButton()
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
+            Group {
+                ColorblindButton()
+                SoundButton()
+            }
+            .labelStyle(.iconOnly)
+            .font(.title3)
+            .frame(width: 44, height: 44)
+            .background(.regularMaterial, in: Circle())
         }
         .padding(.horizontal)
         .padding(.top, 8)

@@ -24,7 +24,7 @@ struct AntArtView: View {
                         e.isWon ? ("Picture Cleared!", e.stars == 3 ? "It's in your gallery" : "You used \(e.spotsUsed) hills at once. 3 stars takes \(e.waiting.count - 2)")
                             : ("Stuck!", "Every ant hill is taken and none can reach its color.")
                     },
-                    isSettled: game.ants.isEmpty,
+                    isSettled: game.ants.isEmpty, hasColorMarks: true,
                     extra: PathExtra(title: "Gallery", icon: "photo.on.rectangle.angled", opens: .sheet(AnyView(AntArtGallery(progress: game.session.progress)))),
                     backdrop: AnyView(PicnicBackdrop())) { AntArtBoard(game: game, engine: $0) }
     }
@@ -35,7 +35,7 @@ extension AntArtEngine.RGB {
 }
 
 /// Each color's own texture, so pixels and Stacks match up without relying on
-/// hue.
+/// hue. Shown in Colorblind Mode only.
 enum PixelTexture {
     /// Adds texture number `n` within `r` to a path that is then stroked.
     static func add(_ n: Int, in r: CGRect, to p: inout Path) {
@@ -61,6 +61,7 @@ enum PixelTexture {
 
 /// A Picture as candy tiles. Carried-off pixels leave crumbs.
 struct PictureCanvas: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let size: Int
     let target: [Int?]
     let palette: [AntArtEngine.RGB]
@@ -79,7 +80,7 @@ struct PictureCanvas: View {
                     crumbs[c].addEllipse(in: rect.insetBy(dx: cell * 0.36, dy: cell * 0.36))
                 } else {
                     tiles[c].addRect(rect.insetBy(dx: -0.2, dy: -0.2))
-                    PixelTexture.add(c, in: rect, to: &marks[c])
+                    if showsMarks { PixelTexture.add(c, in: rect, to: &marks[c]) }
                 }
             }
             for c in palette.indices {
@@ -248,6 +249,7 @@ private struct LaneStyle: ButtonStyle {
 
 /// A Stack: one color with how many pixels it still has to carry off.
 struct StackView: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let rgb: AntArtEngine.RGB
     let texture: Int
     let count: Int
@@ -259,6 +261,7 @@ struct StackView: View {
             .overlay { shape.fill(color) }
             .overlay {
                 Canvas { ctx, size in
+                    guard showsMarks else { return }
                     let cell: CGFloat = big ? 12 : 9
                     var p = Path()
                     for r in 0..<Int(size.height / cell) + 1 { for c in 0..<Int(size.width / cell) + 1 {

@@ -1,5 +1,6 @@
 // The Library and the router. Games are registered in registry.js only; the
 // Library never needs editing.
+import { colorblind } from "./core/marks.js";
 import { h, clear, confirmDestructive } from "./core/ui.js";
 import { saves } from "./core/store.js";
 import { sound } from "./core/sound.js";
@@ -32,6 +33,13 @@ function library() {
     soundBtn.setAttribute("aria-label", sound.isOn ? "Sound on" : "Sound off");
   };
   drawSound();
+  const eyeBtn = h("button.soundbtn", { on: { click: () => { colorblind.isOn = !colorblind.isOn; drawEye(); sound.play("tap"); } } }, "👁");
+  const drawEye = () => {
+    eyeBtn.classList.toggle("on", colorblind.isOn);
+    eyeBtn.title = `Colorblind mode ${colorblind.isOn ? "on" : "off"}`;
+    eyeBtn.setAttribute("aria-label", eyeBtn.title);
+  };
+  drawEye();
   const draw = () => {
     const withSaves = GAMES.filter((g) => saves.has(g.id));
     if (!withSaves.length) editing = false;
@@ -83,7 +91,7 @@ function library() {
   clear(app).append(h("div.screen.library",
     h("div", { style: { display: "flex", alignItems: "flex-end" } },
       h("h1.lib-title", { style: { flex: 1 } }, h("small", "Milo's Marvelous "), h("span", "Minigames")),
-      h("div", { style: { padding: "0 16px 12px", display: "flex", alignItems: "center", gap: "4px" } }, editBtn, soundBtn)),
+      h("div", { style: { padding: "0 16px 12px", display: "flex", alignItems: "center", gap: "4px" } }, editBtn, eyeBtn, soundBtn)),
     grid,
     h("div", { style: { textAlign: "center", padding: "8px 16px 24px" } }, clearBtn)));
 }
