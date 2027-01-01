@@ -1,5 +1,6 @@
 // Stack Fall view: drag sideways to move, tap to turn, drag down to drop
 // faster, flick down to drop at once. Arrow keys / space / C work too.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, bests, cap, plural } from "../core/store.js";
 import { drawBlock, blockColor } from "./blocks.js";
@@ -186,11 +187,11 @@ export default {
       });
 
       if (paused && !e.isOver) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · Score ${e.score} · Level ${S.level(e)}`),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: TINT, summary: `${cap(e.difficulty)} · Score ${e.score} · Level ${S.level(e)}`, rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { start(S.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+        });
       }
       stop?.();
       let sinceSave = 0;

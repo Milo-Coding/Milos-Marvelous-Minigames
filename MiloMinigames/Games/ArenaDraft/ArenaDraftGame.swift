@@ -72,10 +72,7 @@ final class ArenaDraftGame {
     }
 
     func pause() {
-        guard let engine, engine.phase == .battle else {
-            persist()
-            return
-        }
+        guard let engine, !engine.isOver else { return }
         isPaused = true
         persist()
     }

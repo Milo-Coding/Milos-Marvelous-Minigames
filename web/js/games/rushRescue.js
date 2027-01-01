@@ -1,5 +1,6 @@
 // Rush Rescue view: tap vehicles to drive them into Bays; passengers board
 // one every 0.17 s.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap } from "../core/store.js";
 import * as R from "./rushRescueEngine.js";
@@ -223,12 +224,11 @@ export default {
         h("div.hud", { style: { justifyContent: "flex-end" } }, countEl), lineEl, baysEl, boardEl));
       update();
       if (paused && !R.isFinished(e)) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: "var(--orange)" } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, summary(e)),
-          h("button.btn.prominent", { style: { background: "var(--orange)" }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { R.restart(engine); paused = false; endShown = false; persist(); render(); } } }, "Restart"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: "var(--orange)", summary: summary(e), rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { R.restart(engine); paused = false; endShown = false; persist(); render(); },
+        });
       }
       stopClock();
       timer = setInterval(step, BOARD_MS);

@@ -248,25 +248,8 @@ struct HeroDefenseView: View {
     // MARK: - Pause
 
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(style.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text(summary(engine))
-                    .foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(style.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: style.tint, summary: summary(engine), rules: style.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 

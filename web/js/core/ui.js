@@ -2,6 +2,9 @@
 // end cards and canvases.
 import { prefs, DIFFICULTIES, cap, bests } from "./store.js";
 
+/** Whether the player asked their device for less motion: cut shakes and particles. */
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** h("div.cls#id", {attrs, on:{click}}, ...children) */
 export function h(tag, attrs, ...children) {
   const [name, ...rest] = tag.split(/(?=[.#])/);
@@ -18,7 +21,10 @@ export function h(tag, attrs, ...children) {
     for (const [k, v] of Object.entries(attrs)) {
       if (v == null || v === false) continue;
       if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
-      else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+      else if (k === "style" && typeof v === "object") {
+        // CSS variables can't be set as properties.
+        for (const [p, x] of Object.entries(v)) if (p.startsWith("--")) el.style.setProperty(p, x); else el.style[p] = x;
+      }
       else if (k === "class") el.className += " " + v;
       else if (k === "text") el.textContent = v;
       else if (k === "html") el.innerHTML = v;

@@ -5,6 +5,12 @@ struct SudokuView: View {
     @State private var confirmDifficulty: SudokuDifficulty?
     @Environment(\.scenePhase) private var scenePhase
 
+    static let rules = """
+        Fill the grid so that every row, every column and every 3×3 box holds each digit from 1 to 9 once. Every puzzle has exactly one solution.
+
+        Tap a cell, then a digit. Turn on Notes to pencil in the digits a cell could still be.
+        """
+
     var body: some View {
         Group {
             if game.isGenerating {
@@ -18,15 +24,8 @@ struct SudokuView: View {
         .navigationTitle("Sudoku")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if game.canPause {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        game.isPaused ? game.resume() : game.pause()
-                    } label: {
-                        Label(game.isPaused ? "Resume" : "Pause",
-                              systemImage: game.isPaused ? "play.fill" : "pause.fill")
-                    }
-                }
+            if game.canPause && !game.isPaused {
+                ToolbarItem(placement: .topBarTrailing) { PauseButton { game.pause() } }
             }
             if game.engine != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -111,21 +110,17 @@ struct SudokuView: View {
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.secondary)
 
-            ZStack {
-                VStack(spacing: 16) {
-                    SudokuBoardView(engine: engine, selectedCell: game.selectedCell) { game.selectedCell = $0 }
-                    controls(engine)
-                }
-                .opacity(game.isPaused ? 0 : 1)
-                .allowsHitTesting(!game.isPaused)
-                .accessibilityHidden(game.isPaused)
-
-                if game.isPaused { pausedPanel }
-            }
+            SudokuBoardView(engine: engine, selectedCell: game.selectedCell) { game.selectedCell = $0 }
+            controls(engine)
             Spacer(minLength: 0)
         }
         .padding()
+        .accessibilityHidden(game.isPaused)
         .overlay {
+            if game.isPaused && game.canPause {
+                PauseMenu(tint: .blue, summary: "\(engine.difficulty.title) · \(engine.values.count { $0 != 0 }) of 81 filled", rules: Self.rules,
+                          onResume: game.resume, onRestart: game.restart, restartLosesRun: true)
+            }
             if engine.isFinished { winCard(engine) }
         }
     }
@@ -135,25 +130,6 @@ struct SudokuView: View {
             let seconds = Int(game.elapsed(at: context.date))
             Text(Self.format(seconds)).accessibilityLabel("Time \(Self.format(seconds))")
         }
-    }
-
-    private var pausedPanel: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "pause.circle.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            Text("Paused").font(.largeTitle.bold())
-            Button {
-                game.resume()
-            } label: {
-                Label("Resume", systemImage: "play.fill").font(.headline).frame(maxWidth: 200)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func controls(_ engine: SudokuEngine) -> some View {

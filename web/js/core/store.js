@@ -25,6 +25,9 @@ function remove(key) {
   } catch {}
 }
 
+/** Lasting progress that isn't a Save or a Best, such as levels passed. */
+export const data = { get, set };
+
 /** One in-progress game per Minigame. */
 export const saves = {
   save(gameID, value) { set("save." + gameID, value); },
@@ -36,6 +39,8 @@ export const saves = {
 /** The highest score per Minigame and difficulty. */
 export const bests = {
   best(gameID, difficulty) { return get(`${gameID}.best.${difficulty}`) ?? 0; },
+  /** The highest on any difficulty. */
+  top(gameID) { return Math.max(0, ...DIFFICULTIES.map((d) => this.best(gameID, d))); },
   /** Returns true when the score beats the old Best. */
   record(score, gameID, difficulty) {
     if (score <= this.best(gameID, difficulty)) return false;

@@ -2,6 +2,7 @@
 // Library never needs editing.
 import { h, clear, confirmDestructive } from "./core/ui.js";
 import { saves } from "./core/store.js";
+import { sound } from "./core/sound.js";
 import { GAMES } from "./registry.js";
 
 const app = document.getElementById("app");
@@ -19,11 +20,17 @@ function library() {
   const grid = h("div.grid");
   const editBtn = h("button.linkbtn", { on: { click: () => { editing = !editing; draw(); } } });
   const clearBtn = h("button.btn.danger", { on: { click: async () => {
-    if (await confirmDestructive("Clear all saves?", "Clear All", "Every game in progress will be deleted. Best scores are kept. This can't be undone.")) {
+    if (await confirmDestructive("Clear all saves?", "Clear All", "Every game in progress will be deleted. Best scores, levels and stars are kept. This can't be undone.")) {
       for (const g of GAMES) saves.delete(g.id);
       draw();
     }
   } } }, "Clear All Saves");
+  const soundBtn = h("button.soundbtn", { on: { click: () => { sound.isOn = !sound.isOn; drawSound(); sound.play("tap"); } } });
+  const drawSound = () => {
+    soundBtn.textContent = sound.isOn ? "🔊" : "🔇";
+    soundBtn.setAttribute("aria-label", sound.isOn ? "Sound on" : "Sound off");
+  };
+  drawSound();
   const draw = () => {
     const withSaves = GAMES.filter((g) => saves.has(g.id));
     if (!withSaves.length) editing = false;
@@ -36,12 +43,12 @@ function library() {
       const hasSave = saves.has(g.id);
       const card = h("a.gamecard", {
         href: "#/" + g.id,
-        "aria-label": hasSave ? `${g.title}, game in progress` : g.title,
+        "aria-label": [g.title, hasSave && "game in progress", g.progress?.(g.id)].filter(Boolean).join(", "),
         style: { color: "inherit", textDecoration: "none" },
       },
-      h("div.icon", g.icon),
-      h("div.name", g.title),
-      hasSave && h("div.badge", "Continue"),
+      h("img", { src: `cards/card-${g.id}.jpg`, alt: "", width: "600", height: "450", loading: "lazy" }),
+      h("div.info", h("div.name", g.title), h("div.detail", g.progress?.(g.id) ?? g.tagline)),
+      hasSave && h("div.badge", "▶︎ Continue"),
       hasSave && h("button.del", {
         "aria-label": `Delete ${g.title} game in progress`,
         on: { click: async (e) => {
@@ -72,10 +79,10 @@ function library() {
     }
   };
   draw();
-  clear(app).append(h("div.screen",
+  clear(app).append(h("div.screen.library",
     h("div", { style: { display: "flex", alignItems: "flex-end" } },
-      h("h1.lib-title", { style: { flex: 1 } }, "Milo's Marvelous Minigames"),
-      h("div", { style: { padding: "0 10px 8px" } }, editBtn)),
+      h("h1.lib-title", { style: { flex: 1 } }, h("small", "Milo's Marvelous "), h("span", "Minigames")),
+      h("div", { style: { padding: "0 16px 12px", display: "flex", alignItems: "center", gap: "4px" } }, editBtn, soundBtn)),
     grid,
     h("div", { style: { textAlign: "center", padding: "8px 16px 24px" } }, clearBtn)));
 }
@@ -101,7 +108,7 @@ async function openGame(id) {
     setActions(actions) {
       clear(right);
       for (const a of actions) {
-        right.append(h("button.linkbtn", { disabled: !!a.disabled, on: { click: a.onClick } }, a.label));
+        right.append(h("button.linkbtn", { disabled: !!a.disabled, "aria-label": a.label === "❚❚" ? "Pause" : null, on: { click: a.onClick } }, a.label));
       }
     },
     setFull(full) { root.classList.toggle("full", full); },

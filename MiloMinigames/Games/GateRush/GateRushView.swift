@@ -10,6 +10,8 @@ struct GateRushView: View {
 
     static let tint = Color.blue
 
+    static let rules = "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes: if it reaches you, it takes half your squad, and at least 20 shooters. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -17,7 +19,7 @@ struct GateRushView: View {
             } else {
                 PuzzleSetupView(
                     gameID: GateRushGame.gameID,
-                    rules: "Lead a squad of shooters up an endless road. Drag anywhere to steer left and right; the squad fires on its own. Sliding gates add to, take from, multiply or divide your squad: aim for the green ones. Shoot crates open for upgrades: faster fire, more damage, wider spread, a shield or more shooters. Enemies that reach you take shooters away, and every few waves a boss comes: if it reaches you, it takes half your squad, and at least 20 shooters. The run ends when your squad is gone. Score is meters run plus points for what you shoot down. Harder difficulties scroll faster and have tougher enemies.\n\n" + bestScoresLine(GateRushGame.gameID),
+                    rules: Self.rules + "\n\n" + bestScoresLine(GateRushGame.gameID),
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Squad \($0.squad)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -179,25 +181,8 @@ struct GateRushView: View {
     // MARK: - Pause
 
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · Score \(engine.score) · Squad \(engine.squad)")
-                    .foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · Score \(engine.score) · Squad \(engine.squad)", rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 

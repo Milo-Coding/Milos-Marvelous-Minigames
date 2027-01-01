@@ -190,7 +190,7 @@ struct MillsTests {
 @MainActor
 struct MillsDrawOfferSessionTests {
     private func session(_ store: SaveStore) -> TwoPlayerSession<MillsEngine> {
-        TwoPlayerSession(gameID: MillsView.gameID, store: store, aiDelay: .zero) { e, level, seed in
+        TwoPlayerSession(gameID: "mills", store: store, aiDelay: .zero) { e, level, seed in
             MillsAI.move(in: e, level: level, seed: seed)
         }
     }
@@ -214,7 +214,7 @@ struct MillsDrawOfferSessionTests {
         #expect(reopened.engine == offered)
         reopened.update { $0.answerDrawOffer(accept: true) }
         #expect(reopened.resultTitle == "It's a Draw")
-        #expect(!store.hasSave(for: MillsView.gameID))
+        #expect(!store.hasSave(for: "mills"))
     }
 
     @Test func computerWaitsForTheAnswerThenPlays() async throws {

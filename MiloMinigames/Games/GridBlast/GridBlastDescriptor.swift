@@ -3,8 +3,8 @@ import SwiftUI
 struct GridBlastDescriptor: MinigameDescriptor {
     let id = GridBlastGame.gameID
     let title = "Grid Blast"
-    let iconSystemName = "square.grid.3x3.fill"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Fit pieces, clear lines"
+    var progress: String? { bestProgress() }
 
     func makeView() -> AnyView { AnyView(GridBlastView()) }
 }

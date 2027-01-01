@@ -5,6 +5,7 @@ struct WordGuessView: View {
     typealias Mark = Engine.Mark
 
     @State private var game = WordGuessGame()
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.dismiss) private var dismiss
 
@@ -26,6 +27,8 @@ struct WordGuessView: View {
         }
     }
 
+    static let rules = "Find the hidden word in 6 tries. Each guess must be a real word. Green letters are in the right spot, yellow letters are in the word but in another spot, and gray letters aren't in the word. Easy words have 4 letters, Medium 5 and Hard 6."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -33,7 +36,7 @@ struct WordGuessView: View {
             } else {
                 PuzzleSetupView(
                     gameID: WordGuessGame.gameID,
-                    rules: "Find the hidden word in 6 tries. Each guess must be a real word. Green letters are in the right spot, yellow letters are in the word but in another spot, and gray letters aren't in the word. Easy words have 4 letters, Medium 5 and Hard 6.\n\n" + statsLine,
+                    rules: Self.rules + "\n\n" + statsLine,
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.length) letters · Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -43,6 +46,8 @@ struct WordGuessView: View {
         }
         .navigationTitle("Word Guess")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isOver } ?? false, tint: .green,
+                   summary: game.engine.map { "Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" } ?? "", rules: Self.rules, onRestart: { if let d = game.engine?.difficulty { game.newGame(d) } }, restartLosesRun: true)
         .toolbar {
             if game.engine != nil {
                 Button("New Game") {

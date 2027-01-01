@@ -3,8 +3,7 @@ import SwiftUI
 struct CatHatchDescriptor: MinigameDescriptor {
     let id = CatHatchGame.gameID
     let title = "Cat Hatch"
-    let iconSystemName = "cat.fill"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Cats go home"
 
     func makeView() -> AnyView { AnyView(CatHatchView()) }
 }

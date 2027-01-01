@@ -4,7 +4,6 @@ struct CatHatchView: View {
     @State private var game = CatHatchGame()
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
     static let paints: [Color] = [
         Color(red: 0.93, green: 0.33, blue: 0.36),
@@ -123,26 +122,9 @@ struct CatHatchView: View {
         .animation(.spring(duration: 0.5, bounce: 0.4), value: engine.isFinished)
     }
 
-    /// Covers the board so a paused game can't be studied.
     private func pauseCard(_ engine: CatHatchEngine) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(.purple)
-            Text("Paused").font(.largeTitle.bold())
-            Text(summary(engine)).foregroundStyle(.secondary)
-            Button("Resume") { withAnimation { game.resume() } }
-                .buttonStyle(.borderedProminent)
-                .tint(.purple)
-                .font(.headline)
-            Button("Restart") { withAnimation { game.restart() } }
-                .buttonStyle(.bordered)
-                .tint(.purple)
-            Button("Quit to Library") {
-                game.persist()
-                dismiss()
-            }
-        }
-        .padding(32)
-        .transition(.opacity)
+        PauseMenu(tint: .purple, summary: summary(engine), rules: Self.rules,
+                  onResume: game.resume, onRestart: game.restart)
     }
 
     private func endCard(_ engine: CatHatchEngine) -> some View {

@@ -1,25 +1,39 @@
 // The single place games are registered. Order here is the order in the Library.
+import { bests, plural } from "./core/store.js";
+import { levels } from "./core/levels.js";
+
+// How far the player has come, for the card; the tagline shows before there is
+// any progress.
+const best = (unit) => (id) => {
+  const top = bests.top(id);
+  return top ? "Best " + (unit ? plural(top, unit) : top.toLocaleString()) : null;
+};
+const levelsDone = (id) => {
+  const p = levels.load(id), newest = levels.newest(p);
+  return newest > 1 ? `Level ${newest} · ${levels.totalStars(p)} ★` : null;
+};
+
 export const GAMES = [
-  { id: "sudoku", title: "Sudoku", icon: "🔢", load: () => import("./games/sudoku.js") },
-  { id: "matchThree", title: "Match Three", icon: "💎", load: () => import("./games/matchThree.js") },
-  { id: "dotsAndBoxes", title: "Dots and Boxes", icon: "⬚", load: () => import("./games/dotsAndBoxes.js") },
-  { id: "ticTacToe", title: "Tic Tac Toe", icon: "#️⃣", load: () => import("./games/ticTacToe.js") },
-  { id: "fourInARow", title: "Four in a Row", icon: "🔴", load: () => import("./games/fourInARow.js") },
-  { id: "mills", title: "Mills", icon: "⚪️", load: () => import("./games/mills.js") },
-  { id: "grillSort", title: "Grill Sort", icon: "🔥", load: () => import("./games/grillSort.js") },
-  { id: "antArt", title: "Ant Art", icon: "🐜", load: () => import("./games/antArt.js") },
-  { id: "jamBuster", title: "Jam Buster", icon: "🚗", load: () => import("./games/jamBuster.js") },
-  { id: "paintSort", title: "Paint Sort", icon: "🧪", load: () => import("./games/paintSort.js") },
-  { id: "gridBlast", title: "Grid Blast", icon: "🟦", load: () => import("./games/gridBlast.js") },
-  { id: "stackFall", title: "Stack Fall", icon: "🧱", load: () => import("./games/stackFall.js") },
-  { id: "sandFall", title: "Sand Fall", icon: "⏳", load: () => import("./games/sandFall.js") },
-  { id: "wordGuess", title: "Word Guess", icon: "🔤", load: () => import("./games/wordGuess.js") },
-  { id: "gateRush", title: "Gate Rush", icon: "🏃", load: () => import("./games/gateRush.js") },
-  { id: "bowRider", title: "Bow Rider", icon: "🏹", load: () => import("./games/bowRider.js") },
-  { id: "iceSurvive", title: "Ice Survive", icon: "❄️", load: () => import("./games/iceSurvive.js") },
-  { id: "arenaDraft", title: "Arena Draft", icon: "⚔️", load: () => import("./games/arenaDraft.js") },
-  { id: "rushRescue", title: "Rush Rescue", icon: "🚌", load: () => import("./games/rushRescue.js") },
-  { id: "catHatch", title: "Cat Hatch", icon: "🐱", load: () => import("./games/catHatch.js") },
-  { id: "rollingFort", title: "Rolling Fort", icon: "🏰", load: () => import("./games/rollingFort.js") },
-  { id: "coinBounce", title: "Coin Bounce", icon: "🪙", load: () => import("./games/coinBounce.js") },
+  { id: "sudoku", title: "Sudoku", tagline: "Nine of everything", load: () => import("./games/sudoku.js") },
+  { id: "matchThree", title: "Match Three", tagline: "Swap, match, cascade", load: () => import("./games/matchThree.js") },
+  { id: "dotsAndBoxes", title: "Dots and Boxes", tagline: "Close boxes, go again", load: () => import("./games/dotsAndBoxes.js") },
+  { id: "ticTacToe", title: "Tic Tac Toe", tagline: "Three in a row", load: () => import("./games/ticTacToe.js") },
+  { id: "fourInARow", title: "Four in a Row", tagline: "Drop four in a line", load: () => import("./games/fourInARow.js") },
+  { id: "mills", title: "Mills", tagline: "Line up, take a piece", load: () => import("./games/mills.js") },
+  { id: "grillSort", title: "Grill Sort", tagline: "Sort dinner in time", load: () => import("./games/grillSort.js") },
+  { id: "antArt", title: "Ant Art", tagline: "Peel pictures, ant by ant", load: () => import("./games/antArt.js") },
+  { id: "jamBuster", title: "Jam Buster", tagline: "Unjam the lot", progress: levelsDone, load: () => import("./games/jamBuster.js") },
+  { id: "paintSort", title: "Paint Sort", tagline: "One color per vial", load: () => import("./games/paintSort.js") },
+  { id: "gridBlast", title: "Grid Blast", tagline: "Fit pieces, clear lines", progress: best(), load: () => import("./games/gridBlast.js") },
+  { id: "stackFall", title: "Stack Fall", tagline: "Stack tidy, fall fast", progress: best(), load: () => import("./games/stackFall.js") },
+  { id: "sandFall", title: "Sand Fall", tagline: "Blocks that crumble", progress: best(), load: () => import("./games/sandFall.js") },
+  { id: "wordGuess", title: "Word Guess", tagline: "Six tries, one word", load: () => import("./games/wordGuess.js") },
+  { id: "gateRush", title: "Gate Rush", tagline: "Grow the squad", progress: best(), load: () => import("./games/gateRush.js") },
+  { id: "bowRider", title: "Bow Rider", tagline: "Ride out, defend", progress: best("wave"), load: () => import("./games/bowRider.js") },
+  { id: "iceSurvive", title: "Ice Survive", tagline: "Last the winter", progress: best("night"), load: () => import("./games/iceSurvive.js") },
+  { id: "arenaDraft", title: "Arena Draft", tagline: "Draft an army", progress: best("win"), load: () => import("./games/arenaDraft.js") },
+  { id: "rushRescue", title: "Rush Rescue", tagline: "Everyone on board", load: () => import("./games/rushRescue.js") },
+  { id: "catHatch", title: "Cat Hatch", tagline: "Cats go home", load: () => import("./games/catHatch.js") },
+  { id: "rollingFort", title: "Rolling Fort", tagline: "Build it, roll it", progress: best("meter"), load: () => import("./games/rollingFort.js") },
+  { id: "coinBounce", title: "Coin Bounce", tagline: "Bounce to a fortune", load: () => import("./games/coinBounce.js") },
 ];

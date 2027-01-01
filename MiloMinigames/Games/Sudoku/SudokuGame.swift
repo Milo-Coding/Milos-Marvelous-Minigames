@@ -72,6 +72,13 @@ final class SudokuGame {
         start(save.engine, elapsed: save.elapsed, paused: save.pausedByUser)
     }
 
+    /// The same puzzle from the beginning, clock included.
+    func restart() {
+        guard let engine else { return }
+        start(SudokuEngine(difficulty: engine.difficulty, givens: engine.givens, solution: engine.solution), elapsed: 0, paused: false)
+        persist()
+    }
+
     private func start(_ engine: SudokuEngine, elapsed: TimeInterval, paused: Bool) {
         self.engine = engine
         selectedCell = engine.values.firstIndex(of: 0)

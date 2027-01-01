@@ -4,8 +4,8 @@ struct BowRiderDescriptor: MinigameDescriptor {
     static let gameID = "bowRider"
     let id = Self.gameID
     let title = "Bow Rider"
-    let iconSystemName = "figure.equestrian.sports"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Ride out, defend"
+    var progress: String? { bestProgress("wave") }
 
     static let style = HeroDefenseStyle(
         gameID: gameID,

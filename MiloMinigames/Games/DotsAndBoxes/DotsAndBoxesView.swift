@@ -9,6 +9,7 @@ struct DotsAndBoxesView: View {
     @State private var level: DotsAndBoxesAILevel = .medium
     @AppStorage("dotsAndBoxes.firstMove") private var firstMove: FirstMove = .first
     @AppStorage("dotsAndBoxes.flipBoard") private var flipEachTurn = false
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,6 +17,8 @@ struct DotsAndBoxesView: View {
     static func color(ofSeat seat: Int, in game: DotsAndBoxesGame) -> Color {
         PlayerColors.of(player: game.player(ofSeat: seat))
     }
+
+    static let rules = "Take turns drawing a line between two dots. Close a box to claim it and go again. Most boxes wins."
 
     var body: some View {
         Group {
@@ -27,6 +30,9 @@ struct DotsAndBoxesView: View {
         }
         .navigationTitle("Dots and Boxes")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } ?? false, tint: .blue,
+                   summary: game.engine.map { "\($0.score(of: game.player1Seat)) – \($0.score(of: 1 - game.player1Seat))" } ?? "",
+                   rules: Self.rules, onRestart: restart, restartLosesRun: true)
         .toolbar {
             if game.engine != nil {
                 Button("New Game") {
@@ -66,6 +72,12 @@ struct DotsAndBoxesView: View {
         guard useCustomSize else { return (DotsAndBoxesGame.standardSize, DotsAndBoxesGame.standardSize) }
         return (min(max(customRows, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxRows),
                 min(max(customCols, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxCols))
+    }
+
+    /// A new game with the same settings.
+    private func restart() {
+        guard let engine = game.engine else { return }
+        game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent, firstMove: game.firstMove)
     }
 
     private var setup: some View {
@@ -130,7 +142,7 @@ struct DotsAndBoxesView: View {
                         .frame(maxWidth: .infinity)
                 }
             } footer: {
-                Text("Take turns drawing a line between two dots. Close a box to claim it and go again. Most boxes wins.")
+                Text(Self.rules)
             }
         }
         .confirmationDialog("Abandon saved game?", isPresented: Binding(
@@ -223,7 +235,7 @@ struct DotsAndBoxesView: View {
         return VStack(spacing: 12) {
             Text(title).font(.largeTitle.bold())
             Text("\(engine.score(of: game.player1Seat)) – \(engine.score(of: 1 - game.player1Seat))").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent, firstMove: game.firstMove) }
+            Button("Play Again", action: restart)
                 .buttonStyle(.borderedProminent)
             Button("Change Settings") { game.abandon() }
         }

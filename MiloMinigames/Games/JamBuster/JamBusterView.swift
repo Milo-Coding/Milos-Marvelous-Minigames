@@ -2,37 +2,37 @@ import SwiftUI
 
 struct JamBusterView: View {
     @State private var game = JamBusterGame()
-    @State private var confirmAbandon = false
+    @State private var isPaused = false
+    /// The result waits for the last car to drive off.
+    @State private var showsResult = false
     @Environment(\.scenePhase) private var scenePhase
 
     static let paints: [Color] = [.red, .blue, .green, .orange, .purple, .teal, .pink, .yellow]
+    static let tint = Color(red: 0.90, green: 0.30, blue: 0.24)
+    static let rules = """
+        Every vehicle points one way. Tap one to drive it straight off the board. If something is in its way, it bumps and you lose a heart.
+
+        Clear every vehicle before your hearts run out. Three hearts left earns three stars, two earns two, and one earns one.
+
+        Every fifth level is a Challenge: you get a single heart, so look before you tap. Clear it for all three stars.
+        """
 
     var body: some View {
         Group {
             if let engine = game.engine {
                 playing(engine)
             } else {
-                PuzzleSetupView(
-                    gameID: JamBusterGame.gameID,
-                    rules: "Every car points one way. Tap a car to drive it straight off the board. If something's in its way it bumps and you lose a heart. Clear every car before you lose all 3 hearts.",
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.cleared)/\($0.total) out · \($0.hearts) hearts" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
+                LevelPathView(tint: Self.tint, progress: game.progress, rules: Self.rules,
+                              saved: game.pendingSave.map { ($0.level, Self.summary($0)) },
+                              onResume: game.resumeSave, onPlay: play, onSkip: game.skip)
             }
         }
-        .navigationTitle("Jam Buster")
+        .navigationTitle(game.engine.map { LevelCurve.isChallenge($0.level) ? "Challenge \($0.level)" : "Level \($0.level)" } ?? "Jam Buster")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if game.engine != nil {
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
+            if let engine = game.engine, !engine.isFinished, !isPaused {
+                PauseButton { isPaused = true }
             }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
         }
         .onAppear { game.loadSave() }
         .onDisappear { game.persist() }
@@ -41,11 +41,27 @@ struct JamBusterView: View {
         }
     }
 
+    private func play(_ level: Int) {
+        showsResult = false
+        isPaused = false
+        game.play(level)
+    }
+
+    private func showLevels() {
+        showsResult = false
+        isPaused = false
+        game.showLevels()
+    }
+
+    private static func summary(_ e: JamBusterEngine) -> String {
+        "\(e.cleared)/\(e.total) out · \(e.hearts) heart\(e.hearts == 1 ? "" : "s")"
+    }
+
     private func playing(_ engine: JamBusterEngine) -> some View {
-        VStack(spacing: 16) {
-            HStack {
+        VStack(spacing: 20) {
+            HStack(spacing: 14) {
                 HStack(spacing: 4) {
-                    ForEach(0..<JamBusterEngine.startingHearts, id: \.self) { i in
+                    ForEach(0..<engine.startingHearts, id: \.self) { i in
                         Image(systemName: i < engine.hearts ? "heart.fill" : "heart")
                             .foregroundStyle(.red)
                             .symbolEffect(.bounce, value: engine.hearts)
@@ -54,33 +70,48 @@ struct JamBusterView: View {
                 .font(.title2)
                 .accessibilityElement()
                 .accessibilityLabel("\(engine.hearts) hearts left")
-                Spacer()
-                Text("\(engine.cleared)/\(engine.total) out")
-                    .font(.title2.bold().monospacedDigit())
+                ProgressView(value: Double(engine.cleared), total: Double(engine.total))
+                    .tint(Self.tint)
+                    .scaleEffect(y: 2.5)
+                    .animation(.spring, value: engine.cleared)
+                Text("\(engine.cleared)/\(engine.total)")
+                    .font(.system(.title3, design: .rounded, weight: .bold).monospacedDigit())
                     .contentTransition(.numericText())
+                    .accessibilityLabel("\(engine.cleared) of \(engine.total) out")
             }
+            Spacer(minLength: 0)
             JamBusterBoard(game: game, engine: engine)
+                // A new board, or a replay, never animates from the old one.
+                .id(game.boardID)
             Spacer(minLength: 0)
         }
         .padding()
+        .background { LinearGradient(colors: [Self.tint.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         .sensoryFeedback(.error, trigger: game.lastBump)
         .sensoryFeedback(.impact(weight: .light), trigger: engine.cleared)
         .overlay {
-            if engine.isFinished { endCard(engine) }
+            if isPaused && !engine.isFinished {
+                PauseMenu(tint: Self.tint, summary: Self.summary(engine), rules: Self.rules,
+                          onResume: { isPaused = false }, onRestart: { play(engine.level) }, onLevels: showLevels)
+            } else if showsResult && engine.isFinished {
+                result(engine)
+            }
+        }
+        .task(id: engine.isFinished) {
+            guard engine.isFinished else { showsResult = false; return }
+            try? await Task.sleep(for: .seconds(0.55))
+            if !Task.isCancelled { withAnimation { showsResult = true } }
         }
     }
 
-    private func endCard(_ engine: JamBusterEngine) -> some View {
-        VStack(spacing: 12) {
-            Text(engine.isWon ? "Jam Busted!" : "Out of Hearts").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(engine.cleared)/\(engine.total) out").foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
-            Button("Change Difficulty") { game.abandon() }
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
+    private func result(_ engine: JamBusterEngine) -> some View {
+        let bumps = engine.startingHearts - engine.hearts
+        let detail = engine.isLost ? "\(engine.vehicles.count) still stuck" : bumps == 0 ? "Not a single bump!" : "\(bumps) bump\(bumps == 1 ? "" : "s")"
+        return LevelResultCard(
+            tint: Self.tint, level: engine.level, stars: engine.stars, title: engine.isWon ? "Jam Busted!" : "Out of Hearts", detail: detail,
+            canSkip: game.progress.canSkip && engine.level == game.progress.newest,
+            onNext: { play(engine.level + 1) }, onReplay: { play(engine.level) }, onLevels: showLevels,
+            onSkip: { game.skip(); play(engine.level + 1) })
     }
 }
 
@@ -91,6 +122,7 @@ struct JamBusterBoard: View {
     let game: JamBusterGame
     let engine: JamBusterEngine
     @State private var effects: [JamEffect] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -124,10 +156,20 @@ struct JamBusterBoard: View {
             show(.exhaust, at: (v.row, v.col), cellsAhead: -0.4, d)
         }
         withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
+        if engine.blocker(of: v) != nil {
+            Task {
+                try? await Task.sleep(for: .seconds(Self.lungeTime))
+                Sound.bump.play()
+            }
+        } else {
+            Sound.whoosh.play()
+            Sound.pop(game.run).play()
+        }
     }
 
     /// Shows an effect some way ahead of a cell's middle, then clears it away.
     private func show(_ kind: JamEffect.Kind, at c: (row: Int, col: Int), cellsAhead n: CGFloat, _ d: (dr: Int, dc: Int)) {
+        guard !reduceMotion else { return }
         let effect = JamEffect(kind: kind, x: CGFloat(c.col) + 0.5 + CGFloat(d.dc) * n, y: CGFloat(c.row) + 0.5 + CGFloat(d.dr) * n, step: d)
         effects.append(effect)
         Task {
@@ -159,6 +201,7 @@ struct VehicleView: View {
     let bump: JamBusterGame.Bump?
     @State private var lunges = 0
     @State private var hits = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var horizontal: Bool { vehicle.direction == .left || vehicle.direction == .right }
 
@@ -168,7 +211,7 @@ struct VehicleView: View {
         JamVehicleArt(vehicle, color: JamBusterView.paints[vehicle.paint % JamBusterView.paints.count])
             .padding(cell * 0.05)
             .frame(width: horizontal ? long : cell, height: horizontal ? cell : long)
-            .modifier(Shake(distance: cell * 0.08, horizontal: horizontal, animatableData: CGFloat(hits)))
+            .modifier(Shake(distance: reduceMotion ? 0 : cell * 0.08, horizontal: horizontal, animatableData: CGFloat(hits)))
             .animation(.linear(duration: 0.3).delay(JamBusterBoard.lungeTime), value: hits)
             .keyframeAnimator(initialValue: 0.0, trigger: lunges) { view, t in
                 view.offset(x: CGFloat(d.dc) * reach * t, y: CGFloat(d.dr) * reach * t)

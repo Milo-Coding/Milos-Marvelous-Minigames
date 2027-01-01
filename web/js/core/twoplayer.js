@@ -7,6 +7,7 @@
 //   currentPlayer(s), isFinished(s), winner(s) (seat or null),
 //   hasStarted(s), isAwaitingDecision?(s), ai(state, level, rng) -> move.
 // Seat 0 always moves first; who sits in which seat is the session's business.
+import { pauseAction } from "./menus.js";
 import { h, clear, section, segmented, toggle, confirmDestructive, overlayCard } from "./ui.js";
 import { saves, prefs, cap } from "./store.js";
 import { makeRng } from "./rng.js";
@@ -214,10 +215,14 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
 
   function playing() {
     const s = session.state;
-    ctx.setActions([{ label: "New Game", onClick: async () => {
-      if (needsConfirmation() && !(await confirmDestructive("Abandon current game?", "Abandon Game", abandonMessage))) return;
-      abandon();
-    } }]);
+    const again = () => { const now = session.state; session.makeNext = session.again?.(now); newGame(session.opponent, session.firstMove); };
+    ctx.setActions([
+      !E.isFinished(s) && pauseAction({ canPause: () => !!session.state && !E.isFinished(session.state), summary: () => progress(session.state), rules, onRestart: again, restartLosesRun: true }),
+      { label: "New Game", onClick: async () => {
+        if (needsConfirmation() && !(await confirmDestructive("Abandon current game?", "Abandon Game", abandonMessage))) return;
+        abandon();
+      } },
+    ].filter(Boolean));
     if (!playView) {
       const chips = h("div.chips");
       const statusEl = h("div.status");
@@ -241,7 +246,7 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
       v.endCard = overlayCard(root,
         h("h2", resultTitle()),
         endExtra?.(s),
-        h("button.btn.prominent", { on: { click: () => { session.makeNext = session.again?.(s); newGame(session.opponent, session.firstMove); } } }, "Play Again"),
+        h("button.btn.prominent", { on: { click: again } }, "Play Again"),
         h("button.btn", { on: { click: abandon } }, "Change Settings"));
       v.endCard.classList.add("clear");
     }

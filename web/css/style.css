@@ -69,27 +69,100 @@ button { font: inherit; color: inherit; }
 .content.full { padding: 0; display: flex; flex-direction: column; }
 
 /* Library */
-.lib-title { font-size: 30px; font-weight: 800; margin: calc(var(--safe-top) + 18px) 16px 6px; line-height: 1.1; }
-.lib-sub { color: var(--text2); margin: 0 16px 6px; font-size: 14px; }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 16px calc(var(--safe-bottom) + 24px); }
+.screen.library::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(light-dark(#ede0ff, #290f57), light-dark(#faf2fc, #0d0521));
+}
+.lib-title {
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-weight: 900; font-size: 42px; line-height: 1;
+  margin: calc(var(--safe-top) + 18px) 16px 6px;
+}
+.lib-title small { display: block; font-size: 20px; font-weight: 700; color: var(--text2); }
+.lib-title span { background: linear-gradient(90deg, #ff3ea5, #7a47f2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.soundbtn { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--fill); font-size: 20px; cursor: pointer; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 16px; padding: 12px 16px calc(var(--safe-bottom) + 24px); }
 .gamecard {
-  position: relative; border: 0; background: var(--fill); border-radius: 16px; min-height: 124px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-  cursor: pointer; padding: 12px 8px; transition: transform .12s;
+  position: relative; background: var(--card); border-radius: 20px; overflow: hidden; cursor: pointer;
+  box-shadow: 0 4px 0 rgba(0,0,0,.22), inset 0 0 0 1px rgba(128,128,128,.15); transition: transform .12s;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.gamecard:active { transform: scale(0.96); }
-.gamecard .icon { font-size: 40px; line-height: 1; }
-.gamecard .name { font-weight: 600; text-align: center; }
+.gamecard:active { transform: scale(0.95); }
+.gamecard img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.gamecard .info { padding: 8px 12px 10px; }
+.gamecard .name { font-weight: 700; }
+.gamecard .detail { font-size: 12px; font-weight: 500; color: var(--text2); }
+.gamecard .name, .gamecard .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gamecard .badge {
-  position: absolute; top: 8px; right: 8px; background: var(--green); color: #fff; font-size: 11px; font-weight: 700;
-  padding: 3px 8px; border-radius: 99px;
+  position: absolute; top: 8px; right: 8px; background: #1f8f3d; color: #fff; font-size: 11px; font-weight: 800;
+  padding: 4px 9px; border-radius: 99px; box-shadow: 0 1px 3px rgba(0,0,0,.35);
 }
 .gamecard .del {
-  position: absolute; top: 6px; left: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0;
-  background: var(--fill2); color: var(--text2); font-size: 14px; cursor: pointer; display: none;
+  position: absolute; top: 6px; left: 6px; width: 30px; height: 30px; border-radius: 50%; border: 0;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 14px; cursor: pointer; display: none;
 }
 .grid.editing .gamecard .del { display: block; }
+
+/* Pause menus and results */
+.toy {
+  --base: var(--card); width: 100%; min-height: 48px; border: 0; border-radius: 16px; padding: 8px 16px; cursor: pointer; color: var(--text);
+  background: var(--base); font: 700 17px ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  box-shadow: 0 3px 0 light-dark(#c7c7cc, #48484a), inset 0 0 0 1px rgba(128,128,128,.15); margin-bottom: 3px;
+}
+.toy.main {
+  color: #fff; text-shadow: 0 1px rgba(0,0,0,.25); margin-bottom: 5px;
+  background: linear-gradient(color-mix(in srgb, var(--tint, var(--accent)) 88%, #fff), color-mix(in srgb, var(--tint, var(--accent)) 94%, #000));
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--tint, var(--accent)) 62%, #000);
+}
+.toy:active { transform: translateY(3px); box-shadow: none; }
+.toy small { display: block; font-size: 12px; font-weight: 500; opacity: .9; }
+.toycard {
+  background: light-dark(#f2f2f7, #1c1c1e); border-radius: 28px; padding: 24px; width: 100%; max-width: 340px; margin: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3);
+  animation: pop .25s;
+}
+.toycard .toy.plain { --base: light-dark(#fff, #2c2c2e); }
+.toycard h2 { margin: 0; font: 800 32px/1.1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+.toycard p { margin: 0 0 6px; color: var(--text2); }
+.toycard > small { font-weight: 700; color: var(--text2); }
+.pause {
+  position: fixed; inset: 0; z-index: 40; display: flex; padding: 20px; overflow: auto; animation: fade .2s;
+  background: linear-gradient(color-mix(in srgb, var(--tint) 28%, transparent), color-mix(in srgb, var(--tint) 6%, transparent)), var(--bg);
+}
+.dialog p { white-space: pre-line; max-height: 60vh; overflow: auto; }
+.bigstars { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.bigstars i { font-style: normal; font-size: 52px; line-height: 1; color: light-dark(#d1d1d6, #48484a); }
+.bigstars i:nth-child(2) { font-size: 68px; margin-top: -8px; }
+.bigstars i.on { color: #ffb300; text-shadow: 0 0 12px rgba(255,149,0,.6); animation: land .35s cubic-bezier(.3,1.6,.6,1); }
+@keyframes land { from { transform: scale(2.4); opacity: 0; } }
+
+/* Level path */
+.levels { flex: 1; display: flex; flex-direction: column; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  background: linear-gradient(color-mix(in srgb, var(--tint) 35%, transparent), color-mix(in srgb, var(--tint) 8%, transparent)); }
+.levelbar, .levelfoot { position: sticky; z-index: 10; background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.levelbar { top: var(--topbar, 48px); display: flex; justify-content: space-between; align-items: center; padding: 4px 16px; }
+.levelbar .linkbtn { color: var(--text); font-weight: 600; }
+.levelfoot { bottom: 0; padding: 12px 20px calc(var(--safe-bottom) + 12px); display: flex; flex-direction: column; gap: 8px; }
+.path { position: relative; }
+.node { position: absolute; transform: translate(-50%, -31px); display: flex; flex-direction: column; align-items: center; width: 84px; height: 88px; padding: 0; border: 0; background: none; cursor: pointer; --c: var(--tint); }
+.node.challenge { --c: #ff9500; }
+.node.locked { --c: #b9b9c0; cursor: default; }
+.node .face {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; width: 62px; height: 62px; border-radius: 50%;
+  background: linear-gradient(color-mix(in srgb, var(--c) 75%, #fff), var(--c)); border: 2px solid rgba(255,255,255,.7);
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--c) 65%, #000); color: #fff; font-size: 24px; font-weight: 800; line-height: 1; text-shadow: 0 1.5px rgba(0,0,0,.35);
+}
+/* A Challenge stands out by shape too. */
+.node.challenge .face { border-radius: 16px; transform: rotate(0deg) scale(1.05); font-size: 20px; }
+.node .face small { font-size: 13px; line-height: 1.1; }
+.node:not(.locked):active .face { transform: scale(.92); }
+.node.newest::before { content: ""; position: absolute; left: 50%; top: 31px; width: 76px; height: 76px; margin: -38px; border-radius: 50%; background: color-mix(in srgb, var(--c) 35%, transparent); z-index: -1; animation: pulse .9s ease-in-out infinite alternate; }
+.node.newest { z-index: 1; }
+@keyframes pulse { from { transform: scale(.95); } to { transform: scale(1.18); } }
+.stars { display: block; margin-top: -3px; position: relative; letter-spacing: 1px; }
+.stars i { font-style: normal; font-size: 17px; color: #c7c7cc; text-shadow: 0 1px 1px rgba(0,0,0,.55); }
+.stars i.on { color: #ffcc00; }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
 
 /* Forms (setup screens) */
 .form { display: flex; flex-direction: column; gap: 22px; padding-top: 8px; }

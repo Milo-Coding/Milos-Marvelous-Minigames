@@ -3,8 +3,7 @@ import SwiftUI
 struct WordGuessDescriptor: MinigameDescriptor {
     let id = WordGuessGame.gameID
     let title = "Word Guess"
-    let iconSystemName = "character.textbox"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Six tries, one word"
 
     func makeView() -> AnyView { AnyView(WordGuessView()) }
 }

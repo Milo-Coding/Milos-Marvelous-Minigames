@@ -3,8 +3,7 @@ import SwiftUI
 struct RushRescueDescriptor: MinigameDescriptor {
     let id = RushRescueGame.gameID
     let title = "Rush Rescue"
-    let iconSystemName = "bus.fill"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Everyone on board"
 
     func makeView() -> AnyView { AnyView(RushRescueView()) }
 }

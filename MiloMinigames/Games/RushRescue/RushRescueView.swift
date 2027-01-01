@@ -4,7 +4,6 @@ struct RushRescueView: View {
     @State private var game = RushRescueGame()
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
     static let paints: [Color] = [
         Color(red: 0.90, green: 0.22, blue: 0.21),
@@ -16,6 +15,8 @@ struct RushRescueView: View {
 
     static func paint(_ color: Int) -> Color { paints[color % paints.count] }
 
+    static let rules = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -25,7 +26,7 @@ struct RushRescueView: View {
             } else {
                 PuzzleSetupView(
                     gameID: RushRescueGame.gameID,
-                    rules: "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over.",
+                    rules: Self.rules,
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.rescued)/\($0.totalPassengers) rescued" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -80,27 +81,9 @@ struct RushRescueView: View {
             .animation(.spring(duration: 0.5, bounce: 0.4), value: engine.isFinished && game.riders.isEmpty)
     }
 
-    /// Covers the board so a paused game can't be studied.
     private func pauseCard(_ engine: RushRescueEngine) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(.orange)
-            Text("Paused").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(engine.rescued)/\(engine.totalPassengers) rescued")
-                .foregroundStyle(.secondary)
-            Button("Resume") { withAnimation { game.resume() } }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .font(.headline)
-            Button("Restart") { withAnimation { game.restart() } }
-                .buttonStyle(.bordered)
-                .tint(.orange)
-            Button("Quit to Library") {
-                game.persist()
-                dismiss()
-            }
-        }
-        .padding(32)
-        .transition(.opacity)
+        PauseMenu(tint: .orange, summary: "\(engine.difficulty.title) · \(engine.rescued)/\(engine.totalPassengers) rescued", rules: Self.rules,
+                  onResume: game.resume, onRestart: game.restart)
     }
 
     private func endCard(_ engine: RushRescueEngine) -> some View {

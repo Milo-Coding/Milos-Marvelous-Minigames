@@ -311,24 +311,8 @@ struct RollingFortView: View {
     }
 
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(engine.score) m · \(engine.floorCount) floor\(engine.floorCount == 1 ? "" : "s")").foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · \(engine.score) m · \(engine.floorCount) floor\(engine.floorCount == 1 ? "" : "s")", rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 

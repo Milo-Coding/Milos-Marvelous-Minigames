@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PaintSortView: View {
     @State private var game = PaintSortGame()
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -18,6 +19,8 @@ struct PaintSortView: View {
         Color(red: 0.50, green: 0.30, blue: 0.15), Color(red: 0.55, green: 0.55, blue: 0.58),
     ]
 
+    static let rules = "Tap a vial, then tap another to pour into it. Paint only pours onto the same color or into an empty vial, and a vial holds 4 layers. Sort every color into its own vial."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -27,7 +30,7 @@ struct PaintSortView: View {
             } else {
                 PuzzleSetupView(
                     gameID: PaintSortGame.gameID,
-                    rules: "Tap a vial, then tap another to pour into it. Paint only pours onto the same color or into an empty vial, and a vial holds 4 layers. Sort every color into its own vial.",
+                    rules: Self.rules,
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.sortedVials)/\($0.colorCount) sorted" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -37,6 +40,8 @@ struct PaintSortView: View {
         }
         .navigationTitle("Paint Sort")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } ?? false, tint: .pink,
+                   summary: game.engine.map { "\($0.sortedVials) of \($0.colorCount) sorted" } ?? "", rules: Self.rules, onRestart: game.restart)
         .toolbar {
             if game.engine != nil {
                 Button("New Game") {

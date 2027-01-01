@@ -3,8 +3,7 @@ import SwiftUI
 struct DotsAndBoxesDescriptor: MinigameDescriptor {
     let id = DotsAndBoxesGame.gameID
     let title = "Dots and Boxes"
-    let iconSystemName = "square.dashed"
-    var difficultyOptions: [String] { DotsAndBoxesAILevel.allCases.map(\.title) }
+    let tagline = "Close boxes, go again"
 
     func makeView() -> AnyView { AnyView(DotsAndBoxesView()) }
 }

@@ -1,4 +1,5 @@
 // Cat Hatch view: drag blocks one cell at a time onto cats of their color.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap, clockText, clone } from "../core/store.js";
 import * as C from "./catHatchEngine.js";
@@ -242,12 +243,11 @@ export default {
         return;
       }
       if (paused) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: "rgb(161,97,224)" } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, summary(e)),
-          h("button.btn.prominent", { style: { background: "rgb(161,97,224)" }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { C.restart(engine); paused = false; persist(); render(); } } }, "Restart"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: "rgb(161,97,224)", summary: summary(e), rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { C.restart(engine); paused = false; persist(); render(); },
+        });
         stop();
         return;
       }

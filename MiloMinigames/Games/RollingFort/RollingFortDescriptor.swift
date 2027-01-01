@@ -3,8 +3,8 @@ import SwiftUI
 struct RollingFortDescriptor: MinigameDescriptor {
     let id = RollingFortGame.gameID
     let title = "Rolling Fort"
-    let iconSystemName = "building.columns.fill"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Build it, roll it"
+    var progress: String? { bestProgress("meter") }
 
     func makeView() -> AnyView { AnyView(RollingFortView()) }
 }

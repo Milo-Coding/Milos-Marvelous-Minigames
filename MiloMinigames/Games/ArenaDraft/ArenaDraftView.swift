@@ -12,6 +12,8 @@ struct ArenaDraftView: View {
     static let blue = Color(red: 0.25, green: 0.45, blue: 0.95)
     static let red = Color(red: 0.88, green: 0.25, blue: 0.25)
 
+    static let rules = "Draft an army, then watch it fight. Before each Round you pick one of two cards, three times in the first Round and twice after, plus once more if you lost the last Round: a band of units, or an upgrade that makes a kind you have tougher or stronger. Your Rival drafts too; you can see its army, but not this Round's picks until the battle starts. Then the armies clash on their own. The side that's wiped out loses a heart; after 45 seconds, the side with more health left wins the Round. Armies carry over and grow from Round to Round. Take all three of your Rival's hearts to win the Match and face a stronger Rival. The run ends when you lose a Match; your score is Matches won.\n\nFootmen hold the line. Hounds are fast and come in packs. Archers shoot from the back. Shieldbearers are tough and block arrows. Bombers blow up crowds. Riders charge past the front to the archers and healers. Healers mend their allies. The Giant is huge and knocks foes back."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -19,7 +21,7 @@ struct ArenaDraftView: View {
             } else {
                 PuzzleSetupView(
                     gameID: ArenaDraftGame.gameID,
-                    rules: "Draft an army, then watch it fight. Before each Round you pick one of two cards, three times in the first Round and twice after, plus once more if you lost the last Round: a band of units, or an upgrade that makes a kind you have tougher or stronger. Your Rival drafts too; you can see its army, but not this Round's picks until the battle starts. Then the armies clash on their own. The side that's wiped out loses a heart; after 45 seconds, the side with more health left wins the Round. Armies carry over and grow from Round to Round. Take all three of your Rival's hearts to win the Match and face a stronger Rival. The run ends when you lose a Match; your score is Matches won.\n\nFootmen hold the line. Hounds are fast and come in packs. Archers shoot from the back. Shieldbearers are tough and block arrows. Bombers blow up crowds. Riders charge past the front to the archers and healers. Healers mend their allies. The Giant is huge and knocks foes back.\n\n" + bestScoresLine(ArenaDraftGame.gameID),
+                    rules: Self.rules + "\n\n" + bestScoresLine(ArenaDraftGame.gameID),
                     savedSummary: game.pendingSave.map(Self.summary),
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -31,7 +33,7 @@ struct ArenaDraftView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let engine = game.engine {
-                if engine.phase == .battle && !game.isPaused {
+                if !engine.isOver && !game.isPaused {
                     Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
                 }
                 Button("New Game") {
@@ -80,7 +82,7 @@ struct ArenaDraftView: View {
         .sensoryFeedback(.success, trigger: engine.lastResult) { _, r in r == .won }
         .sensoryFeedback(.impact(weight: .heavy), trigger: engine.lastResult) { _, r in r == .lost }
         .overlay {
-            if game.isPaused && engine.phase == .battle {
+            if game.isPaused && !engine.isOver {
                 pauseCard(engine)
             } else if engine.isOver {
                 ScoreCardView(title: "Run Over", score: engine.score, best: game.shownBest,
@@ -224,24 +226,8 @@ struct ArenaDraftView: View {
     // MARK: - Pause
 
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text(Self.summary(engine)).foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: Self.summary(engine), rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 
     // MARK: - Symbols
