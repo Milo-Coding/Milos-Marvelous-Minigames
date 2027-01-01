@@ -1,23 +1,44 @@
 import Foundation
 
 /// Coins bounce in an open-topped drum and pay each time they hit a Pad.
-/// Cash buys Pads, Coins and Merges; earning the goal before time runs out
-/// wins. Positions are in field units, 100 × 136.
-struct CoinBounceEngine: Codable, Equatable, Sendable {
+/// Cash buys more Coins and Pads and better ones; earning the Goal wins, and
+/// the faster the better. Positions are in field units, 100 × 136.
+struct CoinBounceEngine: RunEngine, Equatable {
     struct Point: Equatable, Sendable {
         var x: Double
         var y: Double
         init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
     }
 
-    /// Copper up to Diamond.
+    /// Copper up to Sunstone.
     enum Kind: Int, Codable, CaseIterable, Sendable {
-        case copper, gold, emerald, sapphire, ruby, diamond
+        case copper, gold, emerald, sapphire, ruby, diamond, opal, sunstone
         /// What it pays per hit: each kind three times the one before.
-        var value: Int { [1, 3, 9, 27, 81, 243][rawValue] }
-        var title: String { ["Copper", "Gold", "Emerald", "Sapphire", "Ruby", "Diamond"][rawValue] }
-        var radius: Double { 3.3 + Double(rawValue) * 0.3 }
+        var value: Int { [1, 3, 9, 27, 81, 243, 729, 2187][rawValue] }
+        var title: String { ["Copper", "Gold", "Emerald", "Sapphire", "Ruby", "Diamond", "Opal", "Sunstone"][rawValue] }
+        var radius: Double { 3.3 + Double(rawValue) * 0.25 }
         var next: Kind? { Kind(rawValue: rawValue + 1) }
+    }
+
+    /// What a Pad does with a hit. The first Pad is plain; each one after it
+    /// is the player's choice.
+    enum PadKind: String, Codable, CaseIterable, Sendable {
+        case plain
+        /// Pays twice.
+        case double
+        /// Lights the Coin: the next other Pad it hits pays three times.
+        case spark
+        /// Every tenth hit pays fifteen times.
+        case jackpot
+
+        var title: String { rawValue.capitalized }
+        static let choices: [PadKind] = [.double, .spark, .jackpot]
+    }
+
+    struct Pad: Codable, Equatable, Sendable {
+        var kind: PadKind
+        /// Hits since a Jackpot Pad last paid out.
+        var hits = 0
     }
 
     struct Coin: Codable, Equatable, Sendable, Identifiable {
@@ -39,6 +60,10 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
         var vy = 0.0
         /// Seconds until it can be paid again.
         var rest = 0.0
+        /// Worth as much as the best other Coin, and never merges.
+        var isLucky = false
+        /// The Spark Pad that lit it, until another Pad pays for that.
+        var litBy: Int?
     }
 
     /// One wall of the drum, with its inward normal and where its Pad sits.
@@ -72,6 +97,8 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
         let x: Double
         let y: Double
         let pad: Int
+        /// A Jackpot, or a lit Coin.
+        var isBig = false
     }
 
     struct Merged: Equatable, Sendable {
@@ -83,6 +110,11 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
     static let width = 100.0, height = 136.0
     static let startCoins = 3, maxCoins = 12, maxPads = 5
     static let padRadius = 1.4
+    static let goal = 1_000_000
+    /// Every sixth Coin bought is a Lucky Coin, up to two at once.
+    static let luckyEvery = 6, maxLucky = 2
+    static let jackpotHits = 10, jackpotPays = 15, sparkPays = 3
+    static let maxPolish = 8
     /// From the left lip around the bottom to the right lip.
     static let drum = [Point(36, 42), Point(13, 62), Point(13, 102), Point(36, 125),
                        Point(64, 125), Point(87, 102), Point(87, 62), Point(64, 42)]
@@ -93,68 +125,75 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
     private static let step = 1.0 / 120
     private static let gravity = 220.0, wallBounce = 0.55, payRest = 0.12, maxSpeed = 210.0
 
-    static func goal(_ d: PuzzleDifficulty) -> Int {
-        switch d {
-        case .easy: 2500
-        case .medium: 5000
-        case .hard: 10000
-        }
-    }
-    static let timeLimit = 240.0
-
-    let difficulty: PuzzleDifficulty
     private(set) var coins: [Coin] = []
-    private(set) var pads = 1
+    private(set) var pads = [Pad(kind: .plain)]
     private(set) var cash = 0
     /// Everything paid so far; spending doesn't lower it.
     private(set) var earned = 0
-    private(set) var timeLeft = Self.timeLimit
+    private(set) var seconds = 0.0
+    /// Coins come out of the machine as this kind.
+    private(set) var press = Kind.copper
+    /// Times the Pads were polished: each adds half again to all they pay.
+    private(set) var polish = 0
     private(set) var coinsBought = 0
     private(set) var merges = 0
     private var beltRest = 0.0
     private var nextID = 0
     private var rng: SeededGenerator
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
+    init(seed: UInt64 = .random(in: .min ... .max)) {
         rng = SeededGenerator(seed: seed)
         for _ in 0..<Self.startCoins { addCoin() }
     }
 
-    var goal: Int { Self.goal(difficulty) }
-    var isWon: Bool { earned >= goal }
-    var isFinished: Bool { isWon || timeLeft <= 0 }
-    var hasStarted: Bool { timeLeft < Self.timeLimit }
+    static var isRace: Bool { true }
+    var score: Int { earned }
+    var isFinished: Bool { earned >= Self.goal }
+    var hasStarted: Bool { seconds > 0 }
+    func restarted() -> Self { Self() }
+
+    /// What a Coin is worth on a plain, unpolished Pad.
+    func kind(of coin: Coin) -> Kind {
+        guard coin.isLucky else { return coin.kind }
+        return coins.lazy.filter { !$0.isLucky }.map(\.kind).max { $0.rawValue < $1.rawValue } ?? press
+    }
 
     // MARK: - Shop
 
     private static func price(_ base: Double, _ growth: Double, bought: Int) -> Int {
         Int((base * pow(growth, Double(bought))).rounded())
     }
-    var padPrice: Int { Self.price(80, 2.2, bought: pads - 1) }
-    var coinPrice: Int { Self.price(10, 1.18, bought: coinsBought) }
-    var mergePrice: Int { Self.price(15, 1.2, bought: merges) }
+    var padPrice: Int { Self.price(120, 12, bought: pads.count - 1) }
+    var coinPrice: Int { Self.price(12, 1.52, bought: coinsBought) }
+    var mergePrice: Int { Self.price(20, 1.62, bought: merges) }
+    var polishPrice: Int { Self.price(300, 6.5, bought: polish) }
+    var pressPrice: Int { Self.price(1200, 15, bought: press.rawValue) }
 
-    var padsFull: Bool { pads >= Self.maxPads }
+    var padsFull: Bool { pads.count >= Self.maxPads }
     var coinsFull: Bool { coins.count >= Self.maxCoins }
-    /// The lowest kind there are two of. Diamonds can't merge.
+    var polishFull: Bool { polish >= Self.maxPolish }
+    /// The press stops short of the two best kinds: those have to be merged.
+    var pressFull: Bool { press.rawValue >= Kind.allCases.count - 3 }
+    /// The lowest kind there are two of. The best kind can't merge.
     var mergeKind: Kind? {
-        Kind.allCases.first { k in k.next != nil && coins.count { $0.kind == k } >= 2 }
+        Kind.allCases.first { k in k.next != nil && coins.count { $0.kind == k && !$0.isLucky } >= 2 }
     }
     var canBuyPad: Bool { !isFinished && !padsFull && cash >= padPrice }
     var canBuyCoin: Bool { !isFinished && !coinsFull && cash >= coinPrice }
     var canMerge: Bool { !isFinished && mergeKind != nil && cash >= mergePrice }
+    var canPolish: Bool { !isFinished && !polishFull && cash >= polishPrice }
+    var canPress: Bool { !isFinished && !pressFull && cash >= pressPrice }
 
-    private mutating func addCoin() {
-        coins.append(Coin(id: nextID))
+    private mutating func addCoin(isLucky: Bool = false) {
+        coins.append(Coin(id: nextID, kind: press, isLucky: isLucky))
         nextID += 1
     }
 
     @discardableResult
-    mutating func buyPad() -> Bool {
+    mutating func buyPad(_ kind: PadKind) -> Bool {
         guard canBuyPad else { return false }
         cash -= padPrice
-        pads += 1
+        pads.append(Pad(kind: kind))
         return true
     }
 
@@ -163,7 +202,7 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
         guard canBuyCoin else { return false }
         cash -= coinPrice
         coinsBought += 1
-        addCoin()
+        addCoin(isLucky: coinsBought.isMultiple(of: Self.luckyEvery) && coins.count(where: \.isLucky) < Self.maxLucky)
         return true
     }
 
@@ -171,7 +210,7 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
     @discardableResult
     mutating func merge() -> Merged? {
         guard canMerge, let kind = mergeKind, let next = kind.next else { return nil }
-        let pair = coins.indices.filter { coins[$0].kind == kind }
+        let pair = coins.indices.filter { coins[$0].kind == kind && !coins[$0].isLucky }
         // Keep one that's in the drum, so the new Coin is worth something at once.
         let keep = pair.first { coins[$0].state == .drum } ?? pair[0]
         let gone = pair.first { $0 != keep && coins[$0].state == .drum } ?? pair.first { $0 != keep }!
@@ -181,6 +220,25 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
         let merged = Merged(coin: coins[keep], from: Point(coins[gone].x, coins[gone].y))
         coins.remove(at: gone)
         return merged
+    }
+
+    /// All Pads pay more.
+    @discardableResult
+    mutating func polishPads() -> Bool {
+        guard canPolish else { return false }
+        cash -= polishPrice
+        polish += 1
+        return true
+    }
+
+    /// Coins come out one kind better, and worse ones are stamped again.
+    @discardableResult
+    mutating func improvePress() -> Bool {
+        guard canPress, let next = press.next else { return false }
+        cash -= pressPrice
+        press = next
+        for i in coins.indices where coins[i].kind.rawValue < next.rawValue { coins[i].kind = next }
+        return true
     }
 
     // MARK: - Clock
@@ -199,7 +257,7 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
     }
 
     private mutating func step(_ dt: Double, _ paid: inout [Payment]) {
-        timeLeft = max(0, timeLeft - dt)
+        seconds += dt
         beltRest = max(0, beltRest - dt)
         for i in coins.indices { move(i, dt) }
         let inside = coins.indices.filter { coins[$0].state == .drum }
@@ -207,7 +265,7 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
             for j in inside[(k + 1)...] { bump(i, j) }
         }
         for i in inside {
-            for pad in 0..<pads { hitPad(i, pad, &paid) }
+            for pad in pads.indices { hitPad(i, pad, &paid) }
             for wall in Self.walls { hitWall(i, wall) }
         }
     }
@@ -287,9 +345,28 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
         c.vy = n.y * kick + n.x * slide - (pad >= 3 ? 50 : 0) // Side Pads toss up a little too.
         guard c.rest <= 0 else { return }
         c.rest = Self.payRest
-        cash += c.kind.value
-        earned += c.kind.value
-        paid.append(Payment(amount: c.kind.value, x: px, y: py, pad: pad))
+        var times = 1, isBig = false
+        if let lit = c.litBy, lit != pad {
+            times = Self.sparkPays
+            isBig = true
+            c.litBy = nil
+        }
+        switch pads[pad].kind {
+        case .plain: break
+        case .double: times *= 2
+        case .spark: c.litBy = pad
+        case .jackpot:
+            pads[pad].hits += 1
+            if pads[pad].hits >= Self.jackpotHits {
+                pads[pad].hits = 0
+                times *= Self.jackpotPays
+                isBig = true
+            }
+        }
+        let amount = Int((Double(kind(of: c).value * times) * (1 + Double(polish) * 0.5)).rounded())
+        cash += amount
+        earned += amount
+        paid.append(Payment(amount: amount, x: px, y: py, pad: pad, isBig: isBig))
     }
 
     private mutating func hitWall(_ i: Int, _ wall: Wall) {
@@ -319,12 +396,12 @@ struct CoinBounceEngine: Codable, Equatable, Sendable {
     // MARK: - Tests
 
     /// A game set up by hand, for tests.
-    init(testing difficulty: PuzzleDifficulty, cash: Int = 0, earned: Int = 0, kinds: [Kind], timeLeft: Double = Self.timeLimit) {
-        self.init(difficulty: difficulty, seed: 1)
-        coins = kinds.enumerated().map { Coin(id: $0.offset, kind: $0.element) }
+    init(testing kinds: [Kind], cash: Int = 0, earned: Int = 0, pads: [PadKind] = [.plain], lucky: Int = 0) {
+        self.init(seed: 1)
+        coins = kinds.enumerated().map { Coin(id: $0.offset, kind: $0.element, isLucky: $0.offset < lucky) }
         nextID = kinds.count
         self.cash = cash
         self.earned = earned
-        self.timeLeft = timeLeft
+        self.pads = pads.map { Pad(kind: $0) }
     }
 }

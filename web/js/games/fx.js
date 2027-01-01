@@ -2,6 +2,8 @@
 // action Minigames (a port of GameFX). Positions are in field units; draw()
 // maps them to the canvas with a scale.
 
+import { reducedMotion } from "../core/ui.js";
+
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 
 /** Seconds a hit flash lasts. */
@@ -41,8 +43,9 @@ export class FX {
     this.burst(x, y, color, { count: 8, speed: [s * 4, s * 9], size: [s * 0.18, s * 0.32], life: [0.35, 0.6], look: "chunk", gravity: s * 14, upward: s * 4 });
     this.burst(x, y, "#ffd60a", { count: 4, speed: [s * 6, s * 10], size: [s * 0.12, s * 0.2], life: [0.15, 0.3], look: "spark", drag: 5 });
   }
-  shake(power, seconds = 0.25) { if (power >= this.shakePower || this.shakeT <= 0) { this.shakePower = power; this.shakeT = seconds; } }
+  shake(power, seconds = 0.25) { if (reducedMotion()) return; if (power >= this.shakePower || this.shakeT <= 0) { this.shakePower = power; this.shakeT = seconds; } }
   burst(x, y, color, { count = 10, speed = [10, 30], size = [0.4, 0.8], life = [0.3, 0.6], look = "dot", drag = 2, gravity = 0, upward = 0 } = {}) {
+    if (reducedMotion()) count = Math.min(count, 3);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, s = rand(...speed);
       const l = rand(...life);

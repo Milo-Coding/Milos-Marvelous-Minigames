@@ -8,12 +8,18 @@ protocol RunEngine: Codable, Sendable {
     var hasStarted: Bool { get }
     /// The Best this run counts toward, where a game keeps more than one.
     var bestKey: String { get }
+    /// A race is won by finishing it, and its Best is the fastest time.
+    static var isRace: Bool { get }
+    /// How long a race has taken.
+    var seconds: Double { get }
     /// A new run with the same choices.
     func restarted() -> Self
 }
 
 extension RunEngine {
     var bestKey: String { BestScores.run }
+    static var isRace: Bool { false }
+    var seconds: Double { 0 }
 }
 
 /// Playing one run game: the run in play, its Save, Pause, the Best, and the
@@ -49,12 +55,15 @@ final class RunSession<Engine: RunEngine> {
     }
 
     func best(_ key: String = BestScores.run) -> Int { best.best(for: gameID, key) }
+    /// The fastest finish of a race.
+    private(set) var fastest: Double?
     var shownBest: Int { max(previousBest, engine?.score ?? 0) }
 
     /// Finds the Save, unless a run is already on screen.
     func load() {
         guard engine == nil else { return }
         saved = store.load(Engine.self, for: gameID)
+        fastest = best.fastest(for: gameID)
     }
 
     func play(_ e: Engine) {
@@ -110,9 +119,17 @@ final class RunSession<Engine: RunEngine> {
         guard !isPaused, var e = engine, !e.isFinished else { return nil }
         let result = move(&e)
         engine = e
-        if e.isFinished { isNewBest = best.record(e.score, for: gameID, e.bestKey) }
+        if e.isFinished {
+            isNewBest = Engine.isRace ? best.recordTime(e.seconds, for: gameID) : best.record(e.score, for: gameID, e.bestKey) || e.score > previousBest
+            fastest = best.fastest(for: gameID)
+        }
         if saving || e.isFinished { persist() }
         return result
+    }
+
+    /// Keeps the score so far, for a run that can be left for good partway.
+    func bankScore() {
+        if let engine { best.record(engine.score, for: gameID, engine.bestKey) }
     }
 
     /// Writes the current run, or clears the slot once it's over.
@@ -128,7 +145,8 @@ final class RunSession<Engine: RunEngine> {
     private func updateClock() {
         guard isClockRunning, clock == nil else { return }
         clock = Task {
-            var last = ContinuousClock.now
+            let began = ContinuousClock.now
+            var last = began
             while isClockRunning, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(16))
                 let now = ContinuousClock.now
@@ -136,7 +154,8 @@ final class RunSession<Engine: RunEngine> {
                 last = now
                 guard isClockRunning else { break }
                 // A long stall, such as coming back to the app, mustn't skip ahead.
-                onTick?(min(step, 0.1))
+                // Time starts slowly, so the player can find their place first.
+                onTick?(min(step, 0.1) * min(1, 0.15 + (now - began) / .seconds(1)))
             }
             clock = nil
         }

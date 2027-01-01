@@ -4,245 +4,251 @@ struct ArenaDraftView: View {
     typealias Engine = ArenaDraftEngine
 
     @State private var game = ArenaDraftGame()
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
-    static let tint = Color.orange
+    static let tint = Color(red: 0.93, green: 0.5, blue: 0.13)
     static let blue = Color(red: 0.25, green: 0.45, blue: 0.95)
     static let red = Color(red: 0.88, green: 0.25, blue: 0.25)
 
-    static let rules = "Draft an army, then watch it fight. Before each Round you pick one of two cards, three times in the first Round and twice after, plus once more if you lost the last Round: a band of units, or an upgrade that makes a kind you have tougher or stronger. Your Rival drafts too; you can see its army, but not this Round's picks until the battle starts. Then the armies clash on their own. The side that's wiped out loses a heart; after 45 seconds, the side with more health left wins the Round. Armies carry over and grow from Round to Round. Take all three of your Rival's hearts to win the Match and face a stronger Rival. The run ends when you lose a Match; your score is Matches won.\n\nFootmen hold the line. Hounds are fast and come in packs. Archers shoot from the back. Shieldbearers are tough and block arrows. Bombers blow up crowds. Riders charge past the front to the archers and healers. Healers mend their allies. The Giant is huge and knocks foes back."
+    static let rules = """
+        Draft an army, watch it fight, and climb past ten Rivals to the Champion.
+
+        • Before each Round you pick one of two cards, three times in the first Round and twice after, plus once more if you lost the last Round. A card brings units, or makes a kind you have tougher or stronger.
+        • Your Rival drafts too. You can see their army, but not this Round's picks until the battle starts.
+        • The armies fight on their own. The side that's wiped out loses a heart; after 45 seconds, the side with more health left wins the Round. Armies carry over from Round to Round.
+        • You both have two hearts, and three against the Champion. Lose them all and the climb is over.
+        • Beat a Rival and you train a kind of unit. That upgrade stays for the rest of the climb, but each Rival is tougher than the last.
+
+        Footmen hold the line. Hounds are fast and catch archers. Archers shoot from the back. Shieldbearers are tough and block arrows. Bombers blow up crowds. Riders charge past the front to the archers and healers. Healers mend their allies. The giant is huge and knocks foes back.
+
+        Beat the Champion and you've won. You can keep climbing: everyone comes back, tougher.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                PuzzleSetupView(
-                    gameID: ArenaDraftGame.gameID,
-                    rules: Self.rules + "\n\n" + bestScoresLine(ArenaDraftGame.gameID),
-                    savedSummary: game.pendingSave.map(Self.summary),
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Arena Draft")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let engine = game.engine {
-                if !engine.isOver && !game.isPaused {
-                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
-                }
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation {
-                        game.pause()
-                        confirmAbandon = true
-                    } else {
-                        game.abandon()
-                    }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear {
-            game.loadSave()
-            game.isOnScreen = scenePhase == .active
-        }
-        .onDisappear {
-            game.isOnScreen = false
-            game.persist()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
-            if phase != .active { game.pause() }
-        }
-    }
-
-    static func summary(_ e: Engine) -> String {
-        "\(e.difficulty.title) · \(e.matchesWon) won · Match \(e.match), Round \(e.round)"
+        RunScreen(session: game.session, title: "Arena Draft", tint: Self.tint, rules: Self.rules,
+                  summary: { "\(plural($0.matchesWon, "Rival")) beaten · \($0.opponent.name), Round \($0.round)" },
+                  result: { ($0.hasWonTheClimb ? "What a Climb!" : "Beaten by \($0.opponent.name)", "on rung \($0.match)") },
+                  unit: "Rival", backdrop: AnyView(Stands()), isDarkScene: true,
+                  onPlay: { game.session.play(Engine()) },
+                  board: playing)
     }
 
     private func playing(_ engine: Engine) -> some View {
-        VStack(spacing: 10) {
-            header(engine)
-            GeometryReader { geo in
-                let scale = min(geo.size.width / CGFloat(Engine.width), geo.size.height / CGFloat(Engine.height))
-                arena(engine, scale: scale)
-                    .frame(width: CGFloat(Engine.width) * scale, height: CGFloat(Engine.height) * scale)
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            footer(engine)
+        VStack(spacing: 8) {
+            header(engine).padding(.horizontal, 16)
+            arena(engine)
+            footer(engine).padding(.horizontal, 16)
         }
-        .padding()
+        .padding(.bottom, 8)
         .sensoryFeedback(.success, trigger: engine.lastResult) { _, r in r == .won }
         .sensoryFeedback(.impact(weight: .heavy), trigger: engine.lastResult) { _, r in r == .lost }
-        .overlay {
-            if game.isPaused && !engine.isOver {
-                pauseCard(engine)
-            } else if engine.isOver {
-                ScoreCardView(title: "Run Over", score: engine.score, best: game.shownBest,
-                              isNewBest: game.isNewBest,
-                              detail: engine.score == 1 ? "1 Match won" : "\(engine.score) Matches won",
-                              tint: Self.tint,
-                              onPlayAgain: { game.newGame(engine.difficulty) },
-                              onBack: { dismiss() })
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
         .animation(.spring(duration: 0.35), value: engine.phase)
     }
 
     // MARK: - Header and footer
 
     private func header(_ engine: Engine) -> some View {
-        VStack(spacing: 6) {
-            HStack {
-                side("You", hearts: engine.playerHearts, color: Self.blue, alignment: .leading)
-                Spacer()
-                VStack(spacing: 2) {
-                    Text("Match \(engine.match)").font(.headline)
-                    Text("Round \(engine.round)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                side("Rival", hearts: engine.rivalHearts, color: Self.red, alignment: .trailing)
+        let most = Engine.hearts(engine.match)
+        return VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                side("You", hearts: engine.playerHearts, of: most, color: Self.blue.lighter(0.35), alignment: .leading)
+                Spacer(minLength: 0)
+                Text(engine.phase == .training ? "Training" : "Round \(engine.round)").font(.system(.headline, design: .rounded, weight: .heavy))
+                Spacer(minLength: 0)
+                side(engine.opponent.name, hearts: engine.rivalHearts, of: most, color: Self.red.lighter(0.4), alignment: .trailing)
+                RivalFace(match: engine.match, size: 44)
             }
-            HStack {
-                Text("Won \(engine.matchesWon)").font(.subheadline.bold().monospacedDigit())
-                Spacer()
-                Text("Best · \(engine.difficulty.title) \(game.shownBest)")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-            }
+            ladder(engine)
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private func side(_ name: String, hearts: Int, color: Color, alignment: HorizontalAlignment) -> some View {
+    private func side(_ name: String, hearts: Int, of most: Int, color: Color, alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            Text(name).font(.headline).foregroundStyle(color)
+            Text(name).font(.system(.headline, design: .rounded, weight: .heavy)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
             HStack(spacing: 3) {
-                ForEach(0..<Engine.hearts, id: \.self) { i in
-                    Image(systemName: i < hearts ? "heart.fill" : "heart")
-                        .foregroundStyle(i < hearts ? Color.red : .secondary)
+                ForEach(0..<most, id: \.self) { i in
+                    Image(systemName: i < hearts ? "heart.fill" : "heart").foregroundStyle(i < hearts ? Color.red : .white.opacity(0.4))
                 }
             }
-            .font(.title3)
-            .accessibilityLabel("\(hearts) hearts")
+            .accessibilityElement()
+            .accessibilityLabel(plural(hearts, "heart"))
         }
+        .frame(minWidth: 70, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    /// The climb: a rung for every Rival, with the crown at the end.
+    private func ladder(_ engine: Engine) -> some View {
+        let count = Engine.rivals.count, lap = (engine.match - 1) / count, now = (engine.match - 1) % count
+        return HStack(spacing: 4) {
+            if lap > 0 { Text("×\(lap + 1)").font(.system(.caption, design: .rounded, weight: .heavy)).foregroundStyle(.yellow) }
+            ForEach(0..<count, id: \.self) { k in
+                Capsule()
+                    .fill(k < now ? AnyShapeStyle(Color.yellow.gradient) : k == now ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.2)))
+                    .frame(height: k == now ? 8 : 5)
+            }
+            Image(systemName: "crown.fill").font(.caption).foregroundStyle(engine.hasWonTheClimb ? .yellow : .white.opacity(0.5))
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Rung \(engine.match). \(plural(engine.matchesWon, "Rival")) beaten.")
     }
 
     @ViewBuilder private func footer(_ engine: Engine) -> some View {
         HStack {
             switch engine.phase {
             case .drafting:
-                Text("Pick \(engine.picksThisRound - engine.picksLeft + 1) of \(engine.picksThisRound)")
-                    .font(.headline)
+                Text("Pick \(engine.picksThisRound - engine.picksLeft + 1) of \(engine.picksThisRound)").font(.system(.headline, design: .rounded, weight: .heavy))
                 Spacer()
-                Text("Rival is drafting \(engine.rivalPicks.count)")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("\(engine.opponent.name) picks \(engine.rivalPicks.count)").font(.system(.subheadline, design: .rounded, weight: .medium)).foregroundStyle(.secondary)
             case .battle:
                 if let b = engine.battle {
-                    Text(b.time < 0 ? "Get ready" : "\(max(0, Int(Engine.roundLimit - b.time)))s left")
-                        .font(.headline.monospacedDigit())
+                    Label(b.time < 0 ? "Get ready" : "\(max(0, Int(Engine.roundLimit - b.time)))s", systemImage: "timer")
+                        .font(.system(.headline, design: .rounded, weight: .heavy).monospacedDigit())
                 }
                 Spacer()
-                Toggle(isOn: $game.isFast) { Label("2×", systemImage: "forward.fill") }
+                Toggle(isOn: $game.isFast) { Label("2×", systemImage: "forward.fill").font(.system(.headline, design: .rounded, weight: .heavy)) }
                     .toggleStyle(.button)
                     .tint(Self.tint)
-            case .roundOver, .runOver:
+            case .training, .roundOver, .runOver:
                 Spacer()
             }
         }
-        .frame(height: 34)
+        .frame(height: 36)
     }
 
     // MARK: - Arena
 
-    private func arena(_ engine: Engine, scale s: CGFloat) -> some View {
-        TimelineView(.animation(paused: game.isPaused)) { timeline in
-            Canvas { ctx, size in
-                game.fx.advance(to: timeline.date)
-                ArenaPainter(ctx: ctx, s: s, engine: engine, fx: game.fx).paint(size)
+    private func arena(_ engine: Engine) -> some View {
+        GeometryReader { geo in
+            let margin = ArenaPainter.margin
+            let s = min(geo.size.width / (Engine.width + margin * 2), geo.size.height / (Engine.height + margin * 2))
+            let origin = CGPoint(x: (geo.size.width - Engine.width * s) / 2, y: (geo.size.height - Engine.height * s) / 2)
+            TimelineView(.animation(paused: game.session.isPaused)) { timeline in
+                Canvas { ctx, size in
+                    game.fx.advance(to: timeline.date)
+                    ArenaPainter(ctx: ctx, s: s, engine: engine, fx: game.fx).paint(size, origin: origin)
+                }
             }
+            .overlay { arenaOverlay(engine) }
         }
-        .overlay { arenaOverlay(engine) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Arena")
     }
 
     @ViewBuilder private func arenaOverlay(_ engine: Engine) -> some View {
         switch engine.phase {
-        case .drafting:
-            HStack(spacing: 12) {
-                ForEach(Array(engine.offer.enumerated()), id: \.offset) { i, card in
-                    Button { withAnimation(.snappy) { game.pick(i) } } label: {
-                        CardView(card: card)
-                    }
-                    .buttonStyle(.plain)
-                }
+        case .training:
+            VStack(spacing: 14) {
+                sign("Pick What to Train", "It stays for the rest of the climb.")
+                cards(engine, spacing: 8)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 14)
+            .transition(.scale.combined(with: .opacity))
+        case .drafting:
+            VStack(spacing: 14) {
+                if engine.round == 1, engine.picksLeft == engine.picksThisRound {
+                    HStack(spacing: 14) {
+                        RivalFace(match: engine.match, size: 78)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Engine.isChampion(engine.match) ? "The final rung" : "Rung \(engine.match)").font(.system(.caption, design: .rounded, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                            Text(engine.opponent.name).font(.system(.title, design: .rounded, weight: .heavy))
+                            Text(engine.opponent.style).font(.system(.subheadline, design: .rounded, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22))
+                }
+                cards(engine, spacing: 12)
+            }
+            .padding(.horizontal, 36)
             .transition(.scale.combined(with: .opacity))
         case .battle:
-            if let b = engine.battle, b.time < 0 {
-                banner("Round \(engine.round)")
-            }
+            if let b = engine.battle, b.time < 0 { sign("Round \(engine.round)") }
         case .roundOver:
             VStack(spacing: 14) {
-                banner(roundTitle(engine))
-                Button(engine.matchWon ? "Next Rival" : "Next Round") { withAnimation { game.proceed() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
+                sign(roundTitle(engine), engine.matchWon && Engine.isChampion(engine.match) ? "You won the climb. Keep going if you dare!" : nil)
+                Button { withAnimation { game.proceed() } } label: {
+                    Label(engine.matchWon ? "Keep Climbing" : "Next Round", systemImage: engine.matchWon ? "arrow.up" : "arrow.right").padding(.horizontal, 20)
+                }
+                .buttonStyle(ToyButtonStyle(tint: Self.tint))
+                .frame(maxWidth: 260)
             }
         case .runOver:
             EmptyView()
         }
     }
 
+    private func cards(_ engine: Engine, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(Array(engine.offer.enumerated()), id: \.offset) { i, card in
+                Button { withAnimation(.snappy) { game.pick(i) } } label: { CardView(card: card) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
     private func roundTitle(_ engine: Engine) -> String {
-        if engine.matchWon { return "Match won!" }
+        if engine.matchWon { return Engine.isChampion(engine.match) ? "Champion Beaten!" : "\(engine.opponent.name) Is Beaten!" }
         switch engine.lastResult {
-        case .won: return "Round won!"
-        case .lost: return "Round lost"
+        case .won: return "Round Won!"
+        case .lost: return "Round Lost"
         default: return "Draw"
         }
     }
 
-    private func banner(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 36, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.5), radius: 3)
-            .padding(.horizontal, 20).padding(.vertical, 8)
-            .background(.black.opacity(0.25), in: Capsule())
-            .allowsHitTesting(false)
-    }
-
-    // MARK: - Pause
-
-    private func pauseCard(_ engine: Engine) -> some View {
-        PauseMenu(tint: Self.tint, summary: Self.summary(engine), rules: Self.rules,
-                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
-    }
-
-    // MARK: - Symbols
-
-    static func symbol(_ k: Engine.UnitKind) -> String {
-        switch k {
-        case .footman: "figure.fencing"
-        case .hound: "pawprint.fill"
-        case .archer: "arrow.up.right"
-        case .shieldbearer: "shield.fill"
-        case .bomber: "flame.fill"
-        case .rider: "figure.equestrian.sports"
-        case .healer: "cross.fill"
-        case .giant: "figure.strengthtraining.traditional"
+    private func sign(_ text: String, _ note: String? = nil) -> some View {
+        VStack(spacing: 2) {
+            Text(text).font(.system(size: 30, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5)
+            if let note { Text(note).font(.system(.subheadline, design: .rounded, weight: .medium)).opacity(0.85) }
         }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24).padding(.vertical, 10)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 24))
+        .allowsHitTesting(false)
+    }
+}
+
+/// The dark stone of the stands, behind everything.
+private struct Stands: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let stone = Color(red: 0.25, green: 0.17, blue: 0.15)
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(stone.darker(0.45)))
+            for (row, y) in stride(from: 0.0, to: size.height, by: 30).enumerated() {
+                for x in stride(from: row.isMultiple(of: 2) ? -32.0 : 0, to: size.width, by: 64) {
+                    let k = abs(sin(x * 12.9898 + y * 78.233) * 43758.5453).truncatingRemainder(dividingBy: 1)
+                    ctx.fill(Path(roundedRect: CGRect(x: x + 1, y: y + 1, width: 62, height: 28), cornerRadius: 4), with: .color(stone.mix(with: .black, by: 0.1 + k * 0.25)))
+                }
+            }
+        }
+    }
+}
+
+/// A Rival's portrait: one of their favorite units, framed.
+private struct RivalFace: View {
+    typealias Engine = ArenaDraftEngine
+    let match: Int
+    let size: CGFloat
+
+    /// Rivals without favorites, in order of the climb.
+    private var kind: Engine.UnitKind { Engine.rival(match).favorites.first ?? (Engine.isChampion(match) ? .rider : .archer) }
+
+    var body: some View {
+        let isChampion = Engine.isChampion(match)
+        Canvas { ctx, area in
+            let low = kind == .hound || kind == .rider
+            // Close up, so the face fills the frame.
+            ArenaPainter.drawUnit(ctx, kind, side: .rival, feet: CGPoint(x: area.width / 2, y: area.height * (low ? 0.95 : 1.15)),
+                                  unit: area.height / kind.stats.radius / (low ? 3.9 : 2.9), pose: .init(facing: -1), time: 0)
+        }
+        .frame(width: size, height: size)
+        .background(LinearGradient(colors: isChampion ? [.yellow, .orange] : [Color(red: 0.98, green: 0.82, blue: 0.6), Color(red: 0.85, green: 0.5, blue: 0.35)], startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.28))
+        .overlay { RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(isChampion ? .yellow : .white.opacity(0.7), lineWidth: max(2, size * 0.045)) }
+        .overlay(alignment: .top) {
+            if isChampion { Image(systemName: "crown.fill").font(.system(size: size * 0.3)).foregroundStyle(.yellow).shadow(radius: 1).offset(y: -size * 0.2) }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -259,29 +265,52 @@ private struct CardView: View {
                 art
             }
             .frame(height: 110)
-            Text(title)
-                .font(.headline.weight(.heavy))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.35), radius: 1)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .padding(.horizontal, 6)
-                .background(Color(red: 0.93, green: 0.5, blue: 0.25))
+            VStack(spacing: 2) {
+                Text(title).font(.system(.headline, design: .rounded, weight: .heavy))
+                Text(note).font(.system(.caption, design: .rounded, weight: .semibold)).opacity(0.95)
+            }
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 1)
+            .frame(maxWidth: .infinity, minHeight: 74)
+            .padding(.horizontal, 6)
+            .background(card.isUpgrade ? Color(red: 0.5, green: 0.3, blue: 0.7) : Color(red: 0.85, green: 0.42, blue: 0.17))
         }
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(red: 0.75, green: 0.42, blue: 0.2), lineWidth: 3))
         .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
         .frame(maxWidth: 160)
         .accessibilityElement()
-        .accessibilityLabel(title)
+        .accessibilityLabel("\(title). \(note)")
         .accessibilityAddTraits(.isButton)
     }
 
     private var title: String {
         switch card {
         case .units(let k, let n): "+\(n) \(n == 1 && k == .giant ? "Giant" : k.name)"
-        case .tougher(let k): "\(k.name)\nTougher"
-        case .stronger(let k): "\(k.name)\nStronger"
+        case .tougher(let k): "Tougher \(k.name)"
+        case .stronger(let k): "Stronger \(k.name)"
+        }
+    }
+
+    private var note: String {
+        switch card {
+        case .tougher: return "40% more health"
+        case .stronger(.healer): return "Mend 35% more"
+        case .stronger: return "Hit 35% harder"
+        case .units(let k, _):
+            return switch k {
+            case .footman: "Hold the line"
+            case .hound: "Fast, catch archers"
+            case .archer: "Shoot from the back"
+            case .shieldbearer: "Tough, block arrows"
+            case .bomber: "Blow up crowds"
+            case .rider: "Charge the back row"
+            case .healer: "Mend their allies"
+            case .giant: "Huge, knocks foes back"
+            }
         }
     }
 
@@ -314,7 +343,7 @@ private struct CardView: View {
             ArenaPainter.drawUnit(ctx, k, side: .player, feet: feet, unit: size / (k == .giant ? 8 : 4.6),
                                   pose: .init(facing: 1), time: 0)
         }
-        .frame(width: size * 1.4, height: size * 2.1)
+        .frame(width: size * 2.4, height: size * 2.3)
         .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
     }
 }
@@ -327,6 +356,8 @@ private struct ArenaPainter {
     let s: CGFloat
     let engine: Engine
     let fx: GameFX
+    /// Room for the crowd around the arena.
+    static let margin = 9.0
 
     private var time: Double { fx.time }
 
@@ -338,19 +369,20 @@ private struct ArenaPainter {
         CGRect(x: CGFloat(x - rx) * s, y: CGFloat(y - ry) * s, width: CGFloat(rx * 2) * s, height: CGFloat(ry * 2) * s)
     }
 
-    func paint(_ size: CGSize) {
+    func paint(_ area: CGSize, origin: CGPoint) {
         let fighters = shownFighters()
         watch(fighters)
         var world = ctx
         let shake = fx.shakeOffset
-        world.translateBy(x: shake.width, y: shake.height)
+        world.translateBy(x: origin.x + shake.width, y: origin.y + shake.height)
         let painter = ArenaPainter(ctx: world, s: s, engine: engine, fx: fx)
-        painter.paintGround(size)
-        if let b = engine.battle, engine.phase != .drafting {
+        painter.paintCrowd(sideways: origin.x / s, up: origin.y / s)
+        painter.paintGround(CGSize(width: Engine.width * s, height: Engine.height * s))
+        if let b = engine.battle, engine.phase != .drafting && engine.phase != .training {
             painter.paintBlastScorch(b)
         }
         painter.paintFighters(fighters)
-        if let b = engine.battle, engine.phase != .drafting {
+        if let b = engine.battle, engine.phase != .drafting && engine.phase != .training {
             painter.paintArrows(b)
             painter.paintBlasts(b)
         }
@@ -358,7 +390,7 @@ private struct ArenaPainter {
     }
 
     func shownFighters() -> [Engine.Fighter] {
-        if engine.phase == .drafting || engine.battle == nil {
+        if engine.battle == nil {
             var id = 0
             return Engine.formation(engine.player, side: .player, firstID: &id)
                 + Engine.formation(engine.rival, side: .rival, firstID: &id)
@@ -369,7 +401,7 @@ private struct ArenaPainter {
     /// Hit flashes and death puffs while a battle is on; nothing is tracked
     /// while drafting, so armies lining up don't read as deaths.
     private func watch(_ fighters: [Engine.Fighter]) {
-        guard let b = engine.battle, engine.phase != .drafting else {
+        guard let b = engine.battle, engine.phase != .drafting && engine.phase != .training else {
             fx.begin("draft \(engine.match) \(engine.round)")
             return
         }
@@ -405,9 +437,48 @@ private struct ArenaPainter {
         }
     }()
 
+    /// Rows of people on the stands. They bob along, and jump when a Round is won.
+    func paintCrowd(sideways: Double, up: Double) {
+        let cheers = engine.phase == .roundOver, isCalm = UIAccessibility.isReduceMotionEnabled
+        let shirts: [Color] = [.red, .blue, .yellow, .green, .orange, .purple, .white, .teal]
+        let skins = [Color(red: 0.98, green: 0.82, blue: 0.68), Color(red: 0.8, green: 0.58, blue: 0.42), Color(red: 0.5, green: 0.33, blue: 0.23)]
+        func person(_ x: Double, _ y: Double, _ seed: Int) {
+            let k = abs(sin(Double(seed) * 12.9898) * 43758.5453)
+            guard k.truncatingRemainder(dividingBy: 1) > 0.12 else { return } // An empty seat here and there.
+            let wave = sin(time * (cheers ? 11 : 2.2) + k), hop = isCalm ? 0 : cheers ? max(0, wave) * 1.6 : wave * 0.25
+            let shirt = shirts[Int(k) % shirts.count].mix(with: .black, by: 0.42)
+            ctx.fill(Path(roundedRect: CGRect(x: (x - 1.5) * s, y: (y - hop + 0.5) * s, width: 3 * s, height: 3 * s), cornerRadius: s), with: .color(shirt))
+            ctx.fill(Path(ellipseIn: circle(x, y - hop - 0.4, 1.2)), with: .color(skins[Int(k / 7) % skins.count].darker(0.15)))
+        }
+        let step = 4.2
+        func seats(_ from: Double, _ to: Double) -> StrideTo<Double> { stride(from: from, to: to, by: step) }
+        for row in stride(from: Int(up / step), through: 0, by: -1) {
+            let y = -4.5 - Double(row) * step
+            for (i, x) in seats(-sideways - 2 + (row.isMultiple(of: 2) ? 0 : step / 2), Engine.width + sideways + 2).enumerated() { person(x, y, row * 97 + i) }
+        }
+        for (i, y) in seats(0, Engine.height).enumerated() {
+            for column in 0...Int(sideways / step) {
+                let out = 3.6 + Double(column) * step
+                person(-out, y + (column.isMultiple(of: 2) ? 0 : 2), 1000 + i * 31 + column)
+                person(Engine.width + out, y + (column.isMultiple(of: 2) ? 0 : 2), 3000 + i * 37 + column)
+            }
+        }
+        for row in 0...Int(up / step) {
+            let y = Engine.height + 3.5 + Double(row) * step
+            for (i, x) in seats(-sideways - 2 + (row.isMultiple(of: 2) ? 0 : step / 2), Engine.width + sideways + 2).enumerated() { person(x, y, 5000 + row * 89 + i) }
+        }
+    }
+
+    /// The arena changes as the climb goes on: sand, grass, frost, then the
+    /// Champion's marble.
+    private var floor: Color {
+        let rung = (engine.match - 1) % Engine.rivals.count
+        return [Color(red: 0.93, green: 0.84, blue: 0.64), Color(red: 0.62, green: 0.76, blue: 0.45), Color(red: 0.8, green: 0.88, blue: 0.95), Color(red: 0.86, green: 0.8, blue: 0.88)][min(3, rung / 3)]
+    }
+
     func paintGround(_ size: CGSize) {
         let full = CGRect(origin: .zero, size: size)
-        let sand = Color(red: 0.93, green: 0.84, blue: 0.64)
+        let sand = floor
         let center = p(Engine.width / 2, Engine.height / 2)
         ctx.fill(Path(roundedRect: full, cornerRadius: 12),
                  with: .radialGradient(Gradient(colors: [sand.lighter(0.25), sand, sand.darker(0.12)]), center: center,
@@ -425,12 +496,14 @@ private struct ArenaPainter {
             let r = CGFloat(k) * 10 * s
             rake.addEllipse(in: CGRect(x: center.x - r, y: center.y - r * 0.9, width: r * 2, height: r * 1.8))
         }
-        ctx.stroke(rake, with: .color(sand.darker(0.1).opacity(0.2)), lineWidth: max(1, s * 0.25))
+        var inside = ctx
+        inside.clip(to: Path(roundedRect: full, cornerRadius: 12))
+        inside.stroke(rake, with: .color(sand.darker(0.1).opacity(0.2)), lineWidth: max(1, s * 0.25))
         // Pebbles and footprints.
         for (x, y, k) in Self.pebbles {
             if k < 0.6 {
                 let r = oval(x, y, 0.35 + k * 0.4, 0.25 + k * 0.3)
-                ctx.shaded(Path(ellipseIn: r), in: r, Color(red: 0.72, green: 0.64, blue: 0.52))
+                ctx.shaded(Path(ellipseIn: r), in: r, sand.darker(0.25))
             } else {
                 ctx.fill(Path(ellipseIn: oval(x, y, 0.45, 0.8)), with: .color(sand.darker(0.15).opacity(0.5)))
             }
@@ -479,7 +552,7 @@ private struct ArenaPainter {
     // MARK: - Fighters
 
     func paintFighters(_ fighters: [Engine.Fighter]) {
-        let battling = engine.phase != .drafting && engine.battle != nil
+        let battling = engine.phase != .drafting && engine.phase != .training && engine.battle != nil
         for f in fighters.sorted(by: { $0.y < $1.y }) {
             let r = f.kind.stats.radius
             let m = battling ? fx.motion(0, f.id) : (0, 0)

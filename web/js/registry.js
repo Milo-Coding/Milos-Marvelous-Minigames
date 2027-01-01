@@ -23,6 +23,7 @@ const sudokuTime = (id) => {
   const d = ["expert", "hard", "medium", "easy"].find((l) => times.fastest(id, l) != null);
   return d ? `${cap(d)} ${clockText(times.fastest(id, d))}` : null;
 };
+const fastestTime = (id) => (times.fastest(id) ? `Best ${clockText(times.fastest(id))}` : null);
 const longestWinRun = (id) => {
   const n = Math.max(0, ...["easy", "medium", "hard"].map((l) => prefs.get(`${id}.stats.${l}`, {}).longestWinRun ?? 0));
   return n ? `Longest Win Run ${n}` : null;
@@ -46,11 +47,11 @@ export const GAMES = [
   { id: "gateRush", title: "Gate Rush", tagline: "Grow the squad", progress: best(), load: () => import("./games/gateRush.js") },
   { id: "bowRider", title: "Bow Rider", tagline: "Ride out, defend", progress: best("wave"), load: () => import("./games/bowRider.js") },
   { id: "iceSurvive", title: "Ice Survive", tagline: "Last the winter", progress: best("night"), load: () => import("./games/iceSurvive.js") },
-  { id: "arenaDraft", title: "Arena Draft", tagline: "Draft an army", progress: best("win"), load: () => import("./games/arenaDraft.js") },
+  { id: "arenaDraft", title: "Arena Draft", tagline: "Climb to the Champion", progress: best("Rival"), load: () => import("./games/arenaDraft.js") },
   { id: "rushRescue", title: "Rush Rescue", tagline: "Everyone on board", progress: levelsDone, load: () => import("./games/rushRescue.js") },
   { id: "catHatch", title: "Cat Hatch", tagline: "Cats go home", progress: levelsDone, load: () => import("./games/catHatch.js") },
   { id: "rollingFort", title: "Rolling Fort", tagline: "Build it, roll it", progress: best("meter"), load: () => import("./games/rollingFort.js") },
-  { id: "coinBounce", title: "Coin Bounce", tagline: "Bounce to a fortune", load: () => import("./games/coinBounce.js") },
+  { id: "coinBounce", title: "Coin Bounce", tagline: "Bounce to a million", progress: fastestTime, load: () => import("./games/coinBounce.js") },
 ];
 
 /** Bests of games whose rules changed: see GAME_RULES.md, Fair resets. */
@@ -58,4 +59,6 @@ export function dropOutdated() {
   bests.keepOne("stackFall");
   bests.keepOne("gridBlast", ["medium"]);
   bests.resetIfRulesChanged("sandFall", 3);
+  bests.resetIfRulesChanged("gateRush", 3);
+  bests.resetIfRulesChanged("arenaDraft", 2);
 }

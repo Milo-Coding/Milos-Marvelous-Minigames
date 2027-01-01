@@ -1,19 +1,23 @@
 // Coin Bounce engine: coins bounce in an open-topped drum (field 100 x 136
-// units) and pay each time they hit a Pad. Cash buys Pads, Coins and Merges.
+// units) and pay each time they hit a Pad. Cash buys more Coins and Pads and
+// better ones; earning the Goal wins, and the faster the better.
 import { makeRng, rfloat } from "../core/rng.js";
 
 export const W = 100, H = 136;
 export const START_COINS = 3, MAX_COINS = 12, MAX_PADS = 5, STEP = 1 / 120;
-/** Goal: how much to earn in all. Time: seconds to do it in. */
-export const TUNING = {
-  easy: { goal: 2500, time: 240 },
-  medium: { goal: 5000, time: 240 },
-  hard: { goal: 10000, time: 240 },
-};
+export const GOAL = 1_000_000, RULES_VERSION = 2, IS_RACE = true;
 /** What each kind of coin pays per hit, from Copper up. */
-export const VALUES = [1, 3, 9, 27, 81, 243];
-export const NAMES = ["Copper", "Gold", "Emerald", "Sapphire", "Ruby", "Diamond"];
-export const PRICE = { pad: [80, 2.2], coin: [10, 1.18], merge: [15, 1.2] };
+export const VALUES = [1, 3, 9, 27, 81, 243, 729, 2187];
+export const NAMES = ["Copper", "Gold", "Emerald", "Sapphire", "Ruby", "Diamond", "Opal", "Sunstone"];
+/** [first price, growth] of each thing in the shop. */
+export const PRICE = { pad: [120, 12], coin: [12, 1.52], merge: [20, 1.62], polish: [300, 6.5], press: [1200, 15] };
+/** What a Pad can be: double pays twice; spark lights the coin, so the next
+ *  other Pad pays three times; jackpot pays fifteen times on every tenth hit. */
+export const PAD_KINDS = ["double", "spark", "jackpot"];
+/** Every sixth coin bought is a Lucky Coin, up to two at once. */
+export const LUCKY_EVERY = 6, MAX_LUCKY = 2;
+export const JACKPOT_HITS = 10;
+const JACKPOT_PAYS = 15, SPARK_PAYS = 3, MAX_POLISH = 8;
 
 /** The drum's walls, from the left lip around the bottom to the right lip. */
 export const DRUM = [[36, 42], [13, 62], [13, 102], [36, 125], [64, 125], [87, 102], [87, 62], [64, 42]];
@@ -34,80 +38,105 @@ export const WALLS = DRUM.slice(1).map((b, i) => {
   return { a, b, n, pad: { a: [mid[0] - t[0] * half, mid[1] - t[1] * half], b: [mid[0] + t[0] * half, mid[1] + t[1] * half] } };
 });
 
-export const radiusOf = (tier) => 3.3 + tier * 0.3;
+export const radiusOf = (tier) => 3.3 + tier * 0.25;
 
-export function create(difficulty, seed) {
-  const e = { difficulty, rng: makeRng(seed), coins: [], pads: 1, cash: 0, earned: 0, timeLeft: TUNING[difficulty].time,
-    coinsBought: 0, merges: 0, beltRest: 0, nextID: 0 };
+export function create(seed = (Math.random() * 2 ** 32) >>> 0) {
+  const e = { rulesVersion: RULES_VERSION, rng: makeRng(seed), coins: [], pads: [{ kind: "plain", hits: 0 }], cash: 0, earned: 0, score: 0, seconds: 0,
+    press: 0, polish: 0, coinsBought: 0, merges: 0, beltRest: 0, nextID: 0 };
   for (let i = 0; i < START_COINS; i++) addCoin(e);
   return e;
 }
 
-export const goal = (e) => TUNING[e.difficulty].goal;
-export const isWon = (e) => e.earned >= goal(e);
-export const isLost = (e) => !isWon(e) && e.timeLeft <= 0;
-export const isOver = (e) => isWon(e) || isLost(e);
-export const hasStarted = (e) => e.timeLeft < TUNING[e.difficulty].time;
+export const isFinished = (e) => e.earned >= GOAL;
+export const hasStarted = (e) => e.seconds > 0;
+export const restarted = () => create();
+
+/** What a coin counts as: a Lucky Coin is worth as much as the best other one. */
+export function tierOf(e, c) {
+  if (!c.isLucky) return c.tier;
+  const others = e.coins.filter((o) => !o.isLucky).map((o) => o.tier);
+  return others.length ? Math.max(...others) : e.press;
+}
 
 const priced = ([base, growth], bought) => Math.round(base * Math.pow(growth, bought));
-export const padPrice = (e) => priced(PRICE.pad, e.pads - 1);
-export const coinPrice = (e) => priced(PRICE.coin, e.coinsBought);
-export const mergePrice = (e) => priced(PRICE.merge, e.merges);
+/** What one more costs; null when there are no more to buy. */
+export const price = {
+  pad: (e) => (e.pads.length >= MAX_PADS ? null : priced(PRICE.pad, e.pads.length - 1)),
+  coin: (e) => (e.coins.length >= MAX_COINS ? null : priced(PRICE.coin, e.coinsBought)),
+  merge: (e) => (mergeTier(e) < 0 ? null : priced(PRICE.merge, e.merges)),
+  polish: (e) => (e.polish >= MAX_POLISH ? null : priced(PRICE.polish, e.polish)),
+  // The press stops short of the two best kinds: those have to be merged.
+  press: (e) => (e.press >= VALUES.length - 3 ? null : priced(PRICE.press, e.press)),
+};
+export const canBuy = (e, what) => { const p = price[what](e); return !isFinished(e) && p != null && e.cash >= p; };
 
-/** The lowest kind there are two of, or -1. The top kind can't merge. */
+/** The lowest kind there are two of, or -1. The best kind can't merge. */
 export function mergeTier(e) {
-  for (let t = 0; t < VALUES.length - 1; t++) if (e.coins.filter((c) => c.tier === t).length >= 2) return t;
+  for (let t = 0; t < VALUES.length - 1; t++) if (e.coins.filter((c) => c.tier === t && !c.isLucky).length >= 2) return t;
   return -1;
 }
-export const padsFull = (e) => e.pads >= MAX_PADS;
-export const coinsFull = (e) => e.coins.length >= MAX_COINS;
-export const canBuyPad = (e) => !isOver(e) && !padsFull(e) && e.cash >= padPrice(e);
-export const canBuyCoin = (e) => !isOver(e) && !coinsFull(e) && e.cash >= coinPrice(e);
-export const canMerge = (e) => !isOver(e) && mergeTier(e) >= 0 && e.cash >= mergePrice(e);
+export const luckyNext = (e) => (e.coinsBought + 1) % LUCKY_EVERY === 0 && e.coins.filter((c) => c.isLucky).length < MAX_LUCKY;
 
-function addCoin(e) {
-  e.coins.push({ id: e.nextID++, tier: 0, state: "queued", x: BELT.from, y: BELT.y - radiusOf(0), vx: 0, vy: 0, rest: 0 });
+function addCoin(e, isLucky = false) {
+  e.coins.push({ id: e.nextID++, tier: e.press, isLucky, litBy: null, state: "queued", x: BELT.from, y: BELT.y - radiusOf(0), vx: 0, vy: 0, rest: 0 });
 }
 
-export function buyPad(e) {
-  if (!canBuyPad(e)) return false;
-  e.cash -= padPrice(e);
-  e.pads++;
+function pay(e, what) {
+  if (!canBuy(e, what)) return false;
+  e.cash -= price[what](e);
+  return true;
+}
+export function buyPad(e, kind) {
+  if (!pay(e, "pad")) return false;
+  e.pads.push({ kind, hits: 0 });
   return true;
 }
 export function buyCoin(e) {
-  if (!canBuyCoin(e)) return false;
-  e.cash -= coinPrice(e);
+  const isLucky = luckyNext(e);
+  if (!pay(e, "coin")) return false;
   e.coinsBought++;
-  addCoin(e);
+  addCoin(e, isLucky);
+  return true;
+}
+/** All Pads pay more: half again as much as when they were new. */
+export function polishPads(e) {
+  if (!pay(e, "polish")) return false;
+  e.polish++;
+  return true;
+}
+/** Coins come out one kind better, and worse ones are stamped again. */
+export function improvePress(e) {
+  if (!pay(e, "press")) return false;
+  e.press++;
+  for (const c of e.coins) c.tier = Math.max(c.tier, e.press);
   return true;
 }
 /** Two coins of a kind become one of the next. Returns the new coin, with where the other was, or null. */
 export function merge(e) {
-  if (!canMerge(e)) return null;
-  const pair = e.coins.filter((c) => c.tier === mergeTier(e)).sort((a, b) => (b.state === "drum") - (a.state === "drum") || a.id - b.id);
-  const [keep, gone] = pair;
-  e.cash -= mergePrice(e);
+  const tier = mergeTier(e);
+  if (!pay(e, "merge")) return null;
+  const [keep, gone] = e.coins.filter((c) => c.tier === tier && !c.isLucky).sort((a, b) => (b.state === "drum") - (a.state === "drum") || a.id - b.id);
   e.merges++;
   e.coins.splice(e.coins.indexOf(gone), 1);
   keep.tier++;
   return { coin: keep, x: gone.x, y: gone.y };
 }
 
-/** Moves the game on. Returns events: { kind: "paid", amount, x, y, pad }. */
+/** Moves the game on. Returns events: { kind: "paid", amount, x, y, pad, isBig }. */
 export function tick(e, seconds) {
   const events = [];
   let left = seconds;
-  while (left > 1e-9 && !isOver(e)) {
+  while (left > 1e-9 && !isFinished(e)) {
     const dt = Math.min(left, STEP);
     left -= dt;
     step(e, dt, events);
   }
+  e.score = e.earned;
   return events;
 }
 
 function step(e, dt, events) {
-  e.timeLeft = Math.max(0, e.timeLeft - dt);
+  e.seconds += dt;
   e.beltRest = Math.max(0, e.beltRest - dt);
   for (const c of e.coins) {
     c.rest = Math.max(0, c.rest - dt);
@@ -135,7 +164,7 @@ function step(e, dt, events) {
   const inside = e.coins.filter((c) => c.state === "drum");
   for (let i = 0; i < inside.length; i++) for (let j = i + 1; j < inside.length; j++) bump(inside[i], inside[j]);
   for (const c of inside) {
-    for (let k = 0; k < e.pads; k++) hitPad(e, c, k, events);
+    for (let k = 0; k < e.pads.length; k++) hitPad(e, c, k, events);
     for (const w of WALLS) hitWall(c, w);
   }
 }
@@ -170,10 +199,16 @@ function hitPad(e, c, k, events) {
   c.vy = n[1] * kick + n[0] * s - (k >= 3 ? 50 : 0); // Side Pads toss up a little too.
   if (c.rest > 0) return;
   c.rest = PAY_REST;
-  const amount = VALUES[c.tier];
+  const p = e.pads[k];
+  let times = 1, isBig = false;
+  if (c.litBy != null && c.litBy !== k) { times = SPARK_PAYS; isBig = true; c.litBy = null; }
+  if (p.kind === "double") times *= 2;
+  else if (p.kind === "spark") c.litBy = k;
+  else if (p.kind === "jackpot" && ++p.hits >= JACKPOT_HITS) { p.hits = 0; times *= JACKPOT_PAYS; isBig = true; }
+  const amount = Math.round(VALUES[tierOf(e, c)] * times * (1 + e.polish * 0.5));
   e.cash += amount;
   e.earned += amount;
-  events.push({ kind: "paid", amount, x: px, y: py, pad: k });
+  events.push({ kind: "paid", amount, x: px, y: py, pad: k, isBig });
 }
 
 function hitWall(c, { a, b, n }) {

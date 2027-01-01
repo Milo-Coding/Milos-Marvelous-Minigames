@@ -3,19 +3,21 @@ import Foundation
 /// Gate Rush: a squad of shooters runs up an endless road, firing on its
 /// own. The player steers it side to side through sliding Gates that add to,
 /// take from, multiply or divide the squad, shoots Crates for upgrades, and
-/// shoots down enemies before they reach the squad. Every few waves a Boss
-/// comes. The run ends when the squad is down to nobody.
+/// shoots down enemies before they reach the squad. Shots that cross a Gate
+/// Charge it, raising its number. Every few waves a Boss comes, and beating
+/// it earns a pair of Power Gates. The run ends when the squad is down to
+/// nobody.
 ///
 /// The road is `width` units wide and `height` tall, y growing downward;
 /// everything ahead scrolls toward the squad, which stays at `squadY`.
-struct GateRushEngine: Codable, Equatable, Sendable {
+struct GateRushEngine: RunEngine, Equatable {
     static let width = 100.0
     static let height = 170.0
     static let squadY = 150.0
     static let startingSquad = 5
     static let maxSquad = 300
     /// Goes up when the rules change enough that old Bests can't be compared.
-    static let rules = 2
+    static let rules = 3
     /// How often a green Gate multiplies instead of adding. Rare: doubling is
     /// what makes a run snowball.
     static let multiplyChance = 0.03
@@ -27,7 +29,11 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     static let maxSpread = 4
     /// A Boss after this many segments.
     static let segmentsPerBoss = 8
+    /// The most a Gate's number can be raised by shooting it.
+    static let maxCharge = 6
     static let bulletSpeed = 170.0
+    /// Where a Charger stops creeping and rushes.
+    static let chargeLine = 42.0
     /// How fast the squad can slide sideways, units a second.
     static let steerSpeed = 160.0
 
@@ -50,6 +56,15 @@ struct GateRushEngine: Codable, Equatable, Sendable {
             switch self {
             case .add, .multiply: true
             case .subtract, .divide: false
+            }
+        }
+
+        /// One better, for Gates that add or take away; nil for the others.
+        var raised: Op? {
+            switch self {
+            case .add(let k): .add(k + 1)
+            case .subtract(let k): k > 1 ? .subtract(k - 1) : .add(1)
+            case .multiply, .divide: nil
             }
         }
 
@@ -77,16 +92,25 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         var minX = 15.0
         var maxX = 85.0
         var used = false
+        /// A Power Gate gives this instead of changing the squad.
+        var prize: Reward?
+        /// Damage taken toward the next Charge, and Charges so far.
+        var hits = 0.0
+        var charge = 0
+
+        var isGood: Bool { prize != nil || op.isGood }
     }
 
     enum EnemyKind: Int, Codable, Sendable {
-        case runner, brute, boss
+        /// A Charger creeps in, then rushes straight down its lane.
+        case runner, brute, boss, charger
 
         var radius: Double {
             switch self {
             case .runner: 3.2
             case .brute: 6.5
             case .boss: 16
+            case .charger: 4.5
             }
         }
 
@@ -96,6 +120,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
             case .runner: 1
             case .brute: 6
             case .boss: 20
+            case .charger: 4
             }
         }
 
@@ -104,6 +129,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
             case .runner: 10
             case .brute: 60
             case .boss: 600
+            case .charger: 40
             }
         }
     }
@@ -151,7 +177,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     /// Something that just happened, for the view to flash.
     struct Event: Equatable, Sendable {
         enum Kind: Equatable, Sendable {
-            case gate(Op), reward(Reward), lost(Int), shieldBlocked, killed(EnemyKind)
+            case gate(Op), charged(Op), reward(Reward), lost(Int), shieldBlocked, killed(EnemyKind)
         }
         let kind: Kind
         let x: Double
@@ -160,7 +186,6 @@ struct GateRushEngine: Codable, Equatable, Sendable {
 
     // MARK: - State
 
-    let difficulty: PuzzleDifficulty
     private(set) var squad = startingSquad
     /// Center x of the squad.
     private(set) var squadX = width / 2
@@ -182,67 +207,49 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     private(set) var crates: [Crate] = []
     private(set) var bullets: [Bullet] = []
     private(set) var isOver = false
+    /// Bosses beaten whose Power Gates haven't come yet.
+    private(set) var prizesDue = 0
     private var nextSegmentAt = 30.0
     private var fireTimer = 0.0
     private var nextID = 0
     private var rng: SeededGenerator
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
+    init(seed: UInt64 = .random(in: .min ... .max)) {
         rng = SeededGenerator(seed: seed)
     }
 
     /// A road with only what the test puts on it; nothing new arrives.
-    init(testing difficulty: PuzzleDifficulty = .medium, squad: Int = startingSquad) {
-        self.difficulty = difficulty
+    init(testingSquad squad: Int) {
         self.squad = squad
         rng = SeededGenerator(seed: 1)
         nextSegmentAt = .infinity
     }
+
+    func restarted() -> Self { Self() }
 
     var isFinished: Bool { isOver }
     var hasStarted: Bool { distance > 0 }
     /// Distance in whole meters (10 units a meter) plus points for kills.
     var score: Int { Int(distance / 10) + killPoints }
     var meters: Int { Int(distance / 10) }
+    /// Which stretch of country a point on the road is in, counting up from 0.
+    /// Every Boss stands at the start of a new one.
+    func stretch(at y: Double) -> Int {
+        max(0, Int((distance - y + 50) / (Self.segmentGap * Double(Self.segmentsPerBoss))))
+    }
     /// The Boss on the road, if any.
     var boss: Enemy? { enemies.first { $0.kind == .boss } }
 
     // MARK: - Tuning
 
-    /// Units a second the road scrolls: faster the further you get.
-    var scrollSpeed: Double {
-        let base: Double = switch difficulty {
-        case .easy: 22
-        case .medium: 26
-        case .hard: 30
-        }
-        return base * min(1.8, 1 + distance / 12_000)
-    }
+    /// Units a second the road scrolls: faster the further you get, up to
+    /// twice as fast.
+    var scrollSpeed: Double { 23 * min(2, 1 + distance / 11_000) }
 
-    /// What each difficulty changes besides speed. Hard starts softer than
-    /// Medium but scrolls faster, and toughens and bites faster, so it
-    /// overtakes Medium partway through a run.
-    private struct Tuning {
-        /// How tough enemies start.
-        let hp: Double
-        /// How much tougher each segment makes them, compounding.
-        let growth: Double
-        /// Extra shooters a hit takes, as a share, per segment.
-        let bite: Double
-    }
-
-    private var tuning: Tuning {
-        switch difficulty {
-        case .easy: Tuning(hp: 0.6, growth: 1.023, bite: 0.05)
-        case .medium: Tuning(hp: 0.65, growth: 1.023, bite: 0.07)
-        case .hard: Tuning(hp: 0.5, growth: 1.03, bite: 0.1)
-        }
-    }
-
-    private var hpScale: Double {
-        tuning.hp * (1 + Double(segments) * 0.12) * pow(tuning.growth, Double(segments))
-    }
+    /// How tough enemies and Crates are: more with each segment, compounding.
+    private var toughness: Double { 0.55 * (1 + Double(segments) * 0.12) * pow(1.02, Double(segments)) }
+    /// Damage that raises a Gate's number by one.
+    private var chargeCost: Double { 22 * toughness }
 
     /// Seconds between volleys.
     var fireInterval: Double { 0.32 * pow(0.87, Double(fireRateLevel)) }
@@ -299,7 +306,10 @@ struct GateRushEngine: Codable, Equatable, Sendable {
                 // Bosses walk in slowly and hold the road ahead of the squad.
                 enemies[i].y += scroll * 0.35
                 enemies[i].x += (squadX - enemies[i].x) * min(1, dt * 0.4)
-            default:
+            case .charger:
+                // Creeps in on its lane, then rushes down it.
+                enemies[i].y += enemies[i].y < Self.chargeLine ? scroll * 0.55 : 95 * dt
+            case .runner, .brute:
                 enemies[i].y += scroll * 1.15
                 // Runners close in on the squad sideways once near.
                 if enemies[i].y > 40 {
@@ -350,6 +360,10 @@ struct GateRushEngine: Codable, Equatable, Sendable {
             b.y -= Self.bulletSpeed * dt
             b.x += b.dx * dt
             guard b.y > -10, b.x > -5, b.x < Self.width + 5 else { continue }
+            // Shots pass through a Gate and charge it.
+            for i in gates.indices where b.y <= gates[i].y && b.y + Self.bulletSpeed * dt > gates[i].y && abs(b.x - gates[i].x) < gates[i].halfWidth {
+                if let event = hit(&gates[i], b.damage) { events.append(event) }
+            }
             for i in enemies.indices where enemies[i].hp > 0 {
                 let e = enemies[i]
                 let r = e.kind.radius + 1
@@ -358,7 +372,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
                 if enemies[i].hp <= 0 {
                     kills += 1
                     killPoints += e.kind.points
-                    if e.kind == .boss { bosses += 1 }
+                    if e.kind == .boss { bosses += 1; prizesDue += 1 }
                     events.append(Event(kind: .killed(e.kind), x: e.x, y: e.y))
                 }
                 continue outer
@@ -381,15 +395,29 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         return events
     }
 
+    private func hit(_ gate: inout Gate, _ damage: Double) -> Event? {
+        guard !gate.used, gate.prize == nil, gate.charge < Self.maxCharge, let better = gate.op.raised else { return nil }
+        gate.hits += damage
+        guard gate.hits >= chargeCost else { return nil }
+        gate.hits = 0
+        gate.charge += 1
+        gate.op = better
+        return Event(kind: .charged(better), x: gate.x, y: gate.y)
+    }
+
     private mutating func open(_ c: Crate) -> Event {
-        switch c.reward {
+        gain(c.reward)
+        return Event(kind: .reward(c.reward), x: c.x, y: c.y)
+    }
+
+    private mutating func gain(_ reward: Reward) {
+        switch reward {
         case .fireRate: fireRateLevel = min(fireRateLevel + 1, Self.maxFireRate)
         case .damage: damageLevel = min(damageLevel + 1, Self.maxDamage)
         case .spread: spreadLevel = min(spreadLevel + 1, Self.maxSpread)
         case .shield: shields += 1
         case .recruits: squad = min(Self.maxSquad, squad + 5)
         }
-        return Event(kind: .reward(c.reward), x: c.x, y: c.y)
     }
 
     private mutating func passGates() -> [Event] {
@@ -397,6 +425,11 @@ struct GateRushEngine: Codable, Equatable, Sendable {
         for i in gates.indices where !gates[i].used && gates[i].y >= Self.squadY {
             gates[i].used = true
             guard abs(gates[i].x - squadX) <= gates[i].halfWidth else { continue }
+            if let prize = gates[i].prize {
+                gain(prize)
+                events.append(Event(kind: .reward(prize), x: gates[i].x, y: gates[i].y))
+                continue
+            }
             squad = min(Self.maxSquad, max(0, gates[i].op.apply(squad)))
             events.append(Event(kind: .gate(gates[i].op), x: gates[i].x, y: gates[i].y))
         }
@@ -457,9 +490,15 @@ struct GateRushEngine: Codable, Equatable, Sendable {
 
     /// One or two sliding gates: usually a good one and a bad one.
     private mutating func spawnGates() {
+        if prizesDue > 0 {
+            prizesDue -= 1
+            spawnPowerGates()
+            return
+        }
         let tier = 1 + segments / 6
         let good = randomOp(good: true, tier: tier)
-        let bad = randomOp(good: Double.random(in: 0..<1, using: &rng) < 0.25, tier: tier)
+        // Nothing bad comes at the very start.
+        let bad = randomOp(good: segments == 1 || Double.random(in: 0..<1, using: &rng) < 0.25, tier: tier)
         let speed = Double.random(in: 14...26, using: &rng) * (1 + Double(segments) * 0.02)
         let leftFirst = Bool.random(using: &rng)
         // Each gate slides along its own half, so sometimes there's a gap
@@ -468,6 +507,15 @@ struct GateRushEngine: Codable, Equatable, Sendable {
                           slide: speed, minX: 15, maxX: 35))
         gates.append(Gate(id: newID(), op: leftFirst ? bad : good, y: -8, x: 75,
                           slide: -speed, minX: 65, maxX: 85))
+    }
+
+    /// What a beaten Boss leaves: two upgrades, and room to take one.
+    private mutating func spawnPowerGates() {
+        var choices = availableRewards.filter { $0 != .shield && $0 != .recruits }.shuffled(using: &rng)
+        choices += [.recruits, .shield]
+        for (x, prize) in zip([26.0, 74], choices) {
+            gates.append(Gate(id: newID(), op: .add(0), y: -8, x: x, halfWidth: 20, slide: 0, minX: x, maxX: x, prize: prize))
+        }
     }
 
     private mutating func randomOp(good: Bool, tier: Int) -> Op {
@@ -481,7 +529,7 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     }
 
     private mutating func spawnEnemies(light: Bool = false) {
-        let scale = hpScale
+        let scale = toughness
         let rows = light ? 1 : Int.random(in: 2...3, using: &rng)
         let perRow = Int.random(in: 3...5, using: &rng) + segments / 10
         for r in 0..<rows {
@@ -500,13 +548,20 @@ struct GateRushEngine: Codable, Equatable, Sendable {
                                      y: -24, hp: hp, maxHP: hp))
             }
         }
+        if !light && segments > Self.segmentsPerBoss && Bool.random(using: &rng) {
+            for _ in 0..<min(1 + segments / 20, 3) {
+                let hp = 5 * scale
+                enemies.append(Enemy(id: newID(), kind: .charger, x: Double.random(in: 12...88, using: &rng),
+                                     y: -10, hp: hp, maxHP: hp))
+            }
+        }
     }
 
     private mutating func spawnCrates(count: Int, y: Double = -10) {
         let slots = [25.0, 50, 75].shuffled(using: &rng)
         for x in slots.prefix(count) {
             let reward = availableRewards.randomElement(using: &rng) ?? .recruits
-            crates.append(Crate(id: newID(), reward: reward, x: x, y: y, hp: 6 * hpScale))
+            crates.append(Crate(id: newID(), reward: reward, x: x, y: y, hp: 6 * toughness))
         }
     }
 
@@ -527,11 +582,11 @@ struct GateRushEngine: Codable, Equatable, Sendable {
     /// squads still feel hits. A Boss takes half the squad.
     func bite(of kind: EnemyKind) -> Int {
         guard kind != .boss else { return max(kind.bite, (squad + 1) / 2) }
-        return Int(Double(kind.bite) * (1 + Double(segments) * tuning.bite))
+        return Int(Double(kind.bite) * (1 + Double(segments) * 0.07))
     }
 
     private mutating func spawnBoss() {
-        let hp = 100 * hpScale * (1 + Double(bosses) * 0.4)
+        let hp = 100 * toughness * (1 + Double(bosses) * 0.4)
         enemies.append(Enemy(id: newID(), kind: .boss, x: Self.width / 2, y: -20, hp: hp, maxHP: hp))
     }
 

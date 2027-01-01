@@ -11,7 +11,9 @@ struct MiloMinigamesApp: App {
         // Removes Saves that no longer load, so the Library doesn't offer them.
         _ = SaveStore.shared.load(SandFallEngine.self, for: SandFallGame.gameID)
         _ = SaveStore.shared.load(GridBlastEngine.self, for: GridBlastGame.gameID)
-        GateRushGame.dropOutdatedResults()
+        _ = SaveStore.shared.load(GateRushEngine.self, for: "gateRush")
+        best.resetIfRulesChanged(for: "arenaDraft", rules: ArenaDraftEngine.rules)
+        best.resetIfRulesChanged(for: "gateRush", rules: GateRushEngine.rules)
     }
 
     var body: some Scene {

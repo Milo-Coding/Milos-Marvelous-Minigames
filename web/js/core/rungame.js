@@ -2,13 +2,14 @@
 // Pause, the Save, the Best, the clock and the result. The same job as
 // RunSession and RunScreen on iOS.
 import { h, clear, confirmDestructive, loop, reducedMotion } from "./ui.js";
-import { bests, plural, prefs, saves } from "./store.js";
+import { bests, clockText, plural, prefs, saves, times } from "./store.js";
 import { sound } from "./sound.js";
 import { pauseMenu, showRules, toyButton } from "./menus.js";
 
 /**
  * E is the game's rules: restarted(e), isFinished(e) and hasStarted(e). Runs
- * keep their score in e.score.
+ * keep their score in e.score. With E.IS_RACE a run is won by finishing it, and
+ * its Best is the fastest time, from e.seconds.
  *
  * newRun() starts one with the choices made; options(redraw) returns the
  * elements that make them. draw(e) returns the board's element, drawn afresh
@@ -20,7 +21,7 @@ import { pauseMenu, showRules, toyButton } from "./menus.js";
 export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, result, draw, newRun, options = () => [], onTick, onFrame,
   bestKey = () => "run", canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {} }) {
   const root = ctx.root;
-  let menu = null, recorded = false, previousBest = 0, isNewBest = false, sinceSave = 0;
+  let menu = null, recorded = false, previousBest = 0, isNewBest = false, sinceSave = 0, going = 0;
 
   const game = {
     engine: null,
@@ -33,12 +34,14 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
       if (!e) return;
       if (E.isFinished(e) && !recorded) {
         recorded = true;
-        isNewBest = bests.record(e.score, id, bestKey(e));
+        isNewBest = E.IS_RACE ? times.record(e.seconds, id) : bests.record(e.score, id, bestKey(e)) || e.score > previousBest;
         ctx.setActions([]);
         awaitResult(e);
       }
       if (save || E.isFinished(e)) persist();
     },
+    /** Keeps the score so far, for a run that can be left for good partway. */
+    bankScore() { bests.record(game.engine.score, id, bestKey(game.engine)); },
     redraw() { clear(root).append(backdrop(), draw(game.engine)); },
     restart() { start(E.restarted(game.engine)); },
     pause,
@@ -58,8 +61,8 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     let saved = saves.load(id);
     if (saved && !canLoad(saved)) { saves.delete(id); saved = null; }
     ctx.setActions([]);
-    const best = bests.best(id, bestKey());
-    startView(root, { id, tint, rules, scene: backdrop(), options: options(startScreen), badge: best > 0 && `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`,
+    const best = bests.best(id, bestKey()), fastest = E.IS_RACE && times.fastest(id);
+    startView(root, { id, tint, rules, scene: backdrop(), options: options(startScreen), badge: fastest ? `👑 Best ${clockText(fastest)}` : best > 0 && `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`,
       saved: saved && summary(saved), onResume: () => start(saved), onPlay: () => start(newRun()) });
   }
   function leave() {
@@ -75,6 +78,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     game.engine = e;
     recorded = false;
     isNewBest = false;
+    going = 0;
     previousBest = bests.best(id, bestKey(e));
     persist();
     ctx.setActions([{ label: "❚❚", onClick: pause }]);
@@ -87,7 +91,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     game.paused = true;
     menu = pauseMenu(root, {
       tint, summary: summary(game.engine), rules, onRestart: game.restart, restartLosesRun: E.hasStarted(game.engine),
-      onResume: () => { game.paused = false; menu = null; },
+      onResume: () => { game.paused = false; menu = null; going = 0; },
     });
   }
   function awaitResult(e) {
@@ -96,7 +100,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
       if (!still()) return;
       if (!isSettled()) { setTimeout(show, 100); return; }
       const { title: heading, detail } = result(e);
-      setTimeout(() => { if (still()) menu = runResult(root, { tint, title: heading, detail, score: e.score, best: game.shownBest(), unit, isNewBest, onAgain: game.restart, onDone: startScreen }); }, 700);
+      setTimeout(() => { if (still()) menu = runResult(root, { tint, title: heading, detail, score: e.score, best: game.shownBest(), time: E.IS_RACE && { now: e.seconds, best: times.fastest(id) }, unit, isNewBest, onAgain: game.restart, onDone: startScreen }); }, 700);
     };
     show();
   }
@@ -104,7 +108,9 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
   const stop = loop((dt) => {
     if (!game.engine) return;
     if (onTick && !game.paused && !game.isOver()) {
-      onTick(dt);
+      // Time starts slowly, so the player can find their place first.
+      going += dt;
+      onTick(dt * Math.min(1, 0.15 + going));
       sinceSave += dt;
       if (sinceSave > 3) { sinceSave = 0; persist(); }
     }
@@ -142,25 +148,41 @@ export function startView(root, { id, tint, rules, scene, badge, options, saved,
 }
 
 /** The card at the end of a run. */
-function runResult(container, { tint, title, detail, score, best, unit, isNewBest, onAgain, onDone }) {
+function runResult(container, { tint, title, detail, score, best, time, unit, isNewBest, onAgain, onDone }) {
   const close = () => { removeEventListener("hashchange", close); ov.remove(); };
   const go = (fn) => () => { close(); fn(); };
-  const number = h("div.bigscore.mono", { style: { color: tint }, "aria-label": unit ? plural(score, unit) : String(score) });
+  const number = h("div.bigscore.mono", { style: { color: tint }, "aria-label": time ? clockText(time.now) : unit ? plural(score, unit) : String(score) });
   const ov = h("div.overlay", h("div.toycard", h("h2", title), isNewBest && h("div.bestbadge", "👑 New Best!"), number,
     unit && h("small", score === 1 ? unit : unit + "s"),
-    h("p", (isNewBest ? "" : `Best ${best.toLocaleString()} · `) + detail),
+    h("p", (isNewBest ? "" : `Best ${time ? clockText(time.best) : best.toLocaleString()} · `) + detail),
     toyButton("↺ Play Again", go(onAgain), { kind: "main", tint }), toyButton("⌂ Done", go(onDone))));
   addEventListener("hashchange", close);
   container.append(ov);
-  sound.play(isNewBest ? "win" : "lose");
+  sound.play(isNewBest || time ? "win" : "lose");
   const began = performance.now();
   const count = () => {
     const k = reducedMotion() ? 1 : Math.min(1, (performance.now() - began) / 500);
-    number.textContent = Math.round(score * k).toLocaleString();
+    number.textContent = time ? clockText(time.now) : Math.round(score * k).toLocaleString();
     if (k < 1 && ov.isConnected) requestAnimationFrame(count); else if (isNewBest) sound.play("star");
   };
   count();
   return ov;
+}
+
+/** A canvas that fills the window, behind a run's header. Call fit() before
+ *  each drawing: it follows the window's size. top is where the page's bar ends. */
+export function fullCanvas() {
+  const canvas = h("canvas", { style: { position: "fixed", inset: 0, width: "100%", height: "100%", touchAction: "none" } });
+  const view = { canvas, ctx: canvas.getContext("2d"), width: 0, height: 0, top: 52, fit() {
+    const w = innerWidth, hh = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    if (w !== view.width || hh !== view.height) {
+      view.width = w; view.height = hh;
+      canvas.width = w * dpr; canvas.height = hh * dpr;
+      view.top = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 52;
+    }
+    view.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  } };
+  return view;
 }
 
 /** The numbers above a run's board. Returns {el, set(score, best, stats)}. */

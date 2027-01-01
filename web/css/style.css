@@ -261,6 +261,7 @@ canvas.game { display: block; touch-action: none; user-select: none; -webkit-use
 /* A game whose scene is dark even in light mode: the title bar sits on it. */
 body.darkscene .topbar { background: rgba(18, 15, 46, .8); color: #fff; }
 body.darkscene .topbar * { color: #fff; }
+body.darkscene .runheader { color: #fff; --text2: rgba(255,255,255,.7); --card: #000; }
 
 /* Match Three: a move to try, after a while without one. */
 .hinted { outline: 2px solid rgba(255,255,255,.8); outline-offset: -2px; }
@@ -347,3 +348,37 @@ button.wellbox { cursor: pointer; }
 .stone.p0 { --s: var(--p1); } .stone.p1 { --s: var(--p2); }
 .stone { background: linear-gradient(color-mix(in srgb, var(--s), white 25%), var(--s) 50%, color-mix(in srgb, var(--s), black 15%)); box-shadow: inset 0 -0.15em 0 rgba(0,0,0,.35); }
 @media (prefers-reduced-motion: reduce) { .strike { animation: none; } }
+
+/* Coin Bounce: an arcade cabinet, with buttons lit when they can be bought. */
+.coinbounce { margin: 0 auto; display: flex; flex-direction: column; gap: 10px; color: #fff; }
+.coinbounce .goal { display: flex; gap: 4px; }
+.coinbounce .goal > div { flex: 1; text-align: center; }
+.coinbounce .goal > div > div { height: 9px; border-radius: 9px; background: rgba(255,255,255,.14); overflow: hidden; }
+.coinbounce .goal i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(#ffd60a, #ff9500); }
+.coinbounce .goal small { font: 700 11px ui-rounded, system-ui; color: rgba(255,255,255,.6); }
+.coinbounce .shop, .coinbounce .keys { display: flex; gap: 8px; }
+.coinbounce .shop { flex-direction: column; min-height: 140px; }
+button.arcade { flex: 1; min-width: 0; min-height: 62px; padding: 5px 4px; border: 1.5px solid rgba(255,255,255,.4); border-radius: 14px; cursor: pointer; touch-action: manipulation;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #fff; font-family: ui-rounded, system-ui;
+  background: linear-gradient(#4593e7, #2980e0); box-shadow: 0 4px #144070; margin-bottom: 4px; }
+button.arcade:active { translate: 0 3px; box-shadow: 0 1px #144070; }
+button.arcade:disabled { background: linear-gradient(#656978, #454a5e); box-shadow: 0 4px #22252f; border-color: rgba(255,255,255,.12); color: rgba(255,255,255,.65); }
+button.arcade:disabled canvas { opacity: .55; }
+button.arcade small { font-size: 12px; font-weight: 700; white-space: nowrap; }
+button.arcade b { font-size: 17px; font-weight: 800; }
+button.arcade div { display: flex; align-items: center; gap: 7px; height: 28px; }
+button.arcade .pic { display: flex; align-items: center; }
+button.arcade .pic { gap: 2px; }
+button.arcade .pic canvas + canvas { margin-left: -9px; }
+.coinbounce .keys.small b { font-size: 14px; }
+.coinbounce .keys.small .pic { zoom: .75; }
+
+/* Arena Draft: what shows over the arena. */
+.arenaover { position: absolute; inset: 0; padding: 0 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+.arenaover .sign { padding: 10px 22px; border-radius: 22px; background: rgba(0,0,0,.55); color: #fff; text-align: center; font: 800 27px ui-rounded, system-ui; line-height: 1.15; }
+.arenaover .sign small { display: block; font-size: 14px; font-weight: 500; opacity: .85; }
+.draftcard { flex: 1; min-width: 0; max-width: 160px; padding: 0; border: 3px solid #8c4620; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 8px rgba(0,0,0,.3); cursor: pointer; background: #d96b2b; color: #fff; }
+.draftcard.upgrade { background: #804db3; border-color: #57307f; }
+.draftcard .words { min-height: 72px; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: ui-rounded, system-ui; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.draftcard .words b { font-size: 16px; font-weight: 800; }
+.draftcard .words small { font-size: 12px; font-weight: 600; }

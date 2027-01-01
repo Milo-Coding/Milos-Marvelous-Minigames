@@ -1,21 +1,13 @@
 // Gate Rush engine: a squad runs up an endless road (100 x 170 units),
-// passing gates that change its size, shooting enemies and crates.
+// passing gates that change its size, shooting enemies and crates. Shots that
+// cross a plus or minus gate charge it, and a beaten boss earns Power Gates.
 import { makeRng, rnext, rrange, rfloat, rpick, rshuffle } from "../core/rng.js";
 
 export const W = 100, H = 170, SQUAD_Y = 150, START = 5, MAX_SQUAD = 300;
-const SEG_GAP = 80, MAX_FIRE = 8, MAX_DMG = 10, MAX_SPREAD = 4, PER_BOSS = 8, BULLET_SPEED = 170, STEER = 160;
+export const SEG_GAP = 80, CHARGE_LINE = 42;
+const MAX_FIRE = 8, MAX_DMG = 10, MAX_SPREAD = 4, MAX_CHARGE = 6, PER_BOSS = 8, BULLET_SPEED = 170, STEER = 160;
 /** Goes up when the rules change enough that old Bests can't be compared. */
-export const RULES_VERSION = 2;
-/**
- * Hard starts softer than Medium but scrolls faster, and toughens and bites
- * faster, so it overtakes Medium partway through a run.
- * hp: how tough enemies start; growth: how much tougher each segment, compounding; bite: extra shooters a hit takes, per segment.
- */
-export const TUNING = {
-  easy: { hp: 0.6, growth: 1.023, bite: 0.05 },
-  medium: { hp: 0.65, growth: 1.023, bite: 0.07 },
-  hard: { hp: 0.5, growth: 1.03, bite: 0.1 },
-};
+export const RULES_VERSION = 3;
 /** A Boss that reaches the Squad takes half of it, and at least this many. */
 export const BOSS_BITE = 20;
 export const CRATE_HALF = 6.5;
@@ -24,30 +16,43 @@ export const KIND = {
   runner: { radius: 3.2, bite: 1, points: 10 },
   brute: { radius: 6.5, bite: 6, points: 60 },
   boss: { radius: 16, bite: BOSS_BITE, points: 600 },
+  /** Creeps in to CHARGE_LINE, then rushes straight down its lane. */
+  charger: { radius: 4.5, bite: 4, points: 40 },
 };
 
 export const opApply = (op, n) => (op.t === "add" ? n + op.k : op.t === "sub" ? n - op.k : op.t === "mul" ? n * op.k : Math.trunc(n / op.k));
 export const opGood = (op) => op.t === "add" || op.t === "mul";
+/** One better, for gates that add or take away; null for the others. */
+export const opRaised = (op) => (op.t === "add" ? { t: "add", k: op.k + 1 } : op.t === "sub" ? (op.k > 1 ? { t: "sub", k: op.k - 1 } : { t: "add", k: 1 }) : null);
+export const gateGood = (g) => !!g.prize || opGood(g.op);
 export const opLabel = (op) => ({ add: "+", sub: "−", mul: "×", div: "÷" }[op.t] + op.k);
 
-export function create(difficulty, seed) {
-  return { difficulty, rng: makeRng(seed), squad: START, squadX: W / 2, targetX: W / 2, fireRateLevel: 0, damageLevel: 0, spreadLevel: 0, shields: 0,
+export function create(seed = (Math.random() * 2 ** 32) >>> 0) {
+  return { rng: makeRng(seed), squad: START, squadX: W / 2, targetX: W / 2, fireRateLevel: 0, damageLevel: 0, spreadLevel: 0, shields: 0,
     distance: 0, kills: 0, killPoints: 0, segments: 0, bosses: 0, gates: [], enemies: [], crates: [], bullets: [], isOver: false,
-    nextSegmentAt: 30, fireTimer: 0, nextID: 0 };
+    score: 0, rulesVersion: RULES_VERSION, prizesDue: 0, nextSegmentAt: 30, fireTimer: 0, nextID: 0 };
 }
 
+/** Which stretch of country a point on the road is in, from 0. Every boss stands at the start of a new one. */
+export const stretchAt = (e, y) => Math.max(0, Math.trunc((e.distance - y + 50) / (SEG_GAP * PER_BOSS)));
 export const score = (e) => Math.floor(e.distance / 10) + e.killPoints;
 export const meters = (e) => Math.floor(e.distance / 10);
 export const hasStarted = (e) => e.distance > 0;
+export const isFinished = (e) => e.isOver;
+export const restarted = () => create();
 export const boss = (e) => e.enemies.find((x) => x.kind === "boss");
-export function scrollSpeed(e) { return { easy: 22, medium: 26, hard: 30 }[e.difficulty] * Math.min(1.8, 1 + e.distance / 12000); }
-const hpScale = (e) => { const t = TUNING[e.difficulty]; return t.hp * (1 + e.segments * 0.12) * Math.pow(t.growth, e.segments); };
+/** Units a second: faster the further you get, up to twice as fast. */
+export const scrollSpeed = (e) => 23 * Math.min(2, 1 + e.distance / 11000);
+/** How tough enemies and crates are: more with each segment, compounding. */
+const toughness = (e) => 0.55 * (1 + e.segments * 0.12) * Math.pow(1.02, e.segments);
+/** Damage that raises a gate's number by one. */
+const chargeCost = (e) => 22 * toughness(e);
 const fireInterval = (e) => 0.32 * Math.pow(0.87, e.fireRateLevel);
 function volleySize(e) { const n = Math.min(e.squad, 3 + e.spreadLevel * 2); return n % 2 === 0 ? n - 1 : n; }
 const volleyDamage = (e) => e.squad * (1 + 0.3 * e.damageLevel) * 0.6;
 export const squadRadius = (e) => Math.min(16, 3 + Math.sqrt(e.squad) * 1.1);
 /** Shooters lost to one enemy: more the further the run goes, so big Squads still feel hits. */
-export const biteOf = (e, kind) => (kind === "boss" ? Math.max(BOSS_BITE, Math.ceil(e.squad / 2)) : Math.floor(KIND[kind].bite * (1 + e.segments * TUNING[e.difficulty].bite)));
+export const biteOf = (e, kind) => (kind === "boss" ? Math.max(BOSS_BITE, Math.ceil(e.squad / 2)) : Math.floor(KIND[kind].bite * (1 + e.segments * 0.07)));
 
 export function steer(e, x) { e.targetX = Math.min(W - 4, Math.max(4, x)); }
 
@@ -69,6 +74,7 @@ export function tick(e, seconds) {
   for (const c of e.crates) c.y += scroll;
   for (const en of e.enemies) {
     if (en.kind === "boss") { en.y += scroll * 0.35; en.x += (e.squadX - en.x) * Math.min(1, dt * 0.4); }
+    else if (en.kind === "charger") en.y += en.y < CHARGE_LINE ? scroll * 0.55 : 95 * dt;
     else {
       en.y += scroll * 1.15;
       if (en.y > 40) { const pull = en.kind === "runner" ? 14 : 7; en.x += Math.max(-pull * dt, Math.min(pull * dt, e.squadX - en.x)); }
@@ -80,6 +86,7 @@ export function tick(e, seconds) {
   e.crates = e.crates.filter((c) => c.y <= H + 10);
   e.enemies = e.enemies.filter((x) => x.y <= H + 20);
   if (e.squad <= 0) { e.squad = 0; e.isOver = true; }
+  e.score = score(e);
   return events;
 }
 
@@ -99,6 +106,8 @@ function moveBullets(e, dt) {
     b.y -= BULLET_SPEED * dt;
     b.x += b.dx * dt;
     if (b.y <= -10 || b.x <= -5 || b.x >= W + 5) continue;
+    // Shots pass through a gate and charge it.
+    for (const g of e.gates) if (b.y <= g.y && b.y + BULLET_SPEED * dt > g.y && Math.abs(b.x - g.x) < g.halfWidth && hitGate(e, g, b.damage)) events.push({ kind: "charged", op: g.op, x: g.x, y: g.y });
     for (const en of e.enemies) {
       if (en.hp <= 0) continue;
       const r = KIND[en.kind].radius + 1;
@@ -107,7 +116,7 @@ function moveBullets(e, dt) {
       en.hitAt = performance.now();
       if (en.hp <= 0) {
         e.kills++; e.killPoints += KIND[en.kind].points;
-        if (en.kind === "boss") e.bosses++;
+        if (en.kind === "boss") { e.bosses++; e.prizesDue++; }
         events.push({ kind: "killed", enemy: en.kind, x: en.x, y: en.y });
       }
       continue outer;
@@ -127,13 +136,26 @@ function moveBullets(e, dt) {
   e.bullets = kept;
   return events;
 }
+function hitGate(e, g, damage) {
+  const better = opRaised(g.op);
+  if (g.used || g.prize || g.charge >= MAX_CHARGE || !better) return false;
+  g.hits += damage;
+  if (g.hits < chargeCost(e)) return false;
+  g.hits = 0;
+  g.charge++;
+  g.op = better;
+  return true;
+}
 function open(e, c) {
-  if (c.reward === "fireRate") e.fireRateLevel = Math.min(e.fireRateLevel + 1, MAX_FIRE);
-  else if (c.reward === "damage") e.damageLevel = Math.min(e.damageLevel + 1, MAX_DMG);
-  else if (c.reward === "spread") e.spreadLevel = Math.min(e.spreadLevel + 1, MAX_SPREAD);
-  else if (c.reward === "shield") e.shields++;
-  else e.squad = Math.min(MAX_SQUAD, e.squad + 5);
+  gain(e, c.reward);
   return { kind: "reward", reward: c.reward, x: c.x, y: c.y };
+}
+function gain(e, reward) {
+  if (reward === "fireRate") e.fireRateLevel = Math.min(e.fireRateLevel + 1, MAX_FIRE);
+  else if (reward === "damage") e.damageLevel = Math.min(e.damageLevel + 1, MAX_DMG);
+  else if (reward === "spread") e.spreadLevel = Math.min(e.spreadLevel + 1, MAX_SPREAD);
+  else if (reward === "shield") e.shields++;
+  else e.squad = Math.min(MAX_SQUAD, e.squad + 5);
 }
 function passGates(e) {
   const events = [];
@@ -141,6 +163,7 @@ function passGates(e) {
     if (g.used || g.y < SQUAD_Y) continue;
     g.used = true;
     if (Math.abs(g.x - e.squadX) > g.halfWidth) continue;
+    if (g.prize) { gain(e, g.prize); events.push({ kind: "reward", reward: g.prize, x: g.x, y: g.y }); continue; }
     e.squad = Math.min(MAX_SQUAD, Math.max(0, opApply(g.op, e.squad)));
     events.push({ kind: "gate", op: g.op, x: g.x, y: g.y });
   }
@@ -184,14 +207,24 @@ function spawnSegment(e) {
     default: spawnGates(e);
   }
 }
+/** Rewards still worth giving: full upgrades drop out. */
+const available = (e) => REWARDS.filter((r) => (r === "fireRate" ? e.fireRateLevel < MAX_FIRE : r === "damage" ? e.damageLevel < MAX_DMG : r === "spread" ? e.spreadLevel < MAX_SPREAD : r === "shield" ? e.shields < 3 : true));
+const newGate = (e, gate) => e.gates.push({ id: newID(e), y: -8, halfWidth: 15, used: false, hits: 0, charge: 0, ...gate });
 function spawnGates(e) {
+  if (e.prizesDue > 0) {
+    // What a beaten boss leaves: two upgrades, and room to take one.
+    e.prizesDue--;
+    const choices = [...rshuffle(e.rng, available(e).filter((r) => r !== "shield" && r !== "recruits")), "recruits", "shield"];
+    [26, 74].forEach((x, i) => newGate(e, { op: { t: "add", k: 0 }, x, halfWidth: 20, slide: 0, minX: x, maxX: x, prize: choices[i] }));
+    return;
+  }
   const tier = 1 + Math.floor(e.segments / 6);
   const good = randomOp(e, true, tier);
-  const bad = randomOp(e, rnext(e.rng) < 0.25, tier);
+  const bad = randomOp(e, e.segments === 1 || rnext(e.rng) < 0.25, tier) /* nothing bad at the very start */;
   const speed = rfloat(e.rng, 14, 26) * (1 + e.segments * 0.02);
   const leftFirst = rnext(e.rng) < 0.5;
-  e.gates.push({ id: newID(e), op: leftFirst ? good : bad, y: -8, x: 25, halfWidth: 15, slide: speed, minX: 15, maxX: 35, used: false });
-  e.gates.push({ id: newID(e), op: leftFirst ? bad : good, y: -8, x: 75, halfWidth: 15, slide: -speed, minX: 65, maxX: 85, used: false });
+  newGate(e, { op: leftFirst ? good : bad, x: 25, slide: speed, minX: 15, maxX: 35 });
+  newGate(e, { op: leftFirst ? bad : good, x: 75, slide: -speed, minX: 65, maxX: 85 });
 }
 /** How often a green Gate multiplies instead of adding. Rare: doubling is what makes a run snowball. */
 const MUL_CHANCE = 0.03;
@@ -205,7 +238,7 @@ function randomOp(e, good, tier) {
   return { t: "sub", k: rrange(e.rng, 1, 3) + tier - 1 };
 }
 function spawnEnemies(e, light = false) {
-  const scale = hpScale(e);
+  const scale = toughness(e);
   const rows = light ? 1 : rrange(e.rng, 2, 3);
   const perRow = rrange(e.rng, 3, 5) + Math.floor(e.segments / 10);
   const n = Math.min(perRow, 8);
@@ -221,15 +254,18 @@ function spawnEnemies(e, light = false) {
       e.enemies.push({ id: newID(e), kind: "brute", x: rfloat(e.rng, 15, 85), y: -24, hp, maxHP: hp });
     }
   }
+  if (!light && e.segments > PER_BOSS && rnext(e.rng) < 0.5) {
+    const hp = 5 * scale;
+    for (let i = 0; i < Math.min(1 + Math.floor(e.segments / 20), 3); i++) e.enemies.push({ id: newID(e), kind: "charger", x: rfloat(e.rng, 12, 88), y: -10, hp, maxHP: hp });
+  }
 }
 function spawnCrates(e, count, y = -10) {
   const slots = rshuffle(e.rng, [25, 50, 75]);
   for (const x of slots.slice(0, count)) {
-    const avail = REWARDS.filter((r) => (r === "fireRate" ? e.fireRateLevel < MAX_FIRE : r === "damage" ? e.damageLevel < MAX_DMG : r === "spread" ? e.spreadLevel < MAX_SPREAD : r === "shield" ? e.shields < 3 : true));
-    e.crates.push({ id: newID(e), reward: rpick(e.rng, avail) ?? "recruits", x, y, hp: 6 * hpScale(e) });
+    e.crates.push({ id: newID(e), reward: rpick(e.rng, available(e)) ?? "recruits", x, y, hp: 6 * toughness(e) });
   }
 }
 function spawnBoss(e) {
-  const hp = 100 * hpScale(e) * (1 + e.bosses * 0.4);
+  const hp = 100 * toughness(e) * (1 + e.bosses * 0.4);
   e.enemies.push({ id: newID(e), kind: "boss", x: W / 2, y: -20, hp, maxHP: hp });
 }
