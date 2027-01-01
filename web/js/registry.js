@@ -58,6 +58,7 @@ export const GAMES = [
 export function dropOutdated() {
   bests.keepOne("stackFall");
   bests.keepOne("gridBlast", ["medium"]);
+  bests.keepOne("rollingFort");
   bests.resetIfRulesChanged("sandFall", 3);
   bests.resetIfRulesChanged("gateRush", 3);
   bests.resetIfRulesChanged("arenaDraft", 2);

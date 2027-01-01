@@ -44,6 +44,8 @@ final class RunSession<Engine: RunEngine> {
     private(set) var runID = 0
     /// Clears what a game keeps beside its engine, before a run is shown.
     @ObservationIgnored var onNewRun: () -> Void = {}
+    /// Called once for every run, when it's over or left for a new one.
+    @ObservationIgnored var onRunEnd: (Engine) -> Void = { _ in }
     /// Called many times a second while a run is on, with the seconds passed.
     @ObservationIgnored var onTick: ((Double) -> Void)?
     @ObservationIgnored private var clock: Task<Void, Never>?
@@ -67,6 +69,7 @@ final class RunSession<Engine: RunEngine> {
     }
 
     func play(_ e: Engine) {
+        if let left = engine ?? saved, !left.isFinished { onRunEnd(left) }
         show(e)
         persist()
     }
@@ -122,6 +125,7 @@ final class RunSession<Engine: RunEngine> {
         if e.isFinished {
             isNewBest = Engine.isRace ? best.recordTime(e.seconds, for: gameID) : best.record(e.score, for: gameID, e.bestKey) || e.score > previousBest
             fastest = best.fastest(for: gameID)
+            onRunEnd(e)
         }
         if saving || e.isFinished { persist() }
         return result

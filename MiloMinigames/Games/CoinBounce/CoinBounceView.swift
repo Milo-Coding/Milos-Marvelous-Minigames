@@ -239,29 +239,12 @@ private struct ShopButton<Icon: View>: View {
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(ArcadeButtonStyle(isLit: enabled))
+        .buttonStyle(KeyButtonStyle(isLit: enabled))
         .disabled(!enabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(price)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
-    }
-}
-
-private struct ArcadeButtonStyle: ButtonStyle {
-    let isLit: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        let face = isLit ? Color(red: 0.16, green: 0.5, blue: 0.88) : Color(red: 0.27, green: 0.29, blue: 0.37)
-        let shape = RoundedRectangle(cornerRadius: 14), depth: CGFloat = 4, pressed = configuration.isPressed
-        configuration.label
-            .foregroundStyle(.white.opacity(isLit ? 1 : 0.65))
-            .background { shape.fill(LinearGradient(colors: [face.lighter(0.18), face], startPoint: .top, endPoint: .bottom)) }
-            .overlay { shape.strokeBorder(.white.opacity(isLit ? 0.4 : 0.12), lineWidth: 1.5) }
-            .offset(y: pressed ? depth : 0)
-            .padding(.bottom, depth)
-            .background { shape.fill(face.darker(0.5)).padding(.top, depth) }
-            .contentShape(Rectangle())
     }
 }
 

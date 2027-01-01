@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class CoinBounceGame {
     typealias Engine = CoinBounceEngine
-    
+
     /// A label floating up from where a Coin paid. Drawn with the field, so
     /// hundreds of them cost no view updates.
     struct Popup {

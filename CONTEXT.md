@@ -395,7 +395,7 @@ _Avoid_: Boss, Warlord (Bow Rider)
 ### Rolling Fort
 
 **Rolling Fort**:
-A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors, Weapons and upgrades, and Energy on Specials. Played for score: meters rolled, with a Best per difficulty. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. Harder difficulties start them tougher, toughen them faster and send them more often. It can run at 1×, 2× or 4× speed.
+A fort on wheels rolls right through endless zombies, seen from the side. Everything on it fires on its own; the player spends coins from kills on Floors, Weapons and upgrades, and Energy on Specials. One endless run played for score: meters rolled, with one Best. Zombies get tougher the farther the fort rolls: steadily for 500 m, then compounding. The road runs through a ruined city, a forest, a graveyard at night and the snow, changing every 300 m. It can run at 1×, 2× or 4× speed. Every run also pays Scrap for the Workshop.
 
 **Cart**:
 The bottom of the fort, on wheels. It has no health and can't be upgraded or sold; with no Floors left, the Hero stands on it.
@@ -405,7 +405,7 @@ One storey stacked on the Cart, up to 5, each costing more than the last. It's b
 _Avoid_: Level, storey, tier
 
 **Weapon**:
-What a Floor fires, bought separately from the Floor and chosen from 3 on offer (play waits for the choice): Rifle (fast single shots), Flamer (burns everything close in front), Cannon (slow, big splash, ground only) or Rocket (goes for flyers first).
+What a Floor fires, bought separately from the Floor and chosen from 3 on offer (play waits for the choice): Rifle (fast single shots), Flamer (burns everything close in front), Cannon (slow, big splash, ground only), Rocket (goes for flyers first) or Coil (zaps three zombies at once, flyers too). A Weapon turns to gold when its Floor reaches level 5 and fires a quarter faster; at level 10 it fires 60% faster.
 _Avoid_: Turret, gun
 
 **Energy**:
@@ -419,7 +419,22 @@ _Avoid_: Powerup (Match Three)
 The big, slow zombie that comes every 250 m in Rolling Fort. It's tall: each swing hits the bottom two storeys, counting the Hero as the storey above the top Floor.
 _Avoid_: Boss (Gate Rush), Warlord (Bow Rider), Great Bear (Ice Survive)
 
+**Spitter**:
+The zombie in a green hood that joins in from 350 m in Rolling Fort. It stops well short of the fort and spits at any Floor, or at the Hero.
+_Avoid_: Archer, shooter
+
 Rolling Fort's Hero stands on the top Floor and fires on its own; unlike a hero defense Hero it isn't moved, only upgraded (more damage and health). Flyers skip the Floors and bite the Hero. The run ends when the Hero's health runs out.
+
+**Scrap**:
+What every Rolling Fort run pays, for its meters and for each Brute beaten. It's kept between runs and buys Permanent Upgrades. Not the coins zombies drop, which are gone when the run ends.
+_Avoid_: Gems, cash
+
+**Permanent Upgrade**:
+Something bought once and kept for every later run, in Rolling Fort, Bow Rider and Ice Survive only. Each has 5 levels with rising costs, and all of them can be refunded in full at any time. A run uses the ones owned when it started.
+_Avoid_: Perk, talent, skill
+
+**Workshop**:
+Where Rolling Fort's Permanent Upgrades are bought, on its start screen: Hero Training, Sharper Tools, Thick Planks, Full Purse, Big Battery and Salvage.
 
 ### Coin Bounce
 
