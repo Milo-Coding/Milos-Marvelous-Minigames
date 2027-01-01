@@ -7,10 +7,12 @@ struct MiloMinigamesApp: App {
         let best = BestScores.shared
         best.keepOne(for: StackFallGame.gameID)
         best.keepOne(for: GridBlastGame.gameID, of: [.medium])
+        best.keepOne(for: "rollingFort")
         best.resetIfRulesChanged(for: SandFallGame.gameID, rules: SandFallEngine.rules)
         // Removes Saves that no longer load, so the Library doesn't offer them.
         _ = SaveStore.shared.load(SandFallEngine.self, for: SandFallGame.gameID)
         _ = SaveStore.shared.load(GridBlastEngine.self, for: GridBlastGame.gameID)
+        _ = SaveStore.shared.load(RollingFortEngine.self, for: "rollingFort")
         _ = SaveStore.shared.load(GateRushEngine.self, for: "gateRush")
         best.resetIfRulesChanged(for: "arenaDraft", rules: ArenaDraftEngine.rules)
         best.resetIfRulesChanged(for: "gateRush", rules: GateRushEngine.rules)

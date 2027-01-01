@@ -55,4 +55,25 @@ struct RunSessionTests {
         try await Task.sleep(for: .milliseconds(80))
         #expect(seconds == stopped)
     }
+
+    @Test func everyRunIsPaidForOnce() throws {
+        let store = SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let best = BestScores(defaults: try #require(UserDefaults(suiteName: UUID().uuidString)))
+        let session = RunSession<RollingFortEngine>(gameID: "rollingFort", store: store, best: best)
+        var paid: [Int] = []
+        session.onRunEnd = { paid.append($0.scrap) }
+        func roll() { for _ in 0..<2000 where session.engine?.isFinished == false { session.change { $0.tick(0.1) } } }
+        session.play(RollingFortEngine(seed: 1))
+        #expect(paid.isEmpty)
+        roll()
+        #expect(paid.count == 1)
+        session.play(RollingFortEngine(seed: 2)) // After a finished run: nothing more to pay.
+        #expect(paid.count == 1)
+        for _ in 0..<100 { session.change { $0.tick(0.1) } }
+        session.restart() // Leaving a run early pays for what it reached.
+        #expect(paid.count == 2)
+        session.showStart()
+        session.play(RollingFortEngine(seed: 3)) // So does replacing a saved one.
+        #expect(paid.count == 3)
+    }
 }

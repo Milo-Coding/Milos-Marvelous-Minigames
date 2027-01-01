@@ -21,6 +21,10 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
     var backdrop: AnyView?
     /// The backdrop is dark even in light mode, so the title has to be light.
     var isDarkScene = false
+    /// A lower picture on the start screen, for one with many choices.
+    var isCompact = false
+    /// The button that leads from the result back to the start screen.
+    var startButton = (title: "Done", icon: "house.fill")
     /// Starts a run with the choices made.
     let onPlay: () -> Void
     /// The choices before a run, if there are any.
@@ -37,7 +41,7 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
             } else {
                 RunStartView(gameID: session.gameID, title: title, tint: tint, rules: rules, best: session.best(bestKey), unit: unit,
                              bestText: session.fastest.map { "Best \(clockText($0))" },
-                             saved: session.saved.map(summary), onResume: session.resumeSave, onPlay: onPlay) { options }
+                             saved: session.saved.map(summary), isCompact: isCompact, onResume: session.resumeSave, onPlay: onPlay) { options }
                     .background { scene }
             }
         }
@@ -89,7 +93,7 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
                     let text = result(engine)
                     RunResultCard(tint: tint, title: text.title, detail: text.detail, score: engine.score, best: session.shownBest, unit: unit,
                                   time: Engine.isRace ? (engine.seconds, session.fastest ?? engine.seconds) : nil,
-                                  isNewBest: session.isNewBest, onAgain: session.restart, onStart: session.showStart)
+                                  isNewBest: session.isNewBest, startButton: startButton, onAgain: session.restart, onStart: session.showStart)
                 }
             }
             .task(id: isOver) {
@@ -294,6 +298,7 @@ struct RunResultCard: View {
     /// A race shows its time and the fastest one instead of a score.
     var time: (now: Double, best: Double)?
     let isNewBest: Bool
+    var startButton = (title: "Done", icon: "house.fill")
     let onAgain: () -> Void
     let onStart: () -> Void
 
@@ -319,7 +324,7 @@ struct RunResultCard: View {
             if let unit { Text(score == 1 ? unit : unit + "s").font(.system(.headline, design: .rounded)).foregroundStyle(.secondary).padding(.top, -14) }
             Text((isNewBest ? "" : "Best \(time.map { clockText($0.best) } ?? best.formatted()) · ") + detail).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.bottom, 4)
             Button(action: onAgain) { Label("Play Again", systemImage: "arrow.counterclockwise") }.buttonStyle(ToyButtonStyle(tint: tint))
-            Button(action: onStart) { Label("Done", systemImage: "house.fill") }.buttonStyle(ToyButtonStyle(kind: .plain))
+            Button(action: onStart) { Label(startButton.title, systemImage: startButton.icon) }.buttonStyle(ToyButtonStyle(kind: .plain))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.black.opacity(0.35).ignoresSafeArea() }

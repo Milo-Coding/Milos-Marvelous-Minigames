@@ -382,3 +382,43 @@ button.arcade .pic canvas + canvas { margin-left: -9px; }
 .draftcard .words { min-height: 72px; padding: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-family: ui-rounded, system-ui; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
 .draftcard .words b { font-size: 16px; font-weight: 800; }
 .draftcard .words small { font-size: 12px; font-weight: 600; }
+
+/* A chunky key on a control panel: lit in its color when it can be pressed. */
+button.chunky { min-width: 0; min-height: 36px; padding: 4px 6px; border: 1.5px solid rgba(255,255,255,.4); border-radius: 14px; cursor: pointer; touch-action: manipulation; color: #fff; font: 800 15px ui-rounded, system-ui;
+  background: linear-gradient(color-mix(in srgb, var(--face), #fff 18%), var(--face)); box-shadow: 0 4px color-mix(in srgb, var(--face), #000 50%); margin-bottom: 4px; white-space: nowrap; }
+button.chunky:active { translate: 0 3px; box-shadow: 0 1px color-mix(in srgb, var(--face), #000 50%); }
+button.chunky:disabled { --face: #454a5e !important; border-color: rgba(255,255,255,.12); color: rgba(255,255,255,.6); cursor: default; }
+button.chunky small { display: block; color: inherit; font-size: 13px; font-weight: 800; }
+button.chunky .coin { display: inline-block; width: 13px; height: 13px; margin-right: 4px; border-radius: 50%; vertical-align: -2px; border: 2px solid #c98a00; background: #ffd60a; }
+
+/* Permanent upgrades, on a start screen. */
+.workshop .line { display: flex; align-items: center; gap: 12px; }
+.workshop .line > b:first-child { flex: 1; }
+.workshop .balance { padding: 4px 12px; border-radius: 99px; background: var(--fill2); }
+.workshop .badge { width: 38px; height: 38px; flex: none; border-radius: 11px; display: grid; place-items: center; font-size: 19px; background: #8e8e93; }
+.workshop .badge.on { background: var(--tint); }
+.workshop .what { flex: 1; min-width: 0; }
+.workshop .what b { font-size: 15px; margin-right: 8px; }
+.workshop small { font-size: 13px; color: var(--text2); }
+.workshop .what small { display: block; }
+.workshop .linkbtn { font-size: 14px; font-weight: 700; color: var(--tint); }
+.workshop .pips i { display: inline-block; width: 9px; height: 6px; margin-right: 3px; border-radius: 9px; background: var(--fill2); }
+.workshop .pips i.on { background: var(--tint); }
+.workshop .chunky { width: 78px; }
+
+/* Rolling Fort: the panel under the road. */
+.fortpanel { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px max(16px, calc(50vw - 260px)) calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px;
+  background: linear-gradient(#574336, #2f2019); border-top: 3px solid #7d6657; z-index: 1; }
+.fortpanel .keys, .fortcard .keys { display: flex; gap: 8px; }
+.fortpanel .chunky, .fortcard .chunky { flex: 1; min-height: 50px; }
+.fortpanel .energy { position: relative; height: 22px; border-radius: 99px; background: rgba(0,0,0,.35); overflow: hidden; color: #fff; font: 800 12px/22px ui-rounded, system-ui; padding-left: 10px; }
+.fortpanel .energy i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: linear-gradient(#64d2ff, #0a84ff); }
+.fortpanel .energy span { position: relative; }
+.fortcard { position: relative; z-index: 1; margin-top: 8px; padding: 12px; border-radius: 20px; background: rgba(40,38,42,.88); color: #fff; font-family: ui-rounded, system-ui; }
+.fortcard .line { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.fortcard .badge { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 19px; }
+.fortcard small { opacity: .75; }
+.weaponpick { display: flex; gap: 8px; width: 100%; }
+.weaponpick .chunky { flex: 1; min-height: 150px; padding: 12px 6px; white-space: normal; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.weaponpick .chunky span { font-size: 30px; }
+.weaponpick .chunky small { font-size: 12px; font-weight: 600; }

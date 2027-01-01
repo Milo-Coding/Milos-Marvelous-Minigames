@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// One permanent upgrade in Rolling Fort, Bow Rider or Ice Survive. Each game
 /// sets its own list, costs and power.
@@ -68,4 +69,25 @@ struct UpgradeStore {
         if let data = try? JSONEncoder().encode(p) { defaults.set(data, forKey: key(gameID)) }
         return p
     }
+}
+
+/// One game's permanent upgrades on screen: what's owned, and buying more.
+@MainActor
+@Observable
+final class UpgradeShop {
+    let gameID: String
+    let upgrades: [PermanentUpgrade]
+    private let store: UpgradeStore
+    private(set) var progress: UpgradeProgress
+
+    init(gameID: String, upgrades: [PermanentUpgrade], store: UpgradeStore = .shared) {
+        self.gameID = gameID
+        self.upgrades = upgrades
+        self.store = store
+        progress = store.progress(for: gameID)
+    }
+
+    func earn(_ amount: Int) { progress = store.update(gameID) { $0.earn(amount) } }
+    func buy(_ u: PermanentUpgrade) { progress = store.update(gameID) { $0.buy(u) } }
+    func refundAll() { progress = store.update(gameID) { $0.refundAll() } }
 }

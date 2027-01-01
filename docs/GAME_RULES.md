@@ -41,7 +41,7 @@ No game may break these.
 | Word Guess | 4, 5 or 6 letters | Win Run for each | None |
 | Tic Tac Toe, Four in a Row, Mills, Dots and Boxes | AI Level or 2 Players | Wins and losses | None |
 
-Converted so far: Jam Buster, Rush Rescue, Paint Sort, Cat Hatch, Grill Sort, Ant Art, Match Three, Stack Fall, Sand Fall, Grid Blast, Gate Rush, Coin Bounce, Arena Draft, Sudoku, Word Guess, Tic Tac Toe, Four in a Row, Mills and Dots and Boxes. Every other game still has its old Easy/Medium/Hard rules, as `CONTEXT.md` describes, until its turn comes. Add a game to this line when it's converted on both iOS and web.
+Converted so far: Jam Buster, Rush Rescue, Paint Sort, Cat Hatch, Grill Sort, Ant Art, Match Three, Stack Fall, Sand Fall, Grid Blast, Gate Rush, Rolling Fort, Coin Bounce, Arena Draft, Sudoku, Word Guess, Tic Tac Toe, Four in a Row, Mills and Dots and Boxes. Every other game still has its old Easy/Medium/Hard rules, as `CONTEXT.md` describes, until its turn comes. Add a game to this line when it's converted on both iOS and web.
 
 ## Levels
 

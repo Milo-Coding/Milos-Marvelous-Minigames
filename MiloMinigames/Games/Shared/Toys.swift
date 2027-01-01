@@ -36,6 +36,25 @@ struct ToyButtonStyle: ButtonStyle {
     }
 }
 
+/// A chunky key on a control panel: lit in its color when it can be pressed.
+struct KeyButtonStyle: ButtonStyle {
+    let isLit: Bool
+    var tint = Color(red: 0.16, green: 0.5, blue: 0.88)
+
+    func makeBody(configuration: Configuration) -> some View {
+        let face = isLit ? tint : Color(red: 0.27, green: 0.29, blue: 0.37)
+        let shape = RoundedRectangle(cornerRadius: 14), depth: CGFloat = 4, pressed = configuration.isPressed
+        configuration.label
+            .foregroundStyle(.white.opacity(isLit ? 1 : 0.65))
+            .background { shape.fill(LinearGradient(colors: [face.lighter(0.18), face], startPoint: .top, endPoint: .bottom)) }
+            .overlay { shape.strokeBorder(.white.opacity(isLit ? 0.4 : 0.12), lineWidth: 1.5) }
+            .offset(y: pressed ? depth : 0)
+            .padding(.bottom, depth)
+            .background { shape.fill(face.darker(0.5)).padding(.top, depth) }
+            .contentShape(Rectangle())
+    }
+}
+
 /// The card that Pause menus and results sit on.
 struct ToyCard<Content: View>: View {
     @ViewBuilder let content: Content

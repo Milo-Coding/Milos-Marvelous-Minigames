@@ -16,10 +16,13 @@ import { pauseMenu, showRules, toyButton } from "./menus.js";
  * for every new run. onTick(dt) runs every frame while a run is on, onFrame()
  * every frame it can be seen. bestKey(e) names the Best it counts toward, and
  * bestKey() the one to show before a run. canLoad(save) turns down old Saves.
+ * onRunEnd(e) is called once for every run, when it's over or left for a new
+ * one. startButton names the button from the result to the start screen.
  * scene is a CSS background, or a function that returns an element.
  */
 export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, result, draw, newRun, options = () => [], onTick, onFrame,
-  bestKey = () => "run", canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {} }) {
+  bestKey = () => "run", canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {}, onRunEnd = () => {},
+  isCompact = false, startButton = "⌂ Done" }) {
   const root = ctx.root;
   let menu = null, recorded = false, previousBest = 0, isNewBest = false, sinceSave = 0, going = 0;
 
@@ -36,6 +39,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
         recorded = true;
         isNewBest = E.IS_RACE ? times.record(e.seconds, id) : bests.record(e.score, id, bestKey(e)) || e.score > previousBest;
         ctx.setActions([]);
+        onRunEnd(e);
         awaitResult(e);
       }
       if (save || E.isFinished(e)) persist();
@@ -43,7 +47,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     /** Keeps the score so far, for a run that can be left for good partway. */
     bankScore() { bests.record(game.engine.score, id, bestKey(game.engine)); },
     redraw() { clear(root).append(backdrop(), draw(game.engine)); },
-    restart() { start(E.restarted(game.engine)); },
+    restart() { play(E.restarted(game.engine), game.engine); },
     pause,
   };
 
@@ -62,8 +66,13 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     if (saved && !canLoad(saved)) { saves.delete(id); saved = null; }
     ctx.setActions([]);
     const best = bests.best(id, bestKey()), fastest = E.IS_RACE && times.fastest(id);
-    startView(root, { id, tint, rules, scene: backdrop(), options: options(startScreen), badge: fastest ? `👑 Best ${clockText(fastest)}` : best > 0 && `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`,
-      saved: saved && summary(saved), onResume: () => start(saved), onPlay: () => start(newRun()) });
+    startView(root, { id, tint, rules, isCompact, scene: backdrop(), options: options(startScreen), badge: fastest ? `👑 Best ${clockText(fastest)}` : best > 0 && `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`,
+      saved: saved && summary(saved), onResume: () => start(saved), onPlay: () => play(newRun(), saved) });
+  }
+  /** Starts a new run in place of an older one, which may not be over. */
+  function play(e, old) {
+    if (old && !E.isFinished(old)) onRunEnd(old);
+    start(e);
   }
   function leave() {
     if (game.engine) { onLeave(); persist(); }
@@ -100,7 +109,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
       if (!still()) return;
       if (!isSettled()) { setTimeout(show, 100); return; }
       const { title: heading, detail } = result(e);
-      setTimeout(() => { if (still()) menu = runResult(root, { tint, title: heading, detail, score: e.score, best: game.shownBest(), time: E.IS_RACE && { now: e.seconds, best: times.fastest(id) }, unit, isNewBest, onAgain: game.restart, onDone: startScreen }); }, 700);
+      setTimeout(() => { if (still()) menu = runResult(root, { tint, title: heading, detail, score: e.score, best: game.shownBest(), time: E.IS_RACE && { now: e.seconds, best: times.fastest(id) }, unit, isNewBest, startButton, onAgain: game.restart, onDone: startScreen }); }, 700);
     };
     show();
   }
@@ -148,14 +157,14 @@ export function startView(root, { id, tint, rules, scene, badge, options, saved,
 }
 
 /** The card at the end of a run. */
-function runResult(container, { tint, title, detail, score, best, time, unit, isNewBest, onAgain, onDone }) {
+function runResult(container, { tint, title, detail, score, best, time, unit, isNewBest, startButton, onAgain, onDone }) {
   const close = () => { removeEventListener("hashchange", close); ov.remove(); };
   const go = (fn) => () => { close(); fn(); };
   const number = h("div.bigscore.mono", { style: { color: tint }, "aria-label": time ? clockText(time.now) : unit ? plural(score, unit) : String(score) });
   const ov = h("div.overlay", h("div.toycard", h("h2", title), isNewBest && h("div.bestbadge", "👑 New Best!"), number,
     unit && h("small", score === 1 ? unit : unit + "s"),
     h("p", (isNewBest ? "" : `Best ${time ? clockText(time.best) : best.toLocaleString()} · `) + detail),
-    toyButton("↺ Play Again", go(onAgain), { kind: "main", tint }), toyButton("⌂ Done", go(onDone))));
+    toyButton("↺ Play Again", go(onAgain), { kind: "main", tint }), toyButton(startButton, go(onDone))));
   addEventListener("hashchange", close);
   container.append(ov);
   sound.play(isNewBest || time ? "win" : "lose");

@@ -8,7 +8,7 @@ struct RollingFortTests {
     private func run(_ e: inout Engine, seconds: Double) -> [Engine.Event] {
         var events: [Engine.Event] = []
         var t = 0.0
-        while t < seconds, !e.isOver {
+        while t < seconds, !e.isFinished {
             events += e.tick(0.05)
             t += 0.05
         }
@@ -30,14 +30,14 @@ struct RollingFortTests {
 
     /// Bare Floors that can't shoot.
     private func withFloors(_ n: Int) -> Engine {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         e.grant(coins: 10_000)
         for _ in 0..<n { e.buyFloor() }
         return e
     }
 
     @Test func rollsOnWhenTheRoadIsClear() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         _ = e.tick(1)
         #expect(e.meters > 4.9 && e.meters < 5.1)
         #expect(e.isRolling)
@@ -46,7 +46,7 @@ struct RollingFortTests {
     @Test func aWalkerStopsTheFortAndHitsOnlyTheBottomFloor() {
         var e = withFloors(3)
         e.place(.walker, x: Engine.fortRight + 3.5, hp: 10_000)
-        let full = e.floors[0].maxHP
+        let full = e.maxHP(e.floors[0])
         _ = e.tick(2)
         #expect(!e.isRolling)
         #expect(e.floors[0].hp < full)
@@ -58,7 +58,7 @@ struct RollingFortTests {
     @Test func aBruteHitsTheBottomTwoFloors() {
         var e = withFloors(3)
         e.place(.brute, x: Engine.fortRight + 7, hp: 10_000)
-        let full = e.floors[0].maxHP
+        let full = e.maxHP(e.floors[0])
         _ = e.tick(1)
         #expect(e.floors[0].hp < full)
         #expect(e.floors[1].hp == e.floors[0].hp)
@@ -70,7 +70,7 @@ struct RollingFortTests {
         var e = withFloors(1)
         e.place(.brute, x: Engine.fortRight + 7, hp: 10_000)
         _ = e.tick(1)
-        #expect(e.floors[0].hp < e.floors[0].maxHP)
+        #expect(e.floors[0].hp < e.maxHP(e.floors[0]))
         #expect(e.heroHP < e.heroMaxHP)
     }
 
@@ -79,14 +79,14 @@ struct RollingFortTests {
         e.place(.flyer, x: Engine.fortRight + 4, y: e.heroMidY, hp: 10_000)
         _ = e.tick(3)
         #expect(e.heroHP < e.heroMaxHP)
-        #expect(e.floors.allSatisfy { $0.hp == $0.maxHP })
+        #expect(e.floors.map(\.hp) == e.floors.map(e.maxHP))
     }
 
     @Test func theRunEndsWhenTheHeroFallsEvenWithFloorsLeft() {
         var e = withFloors(3)
         for _ in 0..<5 { e.place(.flyer, x: Engine.fortRight, y: e.heroMidY, hp: 100_000) }
         _ = run(&e, seconds: 30)
-        #expect(e.isOver)
+        #expect(e.isFinished)
         #expect(e.heroHP <= 0)
         #expect(e.floorCount == 3)
     }
@@ -96,14 +96,14 @@ struct RollingFortTests {
         for _ in 0..<4 { e.place(.walker, x: Engine.fortRight + 3.5, hp: 100_000) }
         for _ in 0..<800 where e.floorCount == 1 { _ = e.tick(0.05) }
         #expect(e.floorCount == 0)
-        #expect(!e.isOver)
+        #expect(!e.isFinished)
         #expect(e.heroHP == e.heroMaxHP)
         _ = run(&e, seconds: 60)
-        #expect(e.isOver)
+        #expect(e.isFinished)
     }
 
     @Test func aFloorAndItsWeaponAreBoughtSeparately() {
-        var e = Engine(difficulty: .easy, seed: 3)
+        var e = Engine(seed: 3)
         #expect(e.coins == 80)
         e.buyFloor()
         #expect(e.coins == 50)
@@ -125,7 +125,7 @@ struct RollingFortTests {
     }
 
     @Test func pricesRiseAndCapAtFiveFloors() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         e.grant(coins: 10_000)
         for price in Engine.floorPrices {
             #expect(e.nextFloorPrice == price)
@@ -141,7 +141,7 @@ struct RollingFortTests {
     }
 
     @Test func upgradingAddsHealthAndSellingRefundsHalf() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         e.grant(coins: 1_000)
         e.buyFloor()
         let id = e.floors[0].id
@@ -160,7 +160,7 @@ struct RollingFortTests {
     }
 
     @Test func levelsStopAtTen() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         e.grant(coins: 100_000)
         e.buyFloor()
         for _ in 0..<20 { e.upgrade(floor: e.floors[0].id); e.upgradeHero(); e.upgradeEnergy() }
@@ -168,6 +168,7 @@ struct RollingFortTests {
         #expect(e.heroHP == Engine.heroMaxHP(level: Engine.maxLevel))
         #expect(e.heroLevel == Engine.maxLevel)
         #expect(e.energyRate == 2.0)
+        #expect(Engine.fireRate(4) < Engine.fireRate(5) && Engine.fireRate(5) < Engine.fireRate(10))
     }
 
     @Test func aFallenFloorDropsTheOnesAbove() {
@@ -179,11 +180,11 @@ struct RollingFortTests {
         #expect(events.contains(.floorLost(0)))
         #expect(e.floors.map(\.id) == Array(ids.dropFirst()))
         #expect(e.heroFeetY == feet + Engine.floorHeight)
-        #expect(!e.isOver)
+        #expect(!e.isFinished)
     }
 
     @Test func weaponsAndTheHeroKillAndPay() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         addFloor(&e, .rifle)
         e.place(.walker, x: 60)
         let coins = e.coins
@@ -194,7 +195,7 @@ struct RollingFortTests {
     }
 
     @Test func blastAndRepairCostEnergy() {
-        var e = Engine(difficulty: .easy, seed: 1)
+        var e = Engine(seed: 1)
         e.place(.walker, x: 80, hp: 1)
         #expect(!e.canBlast)
         e.grant(energy: 60)
@@ -211,7 +212,7 @@ struct RollingFortTests {
     }
 
     @Test func aBruteComesEvery250Meters() {
-        var e = Engine(difficulty: .easy, seed: 9)
+        var e = Engine(seed: 9)
         e.grant(coins: 100_000)
         for _ in 0..<5 {
             e.buyFloor()
@@ -224,36 +225,72 @@ struct RollingFortTests {
         #expect(events.contains(.bruteComing))
     }
 
-    @Test func harderIsTougher() {
-        let easy = Engine(difficulty: .easy, seed: 1), hard = Engine(difficulty: .hard, seed: 1)
-        #expect(hard.toughness(at: 0) > easy.toughness(at: 0))
-        #expect(hard.toughness(at: 1000) / hard.toughness(at: 0) > easy.toughness(at: 1000) / easy.toughness(at: 0))
-        #expect(easy.toughness(at: 1000) > easy.toughness(at: 500))
+    @Test func zombiesGetTougherAndThenCompound() {
+        let t = Engine.toughness(at:)
+        #expect(t(0) == 1 && t(500) > t(250))
+        #expect(t(2000) / t(1500) > 1.5)
+    }
+
+    @Test func aSpitterStaysBackAndHitsFromThere() {
+        var e = withFloors(2)
+        e.place(.spitter, x: 80, hp: 100_000)
+        let health = { (e: Engine) in e.floors.reduce(0) { $0 + $1.hp } + e.heroHP }
+        let full = health(e)
+        var events: [Engine.Event] = []
+        for _ in 0..<400 { events += e.tick(0.05); if events.contains(where: { if case .splat = $0 { true } else { false } }) { break } }
+        #expect(health(e) < full)
+        #expect(e.zombies.contains { $0.kind == .spitter && $0.x == Engine.fortRight + Engine.spitRange })
+    }
+
+    @Test func theCoilZapsThreeAtOnce() {
+        var e = withFloors(0)
+        addFloor(&e, .coil)
+        for x in [40.0, 48, 56, 62] { e.place(.walker, x: x, hp: 1000) }
+        _ = e.tick(0.05)
+        #expect(e.floors[0].zap.count == 8)
+        #expect(e.zombies.count { $0.hp < 1000 } == 3)
+    }
+
+    @Test func permanentUpgradesMakeTheWholeRunStronger() {
+        let full = Dictionary(uniqueKeysWithValues: Engine.upgrades.map { ($0.id, $0.maxLevel) })
+        var plain = Engine(seed: 1), strong = Engine(perks: full, seed: 1)
+        #expect(strong.coins == 280 && strong.energy == 30)
+        #expect(strong.heroMaxHP == plain.heroMaxHP * 1.6 && strong.heroHP == strong.heroMaxHP)
+        #expect(strong.energyRate > plain.energyRate)
+        plain.buyFloor(); strong.buyFloor()
+        #expect(strong.floors[0].hp == plain.floors[0].hp * 1.5)
+        #expect(strong.restarted().perks == full)
     }
 
     /// A simple player: buy and upgrade whenever affordable, Repair when hurt.
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func aSensiblePlayerGetsSomewhereButNotForever(_ d: PuzzleDifficulty) {
-        var e = Engine(difficulty: d, seed: 42)
+    static func play(_ seed: UInt64, perks: [String: Int]) -> Engine {
+        var e = Engine(perks: perks, seed: seed)
         var t = 0.0
-        while !e.isOver, t < 1800 {
+        while !e.isFinished, t < 1800 {
             if let bare = e.floors.first(where: { $0.weapon == nil }) { e.buyWeapon(floor: bare.id) } else { e.buyFloor() }
-            if let offer = e.offer { e.choose(offer.contains(.cannon) && e.floorCount < 3 ? .cannon : offer.contains(.rocket) ? .rocket : offer[0]) }
+            if let offer = e.offer { e.choose(offer.first { w in !e.floors.contains { $0.weapon == w } } ?? offer[0]) }
             if let weakest = e.floors.min(by: { $0.level < $1.level }), e.canUpgrade(floor: weakest.id) { e.upgrade(floor: weakest.id) }
             if e.canUpgradeHero && e.heroLevel <= (e.floors.map(\.level).min() ?? 1) { e.upgradeHero() }
             if e.canUpgradeEnergy { e.upgradeEnergy() }
-            if e.heroHP < e.heroMaxHP * 0.6 || e.floors.first.map({ $0.hp < $0.maxHP * 0.5 }) ?? false { _ = e.repair() }
+            if e.heroHP < e.heroMaxHP * 0.6 || e.floors.first.map({ $0.hp < e.maxHP($0) * 0.5 }) ?? false { _ = e.repair() }
             if e.energy >= 55 { _ = e.blast() }
             _ = e.tick(0.1)
             t += 0.1
         }
-        print("Rolling Fort \(d): \(e.score) m, \(e.kills) kills, \(e.floorCount) floors, \(Int(t)) s")
-        #expect(e.score > 250)
-        #expect(e.isOver)
+        return e
+    }
+
+    @Test func aSensiblePlayerGetsSomewhereAndFurtherWithUpgrades() {
+        let full = Dictionary(uniqueKeysWithValues: Engine.upgrades.map { ($0.id, $0.maxLevel) })
+        let plain = (1...8).map { Self.play($0, perks: [:]) }, strong = (1...8).map { Self.play($0, perks: full) }
+        #expect((plain + strong).allSatisfy { $0.isFinished })
+        let a = plain.map(\.score).reduce(0, +) / 8, b = strong.map(\.score).reduce(0, +) / 8
+        #expect((900...2200).contains(a) && b > a * 5 / 4, "\(a) m, then \(b) m")
+        #expect(plain.allSatisfy { $0.scrap > 50 })
     }
 
     @Test func survivesASaveRoundTrip() throws {
-        var e = Engine(difficulty: .medium, seed: 5)
+        var e = Engine(seed: 5)
         e.buyFloor()
         _ = e.tick(1)
         e.buyWeapon(floor: e.floors[0].id)
