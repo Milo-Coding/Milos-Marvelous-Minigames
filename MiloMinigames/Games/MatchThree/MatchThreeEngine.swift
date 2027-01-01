@@ -1,35 +1,60 @@
 import Foundation
 
-enum MatchThreeDifficulty: String, CaseIterable, Codable, Sendable, Identifiable {
-    case easy, medium, hard
-
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-
-    var moves: Int {
-        switch self {
-        case .easy: 30
-        case .medium: 25
-        case .hard: 20
-        }
-    }
-
-    var targetScore: Int {
-        switch self {
-        case .easy: 2000
-        case .medium: 2800
-        case .hard: 3350
-        }
-    }
-}
-
 /// Single-player swap-to-match puzzle on an 8x8 board. Cells are indexed
 /// row-major (0 is top-left). Swapping two adjacent gems must line up 3+ of a
 /// kind; matches clear, gems fall, new gems drop in, and cascades score more.
-struct MatchThreeEngine: TurnBasedEngine {
+/// A level has Goals to meet in a number of moves; Unlimited has neither.
+struct MatchThreeEngine: LevelEngine, Equatable {
     static let size = 8
-    static let kinds = 6
     static let pointsPerGem = 10
+    /// The level number that stands for Unlimited.
+    static let unlimitedLevel = 0
+
+    /// Something a level asks for.
+    enum Goal: Codable, Hashable, Sendable {
+        case score(Int)
+        /// Clear this many gems of a kind.
+        case collect(kind: Int, count: Int)
+        /// Break all the ice.
+        case ice
+    }
+
+    struct Config: Equatable, Sendable {
+        /// Different gems on the board.
+        let kinds: Int
+        let goals: [Goal]
+        let moves: Int
+        /// Cells under ice, and how many of them are under two layers.
+        var ice = 0
+        var doubleIce = 0
+        /// Rows and columns at the rim that stay free of ice.
+        var iceMargin = 0
+
+        /// Levels take turns: score, collect, ice. A Challenge asks for two
+        /// things at once.
+        static func of(_ level: Int, rng: inout SeededGenerator) -> Config {
+            let d = LevelCurve.difficulty(level)
+            let kinds = level < 9 ? 5 : 6
+            func collect(_ n: Int, each: Int) -> [Goal] {
+                Array(0..<kinds).shuffled(using: &rng).prefix(n).sorted().map { .collect(kind: $0, count: each) }
+            }
+            let moves = LevelCurve.ramp(level, from: 20, to: 26)
+            if LevelCurve.isChallenge(level) {
+                return Config(kinds: kinds, goals: collect(1, each: LevelCurve.ramp(level, from: 10, to: 22)) + [.ice], moves: moves + 4,
+                              ice: LevelCurve.ramp(level, from: 6, to: 16), doubleIce: LevelCurve.ramp(level, from: 0, to: 6), iceMargin: level < 20 ? 1 : 0)
+            }
+            switch level % 5 {
+            case 1, 4:
+                let score = (1000 + 1300 * d) * (kinds == 5 ? 1.25 : 1)
+                return Config(kinds: kinds, goals: [.score(Int(score / 50) * 50)], moves: moves)
+            case 2:
+                let n = level < 12 ? 2 : level < 32 ? 3 : 4
+                return Config(kinds: kinds, goals: collect(n, each: LevelCurve.ramp(level, from: 14, to: 22)), moves: moves)
+            default:
+                return Config(kinds: kinds, goals: [.ice], moves: moves + 4, ice: LevelCurve.ramp(level, from: 6, to: 20), doubleIce: LevelCurve.ramp(level, from: 0, to: 8), iceMargin: level < 20 ? 1 : 0)
+            }
+        }
+    }
 
     /// Powerups, earned by bigger matches.
     enum Special: String, Codable, Hashable, Sendable {
@@ -82,51 +107,97 @@ struct MatchThreeEngine: TurnBasedEngine {
         /// Powerups that went off in this clear (cell index -> powerup), so
         /// the UI can show each blast, including ones set off by a cascade.
         var blasts: [Int: Special] = [:]
+        /// Layers of ice on each cell, and gems cleared of each kind.
+        let ice: [Int]
+        let collected: [Int]
     }
 
-    let difficulty: MatchThreeDifficulty
+    let level: Int
+    /// Different gems on the board.
+    let kinds: Int
+    let goals: [Goal]
+    let moves: Int
     private(set) var board: [Gem]
+    /// Layers of ice under each gem. Clearing the gem breaks one.
+    private(set) var ice: [Int]
+    let iceAtStart: Int
+    /// Gems cleared so far, by kind.
+    private(set) var collected: [Int]
     private(set) var score = 0
-    private(set) var movesLeft: Int
+    private(set) var movesPlayed = 0
     private var rng: SeededGenerator
     private var nextID = 0
-    /// Optional so saves from before unlimited mode still load.
-    private var unlimited: Bool?
-    private var playedCount: Int?
 
-    /// An unlimited game has no move limit and no target, so it never
-    /// finishes by itself; the player ends it.
-    init(difficulty: MatchThreeDifficulty, seed: UInt64, unlimited: Bool = false) {
-        self.difficulty = difficulty
-        self.unlimited = unlimited
-        self.playedCount = 0
-        self.movesLeft = difficulty.moves
-        self.rng = SeededGenerator(seed: seed)
-        self.board = []
-        self.board = makeStableBoard()
+    init(level: Int) {
+        self.init(level: level, seed: level == Self.unlimitedLevel ? .random(in: .min ... .max) : LevelCurve.seed(level, gameID: "matchThree"))
+    }
+
+    init(level: Int, seed: UInt64) {
+        var rng = SeededGenerator(seed: seed)
+        let c = level == Self.unlimitedLevel ? Config(kinds: 6, goals: [], moves: 0) : Config.of(level, rng: &rng)
+        self.init(level: level, config: c, board: [], rng: rng)
+        ice = Self.layIce(c, rng: &self.rng)
+        board = makeStableBoard()
     }
 
     /// A game on a hand-made board (for tests).
-    init(difficulty: MatchThreeDifficulty, seed: UInt64, board: [Gem]) {
-        precondition(board.count == Self.size * Self.size)
-        self.difficulty = difficulty
-        self.movesLeft = difficulty.moves
-        self.rng = SeededGenerator(seed: seed)
+    init(level: Int = 1, config: Config, board: [Gem], ice: [Int]? = nil, rng: SeededGenerator = SeededGenerator(seed: 1)) {
+        self.level = level
+        kinds = config.kinds
+        goals = config.goals
+        moves = config.moves
         self.board = board
-        self.nextID = (board.map(\.id).max() ?? -1) + 1
+        self.ice = ice ?? Array(repeating: 0, count: Self.size * Self.size)
+        iceAtStart = ice?.reduce(0, +) ?? (config.ice + config.doubleIce)
+        collected = Array(repeating: 0, count: config.kinds)
+        self.rng = rng
+        nextID = (board.map(\.id).max() ?? -1) + 1
     }
 
-    var currentPlayer: Int { 0 }
-    var isUnlimited: Bool { unlimited ?? false }
-    var movesPlayed: Int { playedCount ?? (difficulty.moves - movesLeft) }
-    var didWin: Bool { !isUnlimited && score >= difficulty.targetScore }
-    var isFinished: Bool { !isUnlimited && (didWin || movesLeft == 0) }
-
-    /// "Keep Playing" after a win: same board and score, no more limits.
-    mutating func continueUnlimited() {
-        playedCount = movesPlayed
-        unlimited = true
+    /// Ice lies in the same patch on the left and the right half, and never in
+    /// a corner, which few matches reach.
+    private static func layIce(_ c: Config, rng: inout SeededGenerator) -> [Int] {
+        var ice = Array(repeating: 0, count: size * size)
+        let m = c.iceMargin
+        let corners = [0, (size - 1) * size]
+        let half = (0..<size * size).filter { i in
+            let r = i / size, c = i % size
+            return r >= m && r < size - m && c >= m && c < size / 2 && !corners.contains(i)
+        }.shuffled(using: &rng)
+        // Cells near a few random centers, so the ice forms patches.
+        let centers = half.prefix(2)
+        func distance(_ a: Int, _ b: Int) -> Int { abs(a / size - b / size) + abs(a % size - b % size) }
+        func nearness(_ i: Int) -> Int { centers.map { distance($0, i) }.min()! }
+        let order = half.sorted { nearness($0) < nearness($1) }
+        func mirror(_ i: Int) -> Int { i / size * size + size - 1 - i % size }
+        let cells = order.flatMap { [$0, mirror($0)] }
+        for i in cells.prefix(c.ice) { ice[i] = 1 }
+        for i in cells.prefix(c.doubleIce) { ice[i] = 2 }
+        return ice
     }
+
+    var isUnlimited: Bool { level == Self.unlimitedLevel }
+    var movesLeft: Int { max(0, moves - movesPlayed) }
+    var iceLeft: Int { ice.reduce(0, +) }
+    var hasStarted: Bool { movesPlayed > 0 }
+
+    /// What's still missing for a Goal; 0 once it's met.
+    static func missing(_ goal: Goal, score: Int, collected: [Int], ice: [Int]) -> Int {
+        switch goal {
+        case let .score(n): max(0, n - score)
+        case let .collect(kind, count): max(0, count - collected[kind])
+        case .ice: ice.reduce(0, +)
+        }
+    }
+    func missing(_ goal: Goal) -> Int { Self.missing(goal, score: score, collected: collected, ice: ice) }
+
+    var isWon: Bool { !isUnlimited && goals.allSatisfy { missing($0) == 0 } }
+    var isLost: Bool { !isUnlimited && !isWon && movesLeft == 0 }
+
+    /// Moves that must be left for 3 and 2 stars.
+    var starLimits: (three: Int, two: Int) { (max(2, moves * 3 / 10), max(1, moves / 8)) }
+    /// What finishing with these moves left earns.
+    var stars: Int { movesLeft >= starLimits.three ? 3 : movesLeft >= starLimits.two ? 2 : 1 }
 
     func legalMoves() -> [Move] {
         guard !isFinished else { return [] }
@@ -150,32 +221,41 @@ struct MatchThreeEngine: TurnBasedEngine {
         var forced = Self.swapActivation(cells, move: move)
         guard !forced.cells.isEmpty || !Self.matches(in: cells).isEmpty else { throw MoveError.noMatch }
 
-        var steps = [Step(kind: .swap, board: cells, score: score)]
+        var steps = [step(.swap, cells)]
         var cascade = 1
         while true {
             let result = Self.resolve(cells, forced: forced.cells, fired: forced.fired, swapped: cascade == 1 ? [move.a, move.b] : [])
             forced = ([], [])
             if result.cleared.isEmpty { break }
             score += result.cleared.count * Self.pointsPerGem * cascade
-            for i in result.cleared { cells[i] = nil }
+            for i in result.cleared {
+                if let kind = cells[i]?.matchKind { collected[kind] += 1 }
+                cells[i] = nil
+            }
+            // A gem that turned into a Powerup was part of a match too.
+            for i in result.created.keys { collected[cells[i]!.kind] += 1 }
+            for i in result.cleared.union(result.created.keys) where ice[i] > 0 { ice[i] -= 1 }
             for (i, special) in result.created {
                 let gem = cells[i]!
                 cells[i] = Gem(id: gem.id, kind: gem.kind, special: special)
             }
-            steps.append(Step(kind: .clear, board: cells, score: score, cascade: cascade, blasts: result.fired))
+            steps.append(step(.clear, cells, cascade: cascade, blasts: result.fired))
             dropAndRefill(&cells)
-            steps.append(Step(kind: .fall, board: cells, score: score, cascade: cascade))
+            steps.append(step(.fall, cells, cascade: cascade))
             cascade += 1
         }
         board = cells.map { $0! }
-        playedCount = movesPlayed + 1
-        if !isUnlimited { movesLeft -= 1 }
+        movesPlayed += 1
 
         if !isFinished && legalMoves().isEmpty {
             reshuffle()
-            steps.append(Step(kind: .shuffle, board: board, score: score))
+            steps.append(step(.shuffle, board))
         }
         return steps
+    }
+
+    private func step(_ kind: Step.Kind, _ cells: [Gem?], cascade: Int = 1, blasts: [Int: Special] = [:]) -> Step {
+        Step(kind: kind, board: cells, score: score, cascade: cascade, blasts: blasts, ice: ice, collected: collected)
     }
 
     // MARK: - Board rules
@@ -261,9 +341,8 @@ struct MatchThreeEngine: TurnBasedEngine {
             return area
         case .colorClearer:
             // Set off by another blast: takes out the most common kind.
-            var counts = [Int](repeating: 0, count: kinds)
-            for g in cells { if let k = g?.matchKind { counts[k] += 1 } }
-            let kind = counts.indices.max { counts[$0] < counts[$1] || (counts[$0] == counts[$1] && $0 > $1) }!
+            let counts = Dictionary(cells.compactMap { $0?.matchKind }.map { ($0, 1) }, uniquingKeysWith: +)
+            let kind = counts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
             return Set(cells.indices.filter { cells[$0]?.matchKind == kind }).union([index])
         }
     }
@@ -344,23 +423,23 @@ struct MatchThreeEngine: TurnBasedEngine {
 
     private mutating func newGem(kind: Int? = nil) -> Gem {
         defer { nextID += 1 }
-        return Gem(id: nextID, kind: kind ?? Int.random(in: 0..<Self.kinds, using: &rng))
+        return Gem(id: nextID, kind: kind ?? Int.random(in: 0..<kinds, using: &rng))
     }
 
     /// A full board with no ready-made matches and at least one valid swap.
     private mutating func makeStableBoard() -> [Gem] {
         while true {
-            var kinds = [Int](repeating: -1, count: Self.size * Self.size)
-            for i in kinds.indices {
+            var dealt = [Int](repeating: -1, count: Self.size * Self.size)
+            for i in dealt.indices {
                 let r = i / Self.size, c = i % Self.size
-                var allowed = Array(0..<Self.kinds)
-                if c >= 2, kinds[i - 1] == kinds[i - 2] { allowed.removeAll { $0 == kinds[i - 1] } }
-                if r >= 2, kinds[i - Self.size] == kinds[i - 2 * Self.size] { allowed.removeAll { $0 == kinds[i - Self.size] } }
-                kinds[i] = allowed.randomElement(using: &rng)!
+                var allowed = Array(0..<kinds)
+                if c >= 2, dealt[i - 1] == dealt[i - 2] { allowed.removeAll { $0 == dealt[i - 1] } }
+                if r >= 2, dealt[i - Self.size] == dealt[i - 2 * Self.size] { allowed.removeAll { $0 == dealt[i - Self.size] } }
+                dealt[i] = allowed.randomElement(using: &rng)!
             }
-            let cells: [Gem?] = kinds.map { Gem(id: 0, kind: $0) }
+            let cells: [Gem?] = dealt.map { Gem(id: 0, kind: $0) }
             if !Self.validSwaps(in: cells).isEmpty {
-                return kinds.map { newGem(kind: $0) }
+                return dealt.map { newGem(kind: $0) }
             }
         }
     }

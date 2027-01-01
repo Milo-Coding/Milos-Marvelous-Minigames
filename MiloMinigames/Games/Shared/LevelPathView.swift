@@ -9,6 +9,7 @@ struct LevelPathView: View {
     /// The level saved partway, and where it stands.
     var saved: (level: Int, summary: String)?
     var canSkip = false
+    var extra: PathExtra?
     let onResume: () -> Void
     let onPlay: (Int) -> Void
     let onSkip: () -> Void
@@ -16,6 +17,7 @@ struct LevelPathView: View {
     /// The level waiting for a yes to leave the saved one.
     @State private var confirmLevel: Int?
     @State private var showsRules = false
+    @State private var showsExtra = false
 
     private let rowHeight: CGFloat = 92
     /// Locked levels shown past the newest one.
@@ -44,14 +46,15 @@ struct LevelPathView: View {
         }
         .safeAreaInset(edge: .top) { header }
         .safeAreaInset(edge: .bottom) { footer }
-        .alert("Leave level \(saved?.level ?? 0)?", isPresented: Binding(get: { confirmLevel != nil }, set: { if !$0 { confirmLevel = nil } }),
+        .alert("Leave \(LevelCurve.name(saved?.level ?? 1))?", isPresented: Binding(get: { confirmLevel != nil }, set: { if !$0 { confirmLevel = nil } }),
                presenting: confirmLevel) { level in
-            Button("Play Level \(level)", role: .destructive) { onPlay(level) }
+            Button("Play \(LevelCurve.name(level))", role: .destructive) { onPlay(level) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Your progress on it will be lost.")
         }
         .sheet(isPresented: $showsRules) { RulesSheet(rules: rules) }
+        .sheet(isPresented: $showsExtra) { if case let .sheet(view) = extra?.opens { view } }
     }
 
     private func tap(_ level: Int) {
@@ -68,6 +71,16 @@ struct LevelPathView: View {
                 .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
                 .accessibilityLabel("\(progress.totalStars) stars")
             Spacer()
+            if let extra {
+                Button {
+                    switch extra.opens {
+                    case let .level(level): tap(level)
+                    case .sheet: Sound.tap.play(); showsExtra = true
+                    }
+                } label: { Label(extra.title, systemImage: extra.icon) }
+                    .tint(.primary)
+                Spacer()
+            }
             Button { showsRules = true } label: { Label("How to Play", systemImage: "questionmark.circle") }
                 .tint(.primary)
         }
@@ -82,7 +95,7 @@ struct LevelPathView: View {
             if let saved {
                 Button { onResume() } label: {
                     VStack(spacing: 1) {
-                        Label("Resume Level \(saved.level)", systemImage: "play.fill")
+                        Label("Resume \(LevelCurve.name(saved.level))", systemImage: "play.fill")
                         Text(saved.summary).font(.caption).opacity(0.9)
                     }
                 }

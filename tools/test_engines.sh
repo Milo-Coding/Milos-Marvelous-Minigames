@@ -1,8 +1,7 @@
 #!/bin/zsh
 # Tests the pure-Swift engines on macOS, without a simulator.
 # Usage: tools/test_engines.sh [filter…]   (several filters run side by side)
-# Takes in Core, the engines and the *Game classes; views stay out, and so
-# does Ant Art's dealing, which draws emoji with UIKit, along with its tests.
+# Takes in Core, the engines and the *Game classes; views stay out.
 set -e -o pipefail
 root=${0:A:h:h}
 pkg=${TMPDIR:-/tmp}/milo-engine-tests
@@ -19,16 +18,15 @@ P
 # Only changed files are copied, so rebuilds stay quick.
 cmp -s $pkg/Package.swift.new $pkg/Package.swift || cp $pkg/Package.swift.new $pkg/Package.swift
 rm $pkg/Package.swift.new
-files=($root/MiloMinigames/Core/*.swift $root/MiloMinigames/Games/*/*(Engine|AI|Game|GameFX).swift)
-files=(${files:#*/(AntArtGame|WordGuessEngine).swift})
+files=($root/MiloMinigames/Core/*.swift $root/MiloMinigames/Games/*/*(Engine|AI|Game|GameFX|PixelArt).swift)
+files=(${files:#*/WordGuessEngine.swift})
 for f in $src/*.swift(N); do [[ ${f:t} == WordGuessEngine.swift ]] || (( ${files[(I)*/${f:t}]} )) || rm $f; done
-for f in $tests/*.swift(N); do [[ -e $root/MiloMinigamesTests/${f:t} && ${f:t} != AntArtTests.swift ]] || rm $f; done
+for f in $tests/*.swift(N); do [[ -e $root/MiloMinigamesTests/${f:t} ]] || rm $f; done
 rsync -t $files $root/MiloMinigames/Games/WordGuess/*.txt $src/
 # A package keeps its resources in Bundle.module, not the main bundle.
 sed 's/Bundle\.main/Bundle.module/' $root/MiloMinigames/Games/WordGuess/WordGuessEngine.swift > $pkg/words.swift
 cmp -s $pkg/words.swift $src/WordGuessEngine.swift || cp $pkg/words.swift $src/WordGuessEngine.swift
-testfiles=($root/MiloMinigamesTests/*.swift)
-rsync -t ${testfiles:#*/AntArtTests.swift} $tests/
+rsync -t $root/MiloMinigamesTests/*.swift $tests/
 cd $pkg
 # Debug, for the test-only hooks, but optimized: some tests play whole games.
 opts=(-Xswiftc -O)

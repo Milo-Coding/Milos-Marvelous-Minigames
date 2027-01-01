@@ -90,6 +90,21 @@ In Mills, made once per game on the move that leaves both sides with 3 pieces (a
 
 ### Match Three
 
+**Match Three**:
+A level game: swap neighboring gems to line up three or more. Each Level sets Goals and a limit on moves, and the moves left earn its Stars. Levels take turns at scoring points, collecting gems of some colors and breaking Ice; a Challenge asks for two at once. Five kinds of gem up to Level 8, then six.
+_Avoid_: Candy, jewel
+
+**Goal** (Match Three):
+One thing a Level asks for: points, a number of gems of one color, or all the Ice. Not Coin Bounce's Goal, which is money.
+
+**Ice**:
+A frozen cell in Match Three. A match on it breaks one layer; thick Ice has two. Its gem still moves.
+_Avoid_: Jelly, blocker
+
+**Unlimited**:
+Match Three's other mode, opened from the Level Path: no Goals, no move limit and no Stars.
+_Avoid_: Zen, endless
+
 **Powerup**:
 A special gem earned by a big match: Row Clearer, Column Clearer, Bomb or Color Clearer.
 _Avoid_: Special, booster
@@ -100,13 +115,13 @@ _Avoid_: Combo, chain
 
 ### Puzzle games
 
-Every board is always solvable. Jam Buster, Rush Rescue, Paint Sort and Cat Hatch have Levels; the others use Easy, Medium and Hard until they're converted.
+Every board is always solvable. Jam Buster, Rush Rescue, Paint Sort, Cat Hatch, Grill Sort and Ant Art have Levels.
 
 **Mark**:
-The symbol that goes with a color (a heart, a drop, a leaf…) in games that sort by color, so nothing relies on hue alone.
+The symbol that goes with a color (a heart, a drop, a leaf…) in games that sort by color, so nothing relies on hue alone. In Ant Art it is a texture over every pixel.
 
 **Grill Sort**:
-Sort food onto grills: three of the same item on one Grill clears them, before the timer runs out.
+A level game at a night market: move food between Grills, and three of a kind on one Grill clears. It's the only game with a countdown, and the time left earns its Stars. Levels grow from 4 Grills and 4 foods to 12 and 16, with deeper Plate Stacks; Locked Grills arrive at Level 7. A Challenge covers the plates, so the next one can't be seen. Undo is unlimited, but doesn't give time back; there is one Shuffle per try.
 
 **Grill**:
 A Grill Sort station with 3 Spots and a Plate Stack below it that refills it once it's emptied.
@@ -115,15 +130,19 @@ _Avoid_: Shelf, slot, tray
 **Locked Grill**:
 A Grill that opens once a specific food item has been cleared.
 
-**Booster**:
-A limited-use Grill Sort helper: Undo or Shuffle, one of each per game. Restart replays the same board with fresh ones.
-_Avoid_: Powerup (that's Match Three)
+**Shuffle**:
+Grill Sort's one helper: mixes all the food in the open. Each try has one.
+_Avoid_: Booster, Powerup (that's Match Three)
 
 **Ant Art**:
-The Picture starts complete; Ants carry it off pixel by pixel, from the outside in, until it's gone.
+A level game at a picnic: the Picture starts complete, and Ants carry it off pixel by pixel, from the outside in, until it's gone. Pictures grow from 16 to 42 pixels a side and from 4 colors to 10. Leaving two spots of the Waiting Area unused all along earns 3 Stars. A Challenge has 4 spots instead of 5.
 
 **Picture**:
-The pixel-art goal in Ant Art: an emoji turned into a pixel grid (24, 32 or 40 pixels a side). A carried-off pixel leaves a faint outline.
+The pixel-art goal in Ant Art: an emoji turned into a pixel grid. A carried-off pixel leaves a crumb. Every cleared Picture hangs in the Gallery.
+
+**Gallery**:
+Ant Art's cleared Pictures, framed, opened from the Level Path. It only remembers; nothing in it unlocks anything.
+_Avoid_: Collection, album
 
 **Stack**:
 One color in Ant Art with a counter: how many pixels of that color its Ants will carry off.
@@ -134,7 +153,7 @@ One of the 4 lines of Stacks waiting to be tapped. Only the front Stack can be t
 _Avoid_: Queue, column
 
 **Waiting Area**:
-Five spots for Stacks at work. Each Stack there sends Ants one after another, each taking the nearest exposed pixel of its color, until its counter reaches zero and the spot frees up. If every spot is full and none can reach its color, the game is lost.
+The ant hills: five spots for Stacks at work, four in a Challenge. Each Stack there sends Ants one after another, each taking the nearest exposed pixel of its color, until its counter reaches zero and the spot frees up. If every spot is full and none can reach its color, the game is lost.
 _Avoid_: Buffer, queue, holding area
 
 **Exposed**:
@@ -280,7 +299,7 @@ _Avoid_: Multiplier, door
 
 **Crate**:
 A box in Gate Rush with a number of hits on it. Shooting it open gives its upgrade for the rest of the run: Faster Fire, More Damage, Wider Spread, a Shield or 5 more shooters. Driving into one costs shooters. Upgrades are capped, and full ones stop showing up.
-_Avoid_: Barrel, chest, Booster (Grill Sort), Powerup (Match Three)
+_Avoid_: Barrel, chest, Powerup (Match Three)
 
 **Shield**:
 Blocks the next hit on the Squad in Gate Rush, except a Boss's.
@@ -358,7 +377,7 @@ Builds up over time to 60, at a rate coins can raise from 0.5 to 2 a second. Pay
 
 **Special**:
 Blast (30 Energy) hits every zombie on screen; Repair (20 Energy) mends every Floor and the Hero by a third of their health. Not Ice Survive's Repair, which is a Pad paid in meat.
-_Avoid_: Powerup, Booster (Grill Sort)
+_Avoid_: Powerup (Match Three)
 
 **Brute**:
 The big, slow zombie that comes every 250 m in Rolling Fort. It's tall: each swing hits the bottom two storeys, counting the Hero as the storey above the top Floor.

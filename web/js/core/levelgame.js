@@ -13,9 +13,11 @@ import { levelPath, levelResult, pauseMenu, starRow } from "./menus.js";
  * draw(e) returns the board's element, drawn afresh for every new board.
  * summary(e) is a line of text; result(e) is {title, detail}. isSettled() is
  * false while the last move still plays out. pausesWhenLeft is for games that
- * run by themselves.
+ * run by themselves. extra is one more button on the path (see levelPath).
+ * scene is a CSS background for the board, and isDarkScene says it's dark even
+ * in light mode.
  */
-export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLeave = () => {}, isSettled = () => true, pausesWhenLeft = false }) {
+export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLeave = () => {}, isSettled = () => true, pausesWhenLeft = false, extra, scene, isDarkScene = false }) {
   const root = ctx.root;
   let saved = null, menu = null, recorded = false;
   const isFinished = (e) => E.isWon(e) || E.isLost(e);
@@ -37,7 +39,7 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
       if (save || isFinished(e)) persist();
     },
     /** Draws the board again, e.g. after an Undo. */
-    redraw() { clear(root).append(backdrop(), draw(game.engine)); },
+    redraw() { clear(root).append(backdrop(), draw(game.engine)); document.body.classList.toggle("darkscene", isDarkScene); },
     restart() {
       const e = game.engine;
       if (!E.canLose && E.hasStarted(e) && !isFinished(e)) levels.lose(id, e.level);
@@ -54,17 +56,17 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
     return levels.canSkip(p) && game.engine?.level === levels.newest(p);
   };
   const backdrop = () => h("div", { style: { position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none",
-    background: `linear-gradient(color-mix(in srgb, ${tint} 22%, transparent), color-mix(in srgb, ${tint} 4%, transparent))` } });
+    background: scene ? (typeof scene === "function" ? scene() : scene) : `linear-gradient(color-mix(in srgb, ${tint} 22%, transparent), color-mix(in srgb, ${tint} 4%, transparent))` } });
 
   function path() {
     leave();
     saved = saves.load(id);
     // Saves from before levels can't be resumed.
-    if (saved && !saved.level) { saves.delete(id); saved = null; }
+    if (saved && saved.level == null) { saves.delete(id); saved = null; }
     ctx.setActions([]);
     ctx.setTitle(ctx.title);
     ctx.setFull(true);
-    levelPath(root, { gameID: id, tint, rules, saved: saved && { level: saved.level, summary: summary(saved) }, onResume: () => start(saved), onPlay: play });
+    levelPath(root, { gameID: id, tint, rules, extra, saved: saved && { level: saved.level, summary: summary(saved) }, onResume: () => start(saved), onPlay: play });
   }
   function play(level) {
     leave();
@@ -80,6 +82,7 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
     if (game.engine) { onLeave(); persist(); }
     game.engine = null;
     game.paused = false;
+    document.body.classList.remove("darkscene");
     menu?.remove();
     menu = null;
   }
@@ -102,7 +105,7 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
     menu = pauseMenu(root, {
       tint, summary: summary(game.engine), rules,
       onResume: () => { game.paused = false; menu = null; },
-      onRestart: game.restart, onLevels: path, onSkip: canSkip() ? skip : null,
+      onRestart: game.restart, restartLosesRun: game.engine.level === 0, onLevels: path, onSkip: canSkip() ? skip : null,
     });
   }
   function skip() {
@@ -125,7 +128,7 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
     settle();
   }
 
-  ctx.onCleanup(() => { if (game.engine) { onLeave(); persist(); } });
+  ctx.onCleanup(() => { document.body.classList.remove("darkscene"); if (game.engine) { onLeave(); persist(); } });
   ctx.onHide(() => { if (!game.engine) return; if (pausesWhenLeft) pause(); persist(); });
   path();
   return game;

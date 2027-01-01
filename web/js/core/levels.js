@@ -7,7 +7,8 @@ export const TOP_LEVEL = 60;
 const TRIES_BEFORE_SKIP = 3;
 
 export const isChallenge = (level) => level > 0 && level % 5 === 0;
-export const levelName = (level) => `${isChallenge(level) ? "Challenge" : "Level"} ${level}`;
+/** Level 0 stands for a game's Unlimited mode. */
+export const levelName = (level) => level === 0 ? "Unlimited" : `${isChallenge(level) ? "Challenge" : "Level"} ${level}`;
 
 /** How hard a level is, 0 to 1. A Challenge jumps ahead of the curve. */
 export function levelDifficulty(level) {

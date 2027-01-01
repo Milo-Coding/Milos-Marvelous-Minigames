@@ -45,7 +45,7 @@ struct GrillSortTests {
         #expect(e.isWon)
     }
 
-    @Test func undoAndShuffleAreOneUseEach() throws {
+    @Test func undoIsFreeAndShuffleIsOneUse() throws {
         var e = Engine(grills: [
             Grill(spots: [0, 1, nil], plates: [], lockKey: nil),
             Grill(spots: [1, 0, nil], plates: [], lockKey: nil),
@@ -53,7 +53,8 @@ struct GrillSortTests {
         ])
         let before = e.grills
         try e.move(from: Spot(grill: 0, index: 0), toGrill: 1)
-        #expect(e.canUndo)
+        try e.move(from: Spot(grill: 2, index: 0), toGrill: 0)
+        e.undo()
         e.undo()
         #expect(e.grills == before)
         #expect(!e.canUndo)
@@ -70,47 +71,51 @@ struct GrillSortTests {
         e.tick(1.5)
         #expect(!e.isFinished)
         e.tick(1)
-        #expect(e.isOutOfTime)
+        #expect(e.isLost)
         #expect(e.isFinished)
     }
 
-    /// Every dealt board, at every difficulty, can be cleared.
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func dealtBoardsAreSolvable(difficulty: PuzzleDifficulty) {
-        let config = Engine.Config.of(difficulty)
-        for seed in UInt64(1)...4 {
-            let e = Engine(difficulty: difficulty, seed: seed)
-            #expect(e.grills.count == config.grills)
-            #expect(e.grills.count { $0.isLocked } == config.lockedGrills)
-            #expect(e.grills.allSatisfy { $0.plates.count == config.plateDepth })
-            // Each kind comes in whole sets of three.
-            let items = e.grills.flatMap { $0.spots.compactMap { $0 } + $0.plates.flatMap { $0 } }
-            #expect(items.count == 3 * e.totalTriples)
-            #expect(Dictionary(grouping: items, by: { $0 }).values.allSatisfy { $0.count % 3 == 0 })
-            var rng = SeededGenerator(seed: seed)
-            #expect(Engine.isSolvable(e.grills, attempts: 12, rng: &rng))
-        }
+    @Test func timeLeftEarnsStars() {
+        var e = Engine(grills: [Grill(spots: [0, 0, nil], plates: [], lockKey: nil),
+                                Grill(spots: [0, nil, nil], plates: [], lockKey: nil)], seconds: 100)
+        e.tick(60)
+        #expect(e.stars == 3)
+        e.tick(20)
+        #expect(e.stars == 2)
+        e.tick(10)
+        #expect(e.stars == 1)
     }
 
-    @Test func saveRoundTrips() throws {
-        let e = Engine(difficulty: .medium, seed: 9)
-        let data = try JSONEncoder().encode(e)
-        #expect(try JSONDecoder().decode(Engine.self, from: data) == e)
+    /// Every level can be cleared, and always deals the same board.
+    @Test(arguments: [1, 2, 3, 6, 7, 10, 20, 31, 45, 60, 75])
+    func levelsAreSolvable(level: Int) {
+        let config = Engine.Config.of(level)
+        let e = Engine(level: level)
+        #expect(e == Engine(level: level))
+        #expect(e.grills.count == config.grills)
+        #expect(e.grills.count { $0.isLocked } == config.lockedGrills)
+        #expect(e.grills.allSatisfy { $0.plates.count == config.plateDepth })
+        // Each kind comes in whole sets of three.
+        let items = e.grills.flatMap { $0.spots.compactMap { $0 } + $0.plates.flatMap { $0 } }
+        #expect(items.count == 3 * e.totalTriples)
+        #expect(Dictionary(grouping: items, by: { $0 }).values.allSatisfy { $0.count % 3 == 0 })
+        var rng = SeededGenerator(seed: 5)
+        #expect(Engine.solutionLength(e.grills, attempts: 100, rng: &rng) != nil)
     }
 
-    @Test func restartDealsTheSameBoardWithFreshBoosters() throws {
-        var e = Engine(difficulty: .easy, seed: 3)
-        let start = e.grills
+    @Test func restartDealsTheSameBoardWithFullTime() throws {
+        var e = Engine(level: 12)
+        let fresh = e
         let m = try #require(e.moves().first)
         try e.move(from: m.0, toGrill: m.1)
+        #expect(try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e)) == e)
         e.shuffle()
-        e.tick(30)
-        e.restart()
-        #expect(e.grills == start)
-        #expect(e.shufflesLeft == 1)
-        #expect(e.undosLeft == 1)
-        #expect(e.timeLeft == Double(Engine.Config.of(.easy).seconds))
-        #expect(!e.hasStarted)
+        e.tick(20)
+        let again = e.restarted()
+        #expect(again.grills == fresh.grills)
+        #expect(again.timeLeft == fresh.seconds)
+        #expect(again.canShuffle)
+        #expect(!again.hasStarted)
     }
 }
 
@@ -121,10 +126,8 @@ struct GrillSortGameTests {
 
     private func game(_ grills: [Grill]) -> GrillSortGame {
         let store = SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-        store.save(GrillSortEngine(grills: grills), for: GrillSortGame.gameID)
-        let g = GrillSortGame(store: store)
-        g.loadSave()
-        g.resumeSave()
+        let g = GrillSortGame(store: store, levels: LevelStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        g.session.show(GrillSortEngine(grills: grills))
         return g
     }
 
@@ -136,9 +139,9 @@ struct GrillSortGameTests {
         ])
         // Spot 1 is taken; spot 2 is nearer than 0 when aiming at 2.
         #expect(g.drop(Spot(grill: 0, index: 2), onGrill: 1, near: 2))
-        #expect(g.engine?.grills[1].spots == [nil, 3, 2])
+        #expect(g.session.engine?.grills[1].spots == [nil, 3, 2])
         #expect(g.drop(Spot(grill: 0, index: 0), onGrill: 1, near: 0))
-        #expect(g.engine?.grills[1].spots == [0, 3, 2])
+        #expect(g.session.engine?.grills[1].spots == [0, 3, 2])
     }
 
     @Test func dropOnAFullOrLockedGrillIsRefused() {
@@ -159,11 +162,12 @@ struct GrillSortGameTests {
         let s = Spot(grill: 0, index: 0)
         g.dragChanged(s, start: .zero, location: CGPoint(x: 5, y: 5))
         #expect(g.drag?.spot == s)
-        g.pause()
-        #expect(g.isPaused)
+        g.session.pause()
+        g.letGo()
+        #expect(g.session.isPaused)
         #expect(g.drag == nil)
         #expect(!g.canDrag(s))
-        g.resume()
+        g.session.resume()
         #expect(g.canDrag(s))
     }
 }

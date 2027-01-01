@@ -66,9 +66,10 @@ const PREVIEW = 8;
 
 /**
  * The first screen of a level game: a winding path, level 1 at the bottom.
- * saved: {level, summary} or null.
+ * saved: {level, summary} or null. extra: one more button, {label} and
+ * either the level it plays or onClick.
  */
-export function levelPath(root, { gameID, tint, rules, saved, onResume, onPlay }) {
+export function levelPath(root, { gameID, tint, rules, saved, extra, onResume, onPlay }) {
   const p = levels.load(gameID);
   const newest = levels.newest(p), last = newest + PREVIEW;
   const width = Math.min(window.innerWidth, 560), reach = Math.min(width * 0.3, 130);
@@ -76,7 +77,7 @@ export function levelPath(root, { gameID, tint, rules, saved, onResume, onPlay }
   const tap = async (level) => {
     sound.play("tap");
     if (level === saved?.level) return onResume();
-    if (saved && !(await confirmDestructive(`Leave level ${saved.level}?`, `Play Level ${level}`, "Your progress on it will be lost."))) return;
+    if (saved && !(await confirmDestructive(`Leave ${levelName(saved.level)}?`, `Play ${levelName(level)}`, "Your progress on it will be lost."))) return;
     onPlay(level);
   };
   const line = (from, to, color) => {
@@ -96,15 +97,17 @@ export function levelPath(root, { gameID, tint, rules, saved, onResume, onPlay }
   }
   const skip = levels.canSkip(p);
   clear(root).append(h("div.levels", { style: { "--tint": tint } },
-    h("div.levelbar", h("b", `⭐️ ${levels.totalStars(p)}`), h("button.linkbtn", { on: { click: () => showRules(rules) } }, "How to Play")),
+    h("div.levelbar", h("b", `⭐️ ${levels.totalStars(p)}`),
+      extra && h("button.linkbtn", { on: { click: () => (extra.onClick ? (sound.play("tap"), extra.onClick()) : tap(extra.level)) } }, extra.label),
+      h("button.linkbtn", { on: { click: () => showRules(rules) } }, "How to Play")),
     path,
     h("div.levelfoot",
-      saved ? toyButton([h("div", `▶︎ Resume Level ${saved.level}`), h("small", saved.summary)], onResume, { kind: "main", tint })
+      saved ? toyButton([h("div", `▶︎ Resume ${levelName(saved.level)}`), h("small", saved.summary)], onResume, { kind: "main", tint })
         : toyButton(`▶︎ Play ${levelName(newest)}`, () => onPlay(newest), { kind: "main", tint }),
       skip && toyButton(`Skip Level ${newest}`, () => {
         levels.skip(gameID);
         if (saved?.level === newest) { saves.delete(gameID); saved = null; }
-        levelPath(root, { gameID, tint, rules, saved, onResume, onPlay });
+        levelPath(root, { gameID, tint, rules, saved, extra, onResume, onPlay });
       }))));
   root.style.setProperty("--topbar", (root.previousElementSibling?.offsetHeight ?? 48) + "px");
   requestAnimationFrame(() => window.scrollTo(0, path.offsetTop + y(newest) - window.innerHeight / 2));

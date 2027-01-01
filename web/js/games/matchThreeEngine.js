@@ -1,13 +1,51 @@
 // Swap-to-match puzzle on an 8x8 board, row-major. Swapping two adjacent gems
 // must line up 3+ of a kind; matches clear, gems fall, cascades score more.
-import { makeRng, rint, rpick, rshuffle } from "../core/rng.js";
+// Level 0 is Unlimited, with no goals and no move limit.
+import { makeRng, randomSeed, rint, rpick, rshuffle } from "../core/rng.js";
+import { isChallenge, levelDifficulty, levelSeed, ramp } from "../core/levels.js";
 
-export const SIZE = 8, KINDS = 6, POINTS = 10;
-export const MODES = {
-  easy: { moves: 30, target: 2000 },
-  medium: { moves: 25, target: 2800 },
-  hard: { moves: 20, target: 3350 },
-};
+export const SIZE = 8, POINTS = 10;
+export const canLose = true;
+
+/**
+ * Levels take turns: score, collect, ice. A Challenge asks for two things at
+ * once. Goals are {type: "score", count}, {type: "collect", kind, count} or
+ * {type: "ice"}.
+ */
+function config(level, rng) {
+  const kinds = level < 9 ? 5 : 6, moves = ramp(level, 20, 26), iceMargin = level < 20 ? 1 : 0;
+  const collect = (n, count) => rshuffle(rng, [...Array(kinds).keys()]).slice(0, n).sort().map((kind) => ({ type: "collect", kind, count }));
+  if (isChallenge(level)) return { kinds, goals: [...collect(1, ramp(level, 10, 22)), { type: "ice" }], moves: moves + 4, ice: ramp(level, 6, 16), doubleIce: ramp(level, 0, 6), iceMargin };
+  if (level % 5 === 1 || level % 5 === 4) return { kinds, goals: [{ type: "score", count: Math.floor(((1000 + 1300 * levelDifficulty(level)) * (kinds === 5 ? 1.25 : 1)) / 50) * 50 }], moves, ice: 0, doubleIce: 0 };
+  if (level % 5 === 2) return { kinds, goals: collect(level < 12 ? 2 : level < 32 ? 3 : 4, ramp(level, 14, 22)), moves, ice: 0, doubleIce: 0 };
+  return { kinds, goals: [{ type: "ice" }], moves: moves + 4, ice: ramp(level, 6, 20), doubleIce: ramp(level, 0, 8), iceMargin };
+}
+
+/** Ice lies in the same patch on both halves, and never in a corner. */
+function layIce(c, rng) {
+  const ice = Array(SIZE * SIZE).fill(0), m = c.iceMargin, half = [];
+  if (!c.ice) return ice;
+  for (let r = m; r < SIZE - m; r++) for (let k = m; k < SIZE / 2; k++) if (k || (r && r < SIZE - 1)) half.push(r * SIZE + k);
+  rshuffle(rng, half);
+  const centers = half.slice(0, 2);
+  const near = (i) => Math.min(...centers.map((x) => Math.abs(Math.floor(x / SIZE) - Math.floor(i / SIZE)) + Math.abs((x % SIZE) - (i % SIZE))));
+  const cells = half.sort((a, b) => near(a) - near(b)).flatMap((i) => [i, Math.floor(i / SIZE) * SIZE + SIZE - 1 - (i % SIZE)]);
+  cells.slice(0, c.ice).forEach((i, n) => { ice[i] = n < c.doubleIce ? 2 : 1; });
+  return ice;
+}
+
+/** What's still missing for a goal, given {score, collected, ice}. */
+export const missing = (goal, s) => goal.type === "score" ? Math.max(0, goal.count - s.score)
+  : goal.type === "collect" ? Math.max(0, goal.count - s.collected[goal.kind]) : s.ice.reduce((a, b) => a + b, 0);
+export const isUnlimited = (e) => e.level === 0;
+export const movesLeft = (e) => Math.max(0, e.moves - e.movesPlayed);
+export const isWon = (e) => !isUnlimited(e) && e.goals.every((g) => missing(g, e) === 0);
+export const isLost = (e) => !isUnlimited(e) && !isWon(e) && movesLeft(e) === 0;
+export const isFinished = (e) => isWon(e) || isLost(e);
+export const hasStarted = (e) => e.movesPlayed > 0;
+/** Moves that must be left for 3 and 2 stars. */
+export const starLimits = (e) => [Math.max(2, Math.floor((e.moves * 3) / 10)), Math.max(1, Math.floor(e.moves / 8))];
+export const starsOf = (e) => (movesLeft(e) >= starLimits(e)[0] ? 3 : movesLeft(e) >= starLimits(e)[1] ? 2 : 1);
 
 const matchKind = (g) => (g && g.special !== "colorClearer" ? g.kind : null);
 export const areAdjacent = (a, b) =>
@@ -68,10 +106,10 @@ function blast(special, index, cells) {
       if (r + dr >= 0 && r + dr < SIZE && c + dc >= 0 && c + dc < SIZE) s.add((r + dr) * SIZE + c + dc);
     }
   } else {
-    const counts = Array(KINDS).fill(0);
+    const counts = Array(6).fill(0);
     for (const g of cells) { const k = matchKind(g); if (k != null) counts[k]++; }
     let kind = 0;
-    for (let k = 1; k < KINDS; k++) if (counts[k] > counts[kind]) kind = k;
+    for (let k = 1; k < 6; k++) if (counts[k] > counts[kind]) kind = k;
     cells.forEach((g, i) => { if (matchKind(g) === kind) s.add(i); });
     s.add(index);
   }
@@ -145,7 +183,7 @@ export function validSwaps(cells) {
 }
 
 function newGem(e, kind) {
-  return { id: e.nextID++, kind: kind ?? rint(e.rng, KINDS), special: null };
+  return { id: e.nextID++, kind: kind ?? rint(e.rng, e.kinds), special: null };
 }
 
 function makeStableBoard(e) {
@@ -153,7 +191,7 @@ function makeStableBoard(e) {
     const kinds = Array(SIZE * SIZE).fill(-1);
     for (let i = 0; i < kinds.length; i++) {
       const r = Math.floor(i / SIZE), c = i % SIZE;
-      let allowed = [...Array(KINDS).keys()];
+      let allowed = [...Array(e.kinds).keys()];
       if (c >= 2 && kinds[i - 1] === kinds[i - 2]) allowed = allowed.filter((k) => k !== kinds[i - 1]);
       if (r >= 2 && kinds[i - SIZE] === kinds[i - 2 * SIZE]) allowed = allowed.filter((k) => k !== kinds[i - SIZE]);
       kinds[i] = rpick(e.rng, allowed);
@@ -162,15 +200,14 @@ function makeStableBoard(e) {
   }
 }
 
-export function create(difficulty, seed, unlimited = false) {
-  const e = { difficulty, score: 0, movesLeft: MODES[difficulty].moves, rng: makeRng(seed), nextID: 0, unlimited, playedCount: 0, board: [] };
+export function create(level) {
+  const rng = makeRng(level === 0 ? randomSeed() : levelSeed(level, "matchThree"));
+  const c = level === 0 ? { kinds: 6, goals: [], moves: 0, ice: 0 } : config(level, rng);
+  const e = { level, kinds: c.kinds, goals: c.goals, moves: c.moves, score: 0, movesPlayed: 0, collected: Array(c.kinds).fill(0), ice: layIce(c, rng), rng, nextID: 0, board: [] };
   e.board = makeStableBoard(e);
   return e;
 }
-
-export const didWin = (e) => !e.unlimited && e.score >= MODES[e.difficulty].target;
-export const isFinished = (e) => !e.unlimited && (didWin(e) || e.movesLeft === 0);
-export const movesPlayed = (e) => e.playedCount;
+export const restarted = (e) => create(e.level);
 
 /** Applies a swap; returns the steps to animate, or null when it makes no match. */
 export function applySwap(e, a, b) {
@@ -179,33 +216,40 @@ export function applySwap(e, a, b) {
   [cells[a], cells[b]] = [cells[b], cells[a]];
   let forced = swapActivation(cells, a, b);
   if (!forced.cells.size && !matches(cells).size) return null;
-  const steps = [{ kind: "swap", board: cells.slice(), score: e.score }];
+  const step = (kind, board, more) => ({ kind, board: board.slice(), score: e.score, ice: e.ice.slice(), collected: e.collected.slice(), ...more });
+  const steps = [step("swap", cells)];
   let cascade = 1;
   for (;;) {
     const res = resolve(cells, forced.cells, forced.fired, cascade === 1 ? [a, b] : []);
     forced = { cells: new Set(), fired: new Set() };
     if (!res.cleared.size) break;
     e.score += res.cleared.size * POINTS * cascade;
-    for (const i of res.cleared) cells[i] = null;
+    for (const i of res.cleared) {
+      const k = matchKind(cells[i]);
+      if (k != null) e.collected[k]++;
+      cells[i] = null;
+    }
+    // A gem that turned into a Powerup was part of a match too.
+    for (const i of res.created.keys()) e.collected[cells[i].kind]++;
+    for (const i of [...res.cleared, ...res.created.keys()]) if (e.ice[i]) e.ice[i]--;
     for (const [i, sp] of res.created) cells[i] = { ...cells[i], special: sp };
-    steps.push({ kind: "clear", board: cells.slice(), score: e.score, cascade, blasts: res.blasts });
+    steps.push(step("clear", cells, { cascade, blasts: res.blasts }));
     for (let c = 0; c < SIZE; c++) {
       const col = [];
       for (let r = 0; r < SIZE; r++) if (cells[r * SIZE + c]) col.push(cells[r * SIZE + c]);
       const missing = SIZE - col.length;
       for (let r = 0; r < SIZE; r++) cells[r * SIZE + c] = r < missing ? newGem(e) : col[r - missing];
     }
-    steps.push({ kind: "fall", board: cells.slice(), score: e.score, cascade });
+    steps.push(step("fall", cells, { cascade }));
     cascade++;
   }
   e.board = cells;
-  e.playedCount++;
-  if (!e.unlimited) e.movesLeft--;
+  e.movesPlayed++;
   if (!isFinished(e) && !validSwaps(e.board).length) {
     let gems = e.board.slice();
     do rshuffle(e.rng, gems); while (matches(gems).size || !validSwaps(gems).length);
     e.board = gems;
-    steps.push({ kind: "shuffle", board: gems.slice(), score: e.score });
+    steps.push(step("shuffle", gems));
   }
   return steps;
 }

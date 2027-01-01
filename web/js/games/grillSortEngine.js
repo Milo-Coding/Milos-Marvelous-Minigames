@@ -4,13 +4,18 @@
 // key food is cleared. Spots are {grill, index}.
 import { makeRng, rint, rpick, rshuffle } from "../core/rng.js";
 import { clone } from "../core/store.js";
+import { isChallenge, levelDifficulty, levelSeed, ramp } from "../core/levels.js";
 
 export const SPOTS = 3;
-const CONFIG = {
-  easy: { grills: 6, kinds: 6, plateDepth: 1, lockedGrills: 0, seconds: 300, freeSpots: 6 },
-  medium: { grills: 9, kinds: 9, plateDepth: 2, lockedGrills: 1, seconds: 300, freeSpots: 6 },
-  hard: { grills: 12, kinds: 12, plateDepth: 3, lockedGrills: 2, seconds: 240, freeSpots: 6 },
-};
+export const canLose = true;
+export const config = (level) => ({
+  grills: ramp(level, 4, 12), kinds: ramp(level, 4, 16), plateDepth: level < 3 ? 0 : ramp(level, 1, 3),
+  lockedGrills: level < 7 ? 0 : ramp(level, 1, 3), freeSpots: 6,
+  // Seconds allowed per move of a good solution.
+  pace: 6 - 3.2 * levelDifficulty(level) - (isChallenge(level) ? 0.2 : 0),
+});
+/** A Challenge covers the plates: the next one can't be seen. */
+export const coversPlates = (e) => isChallenge(e.level);
 
 const isEmpty = (g) => g.spots.every((s) => s == null);
 const hasRoom = (g) => g.spots.includes(null);
@@ -42,38 +47,41 @@ function deal(c, rng) {
   }
 }
 
-export function fromGrills(grills, seconds = 300, seed = 1, difficulty = "easy") {
+/** A game on hand-made Grills. */
+export function fromGrills(grills, seconds = 300, level = 1, rng = makeRng(1)) {
   const items = grills.reduce((n, g) => n + g.spots.filter((s) => s != null).length + g.plates.reduce((a, p) => a + p.length, 0), 0);
   return {
-    difficulty, grills: clone(grills), cleared: 0, totalTriples: items / 3, timeLeft: seconds,
-    undosLeft: 1, shufflesLeft: 1, moveCount: 0, rng: makeRng(seed), undoSnapshot: null, lastClear: null,
-    start: { grills: clone(grills), cleared: 0 }, startSeconds: seconds,
+    level, grills: clone(grills), cleared: 0, totalTriples: items / 3, seconds, timeLeft: seconds,
+    shufflesLeft: 1, moveCount: 0, rng: { ...rng }, history: [], lastClear: null, lastClearKind: null, start: clone(grills),
   };
 }
 
-export function create(difficulty, seed) {
-  const rng = makeRng(seed);
-  const c = CONFIG[difficulty];
-  let grills;
+export function create(level) {
+  const rng = makeRng(levelSeed(level, "grillSort")), c = config(level);
   for (;;) {
-    grills = deal(c, rng);
-    if (isSolvable(grills, 12, rng)) break;
+    const grills = deal(c, rng), moves = solutionLength(grills, 12, rng);
+    // To the next 5 seconds.
+    if (moves) return fromGrills(grills, Math.ceil((moves * c.pace + 10) / 5) * 5, level, rng);
   }
-  const e = fromGrills(grills, c.seconds, seed, difficulty);
-  e.rng = rng;
-  return e;
 }
+export const restarted = (e) => fromGrills(e.start, e.seconds, e.level, e.rng);
 
 export const isWon = (e) => e.cleared === e.totalTriples;
-export const isOutOfTime = (e) => e.timeLeft <= 0;
+export const isLost = (e) => !isWon(e) && e.timeLeft <= 0;
+export const hasStarted = (e) => e.moveCount > 0;
+/** The share of the time that must be left for 3 and 2 stars. */
+export const STAR_SHARES = [0.35, 0.15];
+export function starsOf(e) {
+  const share = e.timeLeft / e.seconds;
+  return share >= STAR_SHARES[0] ? 3 : share >= STAR_SHARES[1] ? 2 : 1;
+}
 export function hasMove(e) {
   const open = e.grills.map((_, i) => i).filter((i) => e.grills[i].lockKey == null);
   const withRoom = open.filter((i) => hasRoom(e.grills[i]));
   return open.some((g) => !isEmpty(e.grills[g]) && withRoom.some((r) => r !== g));
 }
-export const isStuck = (e) => !isWon(e) && !hasMove(e) && e.shufflesLeft === 0;
-export const isFinished = (e) => isWon(e) || isOutOfTime(e) || isStuck(e);
-export const canUndo = (e) => e.undosLeft > 0 && e.undoSnapshot != null && !isFinished(e);
+export const isFinished = (e) => isWon(e) || isLost(e);
+export const canUndo = (e) => e.history.length > 0 && !isFinished(e);
 export const canShuffle = (e) => e.shufflesLeft > 0 && !isFinished(e);
 export const itemAt = (e, s) => e.grills[s.grill].spots[s.index];
 
@@ -93,6 +101,7 @@ function settle(e, touched) {
       e.grills[g].spots = [null, null, null];
       e.cleared++;
       e.lastClear = g;
+      e.lastClearKind = k;
       e.grills.forEach((gr, i) => { if (gr.lockKey === k) { gr.lockKey = null; queue.push(i); } });
     }
     if (isEmpty(e.grills[g]) && e.grills[g].plates.length) {
@@ -107,7 +116,8 @@ export function move(e, from, to, index = null) {
   if (!canMove(e, from, to)) return false;
   const spots = e.grills[to].spots;
   const target = index != null && spots[index] == null ? index : spots.indexOf(null);
-  e.undoSnapshot = { grills: clone(e.grills), cleared: e.cleared };
+  e.history.push({ grills: clone(e.grills), cleared: e.cleared });
+  if (e.history.length > 30) e.history.shift();
   const kind = itemAt(e, from);
   e.grills[from.grill].spots[from.index] = null;
   spots[target] = kind;
@@ -117,13 +127,10 @@ export function move(e, from, to, index = null) {
   return true;
 }
 
+/** Takes back the last move. Free, but the time it took is gone. */
 export function undo(e) {
   if (!canUndo(e)) return;
-  e.grills = e.undoSnapshot.grills;
-  e.cleared = e.undoSnapshot.cleared;
-  e.undoSnapshot = null;
-  e.undosLeft--;
-  e.lastClear = null;
+  Object.assign(e, e.history.pop(), { lastClear: null });
 }
 
 export function shuffle(e) {
@@ -133,16 +140,9 @@ export function shuffle(e) {
   const items = rshuffle(e.rng, spots.map((s) => itemAt(e, s)));
   spots.forEach((s, i) => { e.grills[s.grill].spots[s.index] = items[i]; });
   e.shufflesLeft--;
-  e.undoSnapshot = null;
+  e.history = [];
   e.lastClear = null;
   settle(e, [...new Set(spots.map((s) => s.grill))]);
-}
-
-export function restart(e) {
-  e.grills = clone(e.start.grills);
-  e.cleared = 0;
-  e.timeLeft = e.startSeconds;
-  e.undosLeft = 1; e.shufflesLeft = 1; e.moveCount = 0; e.undoSnapshot = null; e.lastClear = null;
 }
 
 export function tick(e, dt) {
@@ -182,18 +182,18 @@ function greedyMove(e, rng) {
   return rpick(rng, scored.filter((x) => x[1] >= best - slack))[0];
 }
 
-function isSolvable(grills, attempts, rng) {
+/** The moves of the shortest of some greedy attempts, or null if all fail. */
+export function solutionLength(grills, attempts, rng) {
+  let best = null;
   for (let a = 0; a < attempts; a++) {
     const e = fromGrills(grills, Infinity);
-    let steps = 0;
-    while (!isWon(e) && steps < 600) {
+    while (!isWon(e) && e.moveCount < Math.min(600, best ?? 600)) {
       const m = greedyMove(e, rng);
       if (!m) break;
       move(e, m[0], m[1]);
-      e.undoSnapshot = null;
-      steps++;
+      e.history = [];
     }
-    if (isWon(e)) return true;
+    if (isWon(e)) best = Math.min(best ?? Infinity, e.moveCount);
   }
-  return false;
+  return best;
 }

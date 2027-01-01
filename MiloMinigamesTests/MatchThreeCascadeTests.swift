@@ -12,7 +12,7 @@ struct MatchThreeCascadeTests {
     /// its whole blast area with it (cells that became a new powerup excepted).
     @Test(arguments: 0..<40)
     func clearedPowerupsAlwaysFire(seed: UInt64) throws {
-        var engine = Engine(difficulty: .easy, seed: seed, unlimited: true)
+        var engine = Engine(level: 0, seed: seed)
         var rng = SeededGenerator(seed: seed &+ 99)
         for _ in 0..<60 {
             let moves = engine.legalMoves()
@@ -45,7 +45,7 @@ extension MatchThreeCascadeTests {
     @Test func cascadesDoCatchPowerups() throws {
         var cascadeFires = 0
         for seed in UInt64(0)..<40 {
-            var engine = Engine(difficulty: .easy, seed: seed, unlimited: true)
+            var engine = Engine(level: 0, seed: seed)
             var rng = SeededGenerator(seed: seed &+ 99)
             for _ in 0..<60 {
                 guard let move = engine.legalMoves().randomElement(using: &rng) else { break }

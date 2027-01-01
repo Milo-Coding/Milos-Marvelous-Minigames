@@ -1,29 +1,19 @@
 import SwiftUI
 import Observation
 
-/// UI-side state for Grill Sort: the picked-up item, the countdown, and the
-/// save slot.
+/// UI-side state for Grill Sort: the picked-up item, a drag, and the
+/// countdown.
 @MainActor
 @Observable
 final class GrillSortGame {
     typealias Spot = GrillSortEngine.Spot
     static let gameID = "grillSort"
 
-    private let store: SaveStore
-    private(set) var engine: GrillSortEngine?
-    private(set) var pendingSave: GrillSortEngine?
+    let session: LevelSession<GrillSortEngine>
+    private var engine: GrillSortEngine? { session.engine }
     /// The item the player picked up.
-    var selected: Spot?
-    /// The game is on screen and the app is active.
-    var isOnScreen = false {
-        didSet { updateClock() }
-    }
-    /// The player paused: the clock stops and the board is hidden.
-    var isPaused = false {
-        didSet { updateClock() }
-    }
-    /// Counts down only while on screen and not paused.
-    private var isClockRunning: Bool { isOnScreen && !isPaused }
+    private(set) var selected: Spot?
+
     /// An item being dragged: where it came from and where the finger is.
     struct Drag: Equatable {
         let spot: Spot
@@ -33,79 +23,15 @@ final class GrillSortGame {
     var drag: Drag?
     /// Each Grill's frame on the board, for working out where a drag ends.
     @ObservationIgnored var grillFrames: [Int: CGRect] = [:]
-    private var clockTask: Task<Void, Never>?
-    /// A new board is being dealt (checking it's solvable takes a moment).
-    private(set) var isDealing = false
 
-    init(store: SaveStore = .shared) {
-        self.store = store
+    init(store: SaveStore = .shared, levels: LevelStore = .shared) {
+        session = LevelSession(gameID: Self.gameID, store: store, levels: levels)
+        session.onNewBoard = { [weak self] in self?.letGo() }
     }
 
-    func loadSave() {
-        guard engine == nil else { return }
-        pendingSave = store.load(GrillSortEngine.self, for: Self.gameID)
-    }
-
-    var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { $0.hasStarted && !$0.isFinished } ?? false
-    }
-
-    func newGame(_ difficulty: PuzzleDifficulty) {
-        pendingSave = nil
+    func letGo() {
         selected = nil
         drag = nil
-        isPaused = false
-        engine = nil
-        isDealing = true
-        let seed = UInt64.random(in: .min ... .max)
-        Task {
-            let dealt = await Task.detached(priority: .userInitiated) {
-                GrillSortEngine(difficulty: difficulty, seed: seed)
-            }.value
-            guard isDealing else { return }
-            isDealing = false
-            engine = dealt
-            persist()
-        }
-    }
-
-    func resumeSave() {
-        guard let save = pendingSave else { return }
-        pendingSave = nil
-        selected = nil
-        isPaused = false
-        engine = save
-    }
-
-    /// Pauses a game in progress (the pause button, or leaving the app).
-    func pause() {
-        guard let engine, !engine.isFinished else { return }
-        selected = nil
-        drag = nil
-        isPaused = true
-    }
-
-    func resume() { isPaused = false }
-
-    /// The same board again, from the start.
-    func restart() {
-        guard var engine, engine.canRestart else { return }
-        engine.restart()
-        self.engine = engine
-        selected = nil
-        drag = nil
-        isPaused = false
-        persist()
-    }
-
-    func abandon() {
-        isDealing = false
-        engine = nil
-        pendingSave = nil
-        selected = nil
-        drag = nil
-        isPaused = false
-        store.delete(Self.gameID)
     }
 
     // MARK: - Play
@@ -113,7 +39,7 @@ final class GrillSortGame {
     /// Tapping an item picks it up (or puts it back); tapping another Grill
     /// with room moves the picked-up item there.
     func tap(_ spot: Spot) {
-        guard let engine, !engine.isFinished else { return }
+        guard let engine, !engine.isFinished, !session.isPaused else { return }
         if let s = selected {
             if s == spot { selected = nil; return }
             if engine.canMove(from: s, toGrill: spot.grill) {
@@ -121,7 +47,8 @@ final class GrillSortGame {
                 return
             }
         }
-        selected = engine.item(at: spot) != nil && !engine.grills[spot.grill].isLocked ? spot : nil
+        selected = canDrag(spot) ? spot : nil
+        if selected != nil { Sound.tap.play() }
     }
 
     func tapGrill(_ grill: Int) {
@@ -131,7 +58,7 @@ final class GrillSortGame {
 
     /// Whether a drag from `spot` may start.
     func canDrag(_ spot: Spot) -> Bool {
-        guard let engine, !engine.isFinished, !isPaused else { return false }
+        guard let engine, !engine.isFinished, !session.isPaused else { return false }
         return engine.item(at: spot) != nil && !engine.grills[spot.grill].isLocked
     }
 
@@ -170,63 +97,42 @@ final class GrillSortGame {
     }
 
     private func move(_ from: Spot, to grill: Int, index: Int?) {
-        guard var engine else { return }
-        try? engine.move(from: from, toGrill: grill, index: index)
-        self.engine = engine
+        let cleared = engine?.cleared ?? 0
+        session.change { try? $0.move(from: from, toGrill: grill, index: index) }
         selected = nil
-        persist()
+        let now = engine?.cleared ?? 0
+        if now > cleared { Sound.pop(now).play() } else { Sound.tap.play() }
     }
 
     func undo() {
-        guard var engine else { return }
-        engine.undo()
-        self.engine = engine
-        selected = nil
-        persist()
+        session.change { $0.undo() }
+        letGo()
     }
 
     func shuffle() {
-        guard var engine else { return }
-        engine.shuffle()
-        self.engine = engine
-        selected = nil
-        persist()
+        session.change { $0.shuffle() }
+        Sound.whoosh.play()
+        letGo()
     }
 
-    private func updateClock() {
-        if isClockRunning { startClock() }
-    }
+    // MARK: - The clock
 
-    private func startClock() {
-        guard clockTask == nil else { return }
-        clockTask = Task {
-            var last = ContinuousClock.now
-            var sinceSave: Duration = .zero
-            while isClockRunning, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                let now = ContinuousClock.now
-                let step = now - last
-                last = now
-                guard isClockRunning, var engine, !engine.isFinished else { continue }
-                engine.tick(Double(step.components.seconds) + Double(step.components.attoseconds) / 1e18)
-                self.engine = engine
-                sinceSave += step
-                if sinceSave > .seconds(5) || engine.isFinished {
-                    sinceSave = .zero
-                    persist()
-                }
-            }
-            clockTask = nil
-        }
-    }
-
-    /// Writes the current game, or clears the slot once it's finished.
-    func persist() {
-        guard let engine else { return }
-        if engine.isFinished {
-            store.delete(Self.gameID)
-        } else {
-            store.save(engine, for: Self.gameID)
+    /// Counts down for as long as the view's task runs; a paused session
+    /// ignores the ticks.
+    func runClock() async {
+        var last = ContinuousClock.now
+        var sinceSave = 0.0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
+            let now = ContinuousClock.now
+            let step = (now - last) / .seconds(1)
+            last = now
+            sinceSave += step
+            // A long gap means the app was asleep: that time is free.
+            guard step < 2, !session.isPaused else { continue }
+            session.change(saving: sinceSave > 5) { $0.tick(step) }
+            if sinceSave > 5 { sinceSave = 0 }
+            if engine?.isLost == true { letGo() }
         }
     }
 }

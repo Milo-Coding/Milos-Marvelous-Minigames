@@ -1,9 +1,13 @@
-import UIKit
+import CoreText
+import Foundation
 
 /// Turns an emoji into a pixel Picture with a few readable colors.
 enum EmojiPixelArt {
     /// Emoji that read well as pixel art.
-    static let subjects = ["🍎", "🐸", "🐙", "🌻", "🍉", "🐞", "🦊", "🐳", "🍄", "🐢", "🍓", "🐥", "🚀", "🌵", "🐝", "🍒", "🐟", "🦋", "🌈", "🐧"]
+    static let subjects = ["🍎", "🐸", "🍄", "🐞", "🍉", "🐥", "🌻", "🐳", "🍓", "🦊", "🌵", "🐙", "🍒", "🐢", "🚀", "🐝",
+                           "🐟", "🦋", "🌈", "🐧", "🍩", "🐷", "🎈", "🐨", "🍍", "🦉", "🎃", "🐬", "🍕", "🦁", "🌷", "🐘",
+                           "🧁", "🐼", "⛵️", "🦜", "🍔", "🐰", "🎁", "🐠", "🍭", "🦄", "🏰", "🐊", "🌮", "🐵", "🚂", "🦖",
+                           "🍦", "🐻", "🎡", "🦀", "🍇", "🐯", "🛸", "🦚", "🎂", "🐲", "🏝️", "🤖"]
 
     /// Bright, distinct colors the Picture is snapped to.
     static let basePalette: [AntArtEngine.RGB] = [
@@ -24,15 +28,11 @@ enum EmojiPixelArt {
         data.withUnsafeMutableBytes { buf in
             guard let ctx = CGContext(data: buf.baseAddress, width: px, height: px, bitsPerComponent: 8, bytesPerRow: px * 4,
                                       space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            UIGraphicsPushContext(ctx)
-            // Flip so text draws upright into the bitmap.
-            ctx.translateBy(x: 0, y: CGFloat(px))
-            ctx.scaleBy(x: 1, y: -1)
-            let font = UIFont.systemFont(ofSize: CGFloat(px) * 0.82)
-            let text = NSAttributedString(string: emoji, attributes: [.font: font])
-            let bounds = text.boundingRect(with: CGSize(width: px * 2, height: px * 2), options: .usesLineFragmentOrigin, context: nil)
-            text.draw(at: CGPoint(x: (CGFloat(px) - bounds.width) / 2, y: (CGFloat(px) - bounds.height) / 2))
-            UIGraphicsPopContext()
+            let font = CTFontCreateWithName("AppleColorEmoji" as CFString, CGFloat(px) * 0.82, nil)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.init(kCTFontAttributeName as String): font]))
+            let box = CTLineGetImageBounds(line, ctx)
+            ctx.textPosition = CGPoint(x: (CGFloat(px) - box.width) / 2 - box.minX, y: (CGFloat(px) - box.height) / 2 - box.minY)
+            CTLineDraw(line, ctx)
         }
 
         // Crop to the glyph's visible square so the Picture is centered and
@@ -88,14 +88,16 @@ enum EmojiPixelArt {
     }
 }
 
-extension AntArtEngine {
-    /// A new game on a random emoji Picture.
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        var rng = SeededGenerator(seed: seed)
-        let c = Config.of(difficulty)
-        let subject = EmojiPixelArt.subjects.randomElement(using: &rng)!
+extension AntArtEngine: LevelEngine {
+    /// What a level's Picture shows. Every subject comes up once before any
+    /// comes back, bigger and in more colors.
+    static func subject(_ level: Int) -> String { EmojiPixelArt.subjects[(level - 1) % EmojiPixelArt.subjects.count] }
+
+    init(level: Int) {
+        let c = Config.of(level)
+        let subject = Self.subject(level)
         let pic = EmojiPixelArt.picture(of: subject, size: c.size, maxColors: c.colors)
-        self.init(difficulty: difficulty, subject: subject, size: c.size, palette: pic.palette, target: pic.target,
-                  scramble: c.scramble, seed: rng.next())
+        self.init(level: level, config: c, subject: subject, palette: pic.palette, target: pic.target,
+                  seed: LevelCurve.seed(level, gameID: "antArt"))
     }
 }

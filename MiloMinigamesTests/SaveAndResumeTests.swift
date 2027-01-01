@@ -32,7 +32,7 @@ struct SaveStoreTests {
     }
 
     @Test func matchThreeResumesWithSameRandomFuture() throws {
-        var original = MatchThreeEngine(difficulty: .medium, seed: 21)
+        var original = MatchThreeEngine(level: 30, seed: 21)
         let data = try JSONEncoder().encode(original)
         var restored = try JSONDecoder().decode(MatchThreeEngine.self, from: data)
         #expect(restored == original)
@@ -130,21 +130,19 @@ struct SudokuPauseAndSaveTests {
 
 @MainActor
 struct MatchThreeSaveTests {
-    @Test func savesAfterMoveAndResumes() async throws {
+    @Test func swapIsSavedRightAway() throws {
         let store = tempStore()
-        let game = MatchThreeGame(store: store)
-        game.newGame(.standard(.easy))
-        #expect(!game.newGameNeedsConfirmation)
-        let move = try #require(game.engine?.legalMoves().first)
-        await game.swap(move.a, move.b)
-        let played = try #require(game.engine)
+        let levels = LevelStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let game = MatchThreeGame(store: store, levels: levels)
+        game.session.show(MatchThreeEngine(level: 1))
+        game.showBoard()
+        let move = try #require(game.session.engine?.legalMoves().first)
+        game.swap(move.a, move.b)
+        #expect(game.isAnimating)
 
-        let reopened = MatchThreeGame(store: store)
-        reopened.loadSave()
-        #expect(reopened.pendingSave == played)
-        #expect(reopened.newGameNeedsConfirmation)
-        reopened.resumeSave()
-        #expect(reopened.engine == played)
-        #expect(reopened.cells == played.board.map(Optional.some))
+        let reopened = MatchThreeGame(store: store, levels: levels)
+        reopened.session.load()
+        #expect(reopened.session.saved?.movesPlayed == 1)
+        #expect(reopened.session.saved == game.session.engine)
     }
 }
