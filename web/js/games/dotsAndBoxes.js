@@ -1,7 +1,9 @@
 // Dots and Boxes: take turns drawing a line; closing a box claims it and
 // moves again. Lines: horizontals first (row-major), then verticals.
-import { h, clear, segmented, haptic } from "../core/ui.js";
-import { twoPlayerGame } from "../core/twoplayer.js";
+import { h, clear, haptic } from "../core/ui.js";
+import { inkPath, pencilMark } from "../core/themes.js";
+import { LOOKS, PLAYER_HEX, twoPlayerGame } from "../core/twoplayer.js";
+import { optionCard, toyPicker } from "../core/rungame.js";
 import { prefs } from "../core/store.js";
 import { rpick, rnext } from "../core/rng.js";
 
@@ -163,57 +165,39 @@ export const engine = {
   create: () => create(STANDARD, STANDARD),
   apply, currentPlayer: (s) => s.currentPlayer, isFinished, winner,
   hasStarted: (s) => s.drawnBy.some((d) => d != null), ai,
+  /** A pencil stroke, or a pop for every box closed in a row. */
+  moveSound: (old, s) => (s.owners.filter((o) => o != null).length > old.owners.filter((o) => o != null).length ? "pop" + Math.min(6, score(s, old.currentPlayer)) : "tap"),
 };
 
 export default {
   mount(ctx) {
-    let useCustom = prefs.get("dotsAndBoxes.useCustom", false);
-    let rows = prefs.get("dotsAndBoxes.customRows", 6);
-    let cols = prefs.get("dotsAndBoxes.customCols", 5);
-    const size = () => useCustom ? [Math.min(Math.max(rows, MIN), MAX_ROWS), Math.min(Math.max(cols, MIN), MAX_COLS)] : [STANDARD, STANDARD];
-    let session;
-    const initial = (seat) => {
-      if (!session) return "";
-      const p = session.playerOfSeat(seat);
-      return session.vsComputer ? (p === 0 ? "Y" : "C") : String(p + 1);
-    };
-    session = twoPlayerGame(ctx, {
+    let drawnLast = null;
+    const SIZE = "dotsAndBoxes.useCustom";
+    const custom = (side, fallback, max) => Math.min(Math.max(prefs.get("dotsAndBoxes.custom" + side, fallback), MIN), max);
+    const size = () => (prefs.get(SIZE, false) ? [custom("Rows", 6, MAX_ROWS), custom("Cols", 5, MAX_COLS)] : [STANDARD, STANDARD]);
+    twoPlayerGame(ctx, {
       id: "dotsAndBoxes",
-      title: "Dots and Boxes",
+      look: LOOKS.paper,
       rules: "Take turns drawing a line between two dots. Close a box to claim it and go again. Most boxes wins.",
       engine,
-      drawTitle: "It's a Tie",
-      abandonMessage: "The boxes drawn so far will be lost.",
-      makeEngine: () => { const [r, c] = size(); return create(r, c); },
-      progress: (s) => `${s.rows}×${s.cols} · ${score(s, 0)}–${score(s, 1)}`,
-      marker: () => null,
-      chipContent: (seat, s) => h("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" } },
-        h("div", { style: { fontSize: "15px", fontWeight: 500 } }, session.nameOfSeat(seat)),
-        h("div.mono", { style: { fontSize: "28px", fontWeight: 700 } }, String(score(s, seat)))),
-      endExtra: (s) => h("div.mono", { style: { fontSize: "22px", color: "var(--text2)" } },
-        `${score(s, session.player1Seat)} – ${score(s, 1 - session.player1Seat)}`),
-      setupExtra: () => {
-        const body = h("div.body");
-        const draw = () => {
-          clear(body).append(h("div.row", segmented([{ value: false, label: `${STANDARD} × ${STANDARD}` }, { value: true, label: "Custom" }], useCustom,
-            (v) => { useCustom = v; prefs.set("dotsAndBoxes.useCustom", v); draw(); })));
-          if (useCustom) {
-            const [r, c] = size();
-            const stepper = (label, val, lo, hi, set) => h("div.row", h("span.grow", `${label}: ${val}`),
-              h("button.btn.small", { disabled: val <= lo, on: { click: () => { set(val - 1); draw(); } } }, "−"),
-              h("button.btn.small", { disabled: val >= hi, on: { click: () => { set(val + 1); draw(); } } }, "+"));
-            body.append(
-              stepper("Rows", r, MIN, MAX_ROWS, (v) => { rows = v; prefs.set("dotsAndBoxes.customRows", v); }),
-              stepper("Columns", c, MIN, MAX_COLS, (v) => { cols = v; prefs.set("dotsAndBoxes.customCols", v); }),
-              h("div.row", { style: { justifyContent: "center" } }, preview(r, c)));
-          }
+      makeEngine: () => create(...size()),
+      remake: (s) => create(s.rows, s.cols),
+      progress: (s) => `${s.rows}×${s.cols} · ${s.owners.filter((o) => o != null).length} of ${s.owners.length} boxes closed`,
+      score,
+      marker: (seat, player) => h("span", { style: { display: "flex" }, html: `<svg width="26" height="26">${pencilMark(player, 0, 0, 26, PLAYER_HEX[player])}</svg>` }),
+      options: (redraw) => {
+        const [r, c] = size();
+        const stepper = (label, key, val, max) => {
+          const button = (by, sign) => h("button.round", { "aria-label": `${by > 0 ? "More" : "Fewer"} ${label.toLowerCase()}`, disabled: val + by < MIN || val + by > max, on: { click: () => { prefs.set("dotsAndBoxes.custom" + key, val + by); redraw(); } } }, sign);
+          return h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } }, h("span", { style: { flex: 1 } }, `${label}: ${val}`), button(-1, "−"), button(1, "+"));
         };
-        draw();
-        return h("div.section", h("div.header", "Board"), body);
+        return optionCard("Board", null, toyPicker(SIZE, [{ value: false, label: `${STANDARD} × ${STANDARD}` }, { value: true, label: "Custom" }], false, LOOKS.paper.tint, redraw),
+          prefs.get(SIZE, false) && h("div", { style: { display: "flex", gap: "16px", alignItems: "center" } },
+            h("div", { style: { flex: 1, display: "flex", flexDirection: "column", gap: "8px" } }, stepper("Rows", "Rows", r, MAX_ROWS), stepper("Columns", "Cols", c, MAX_COLS)), preview(r, c)));
       },
       renderBoard(board, session, s) {
         const margin = 0.3;
-        const maxW = Math.min(window.innerWidth, 560) - 32, maxH = window.innerHeight - 280;
+        const maxW = Math.min(window.innerWidth, 560) - 32, maxH = window.innerHeight - 220;
         const u = Math.min(maxW / (s.cols + 2 * margin), maxH / (s.rows + 2 * margin));
         const m = u * margin;
         const W = s.cols * u + 2 * m, H = s.rows * u + 2 * m;
@@ -224,20 +208,21 @@ export default {
           if (o == null) return;
           const r = Math.floor(box / s.cols), c = box % s.cols;
           const [x, y] = pt(r, c);
-          const col = session.hexOfSeat(o);
-          svg += `<rect x="${x}" y="${y}" width="${u}" height="${u}" fill="${col}" fill-opacity=".3"/>`;
-          svg += `<text x="${x + u / 2}" y="${y + u / 2}" fill="${col}" font-size="${u * 0.4}" font-weight="700" text-anchor="middle" dominant-baseline="central" font-family="ui-rounded, system-ui">${initial(o)}</text>`;
+          svg += pencilMark(session.playerOfSeat(o), x, y, u, session.hexOfSeat(o));
         });
         s.drawnBy.forEach((o, line) => {
           const p = position(s, line);
           const [x, y] = pt(p.row, p.col);
-          const last = s.lastMove === line;
-          const t = u * (last ? 0.11 : 0.08), len = u * 0.84;
-          const cx = p.horizontal ? x + u / 2 : x, cy = p.horizontal ? y : y + u / 2;
-          const w = p.horizontal ? len : t, hh = p.horizontal ? t : len;
-          const col = o == null ? "rgba(128,128,128,.18)" : session.hexOfSeat(o);
-          svg += `<rect x="${cx - w / 2}" y="${cy - hh / 2}" width="${w}" height="${hh}" rx="${t / 2}" fill="${col}" ${last && o != null ? `style="filter:drop-shadow(0 0 5px ${col})"` : ""}/>`;
+          const last = s.lastMove === line, [x2, y2] = p.horizontal ? [x + u, y] : [x, y + u];
+          if (o == null) {
+            const a = u * 0.25;
+            svg += p.horizontal ? `<path d="M${x + a} ${y}H${x2 - a}" class="open"/>` : `<path d="M${x} ${y + a}V${y2 - a}" class="open"/>`;
+            return;
+          }
+          const isNew = last && drawnLast !== line, w = u * (last ? 0.13 : 0.09);
+          svg += `<path d="${inkPath(x, y, x2, y2, line, w * 0.3)}" fill="none" stroke="${session.hexOfSeat(o)}" stroke-width="${w}" stroke-linecap="round" ${isNew ? `class="strike quick" pathLength="1"` : ""}/>`;
         });
+        drawnLast = s.lastMove;
         let dots = "";
         for (let r = 0; r <= s.rows; r++) for (let c = 0; c <= s.cols; c++) {
           const [x, y] = pt(r, c);
@@ -261,12 +246,11 @@ export default {
         clear(board).append(wrap);
       },
     });
-    session.again = (s) => () => create(s.rows, s.cols);
   },
 };
 
 function preview(rows, cols) {
-  const W = 140, H = 160, d = 5;
+  const W = 90, H = 110, d = 5;
   const step = Math.min((W - d) / cols, (H - d) / rows);
   const ox = (W - step * cols) / 2, oy = (H - step * rows) / 2;
   let g = "", dots = "";

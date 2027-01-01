@@ -62,6 +62,34 @@ export const bests = {
   },
 };
 
+/** Wins, losses and draws against the computer, one record per AI Level. */
+export const records = {
+  get(gameID, level) { return get(`${gameID}.record.${level}`) ?? { won: 0, lost: 0, drawn: 0 }; },
+  /** outcome is "won", "lost" or "drawn". */
+  add(gameID, level, outcome) {
+    const r = this.get(gameID, level);
+    r[outcome]++;
+    set(`${gameID}.record.${level}`, r);
+  },
+  /** "3 won · 5 lost", plus draws once there are any; null before any game. */
+  text(gameID, level) {
+    const r = this.get(gameID, level);
+    return r.won + r.lost + r.drawn ? `${r.won} won · ${r.lost} lost${r.drawn ? ` · ${r.drawn} drawn` : ""}` : null;
+  },
+};
+
+/** The shortest time, in seconds, for games played against the clock. */
+export const times = {
+  fastest(gameID, key = "run") { return get(`${gameID}.fastest.${key}`); },
+  /** Returns true when the time beats the old one. */
+  record(seconds, gameID, key = "run") {
+    const old = this.fastest(gameID, key);
+    if (old != null && old <= seconds) return false;
+    set(`${gameID}.fastest.${key}`, seconds);
+    return true;
+  },
+};
+
 /** Remembered settings (difficulty, opponent…), like @AppStorage. */
 export const prefs = {
   get(key, fallback) { const v = get("pref." + key); return v == null ? fallback : v; },
@@ -73,7 +101,7 @@ export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 row", "2 rows". */
 export const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
-/** "4:05" for a countdown. */
+/** "4:05". */
 export function clockText(seconds) {
   const s = Math.ceil(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;

@@ -1,6 +1,7 @@
 // Tic Tac Toe on a 3x3 grid. Cells are indexed row-major; seat 0 plays X and moves first.
 import { h, clear, haptic } from "../core/ui.js";
-import { twoPlayerGame } from "../core/twoplayer.js";
+import { groove, woodSlab } from "../core/themes.js";
+import { LOOKS, PLAYER_HEX, twoPlayerGame } from "../core/twoplayer.js";
 import { rpick } from "../core/rng.js";
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
@@ -49,11 +50,11 @@ export const engine = {
   ai,
 };
 
-function mark(seat, color, size = "100%") {
-  const svg = seat === 0
-    ? `<svg viewBox="0 0 10 10" width="${size}" height="${size}"><path d="M2 2L8 8M8 2L2 8" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/></svg>`
-    : `<svg viewBox="0 0 10 10" width="${size}" height="${size}"><circle cx="5" cy="5" r="3.3" fill="none" stroke="${color}" stroke-width="1.4"/></svg>`;
-  return h("span", { html: svg, style: { display: "flex", width: "100%", height: "100%" } });
+/** X for seat 0, O for seat 1, painted thick like a wooden toy. */
+function mark(seat, color) {
+  const d = seat === 0 ? "M1.9 1.9L8.1 8.1M8.1 1.9L1.9 8.1" : "M5 1.5a3.5 3.5 0 1 0 .001 0";
+  return h("span", { html: `<svg viewBox="0 0 10 10" width="100%" height="100%" fill="none" stroke-linecap="round"><g stroke="${color}" stroke-width="2.3"><path d="${d}" transform="translate(0 .6)" style="stroke:color-mix(in srgb, ${color}, black 55%)"/><path d="${d}"/></g><path d="${d}" transform="translate(-.2 -.6)" stroke="#fff" stroke-opacity=".35" stroke-width=".5"/></svg>`,
+    style: { display: "flex", width: "100%", height: "100%" } });
 }
 
 export default {
@@ -61,26 +62,26 @@ export default {
     let lastSeen = null;
     twoPlayerGame(ctx, {
       id: "ticTacToe",
-      title: "Tic Tac Toe",
-      rules: "Take turns marking a square. X goes first. Three in a row — across, down, or diagonal — wins.",
+      look: LOOKS.wood,
+      rules: "Take turns marking a square. X goes first. Three in a row wins: across, down or diagonal.",
       engine,
       progress: (s) => `Move ${s.cells.filter((c) => c != null).length + 1}`,
-      marker: (seat, color) => mark(seat, color),
+      marker: (seat, player) => mark(seat, PLAYER_HEX[player]),
       renderBoard(board, session, s) {
         const side = Math.min(window.innerWidth - 32, 500, window.innerHeight - 260);
         const cell = side / 3;
-        const wrap = h("div", { style: { position: "relative", width: side + "px", height: side + "px" } });
+        const wrap = woodSlab(side, side);
         for (let i = 0; i < 9; i++) {
           const seat = s.cells[i];
           const el = h("button", {
             "aria-label": `Row ${Math.floor(i / 3) + 1}, column ${i % 3 + 1}, ${seat == null ? "empty" : seat === 0 ? "X" : "O"}`,
             style: {
               position: "absolute", left: (i % 3) * cell + "px", top: Math.floor(i / 3) * cell + "px",
-              width: cell + "px", height: cell + "px", border: 0, background: "none", padding: cell * 0.22 + "px",
+              width: cell + "px", height: cell + "px", border: 0, background: "none", padding: cell * 0.18 + "px",
               cursor: seat == null && session.canHumanMove ? "pointer" : "default",
             },
             on: { click: () => { if (seat == null && session.play(i)) haptic(); } },
-          }, seat != null && mark(seat, session.colorOfSeat(seat)));
+          }, seat != null && mark(seat, session.hexOfSeat(seat)));
           if (seat != null && i === s.lastMove && lastSeen !== s.lastMove) {
             el.firstChild.animate([{ transform: "scale(.3)", opacity: 0 }, { transform: "scale(1.1)" }, { transform: "scale(1)", opacity: 1 }], { duration: 250 });
           }
@@ -89,21 +90,14 @@ export default {
         lastSeen = s.lastMove;
         const line = winningLine(s);
         const c = (i) => [(i % 3 + 0.5) * cell, (Math.floor(i / 3) + 0.5) * cell];
-        let lines = "";
-        for (let i = 1; i <= 2; i++) {
-          lines += `<line x1="${i * cell}" y1="${cell * 0.08}" x2="${i * cell}" y2="${side - cell * 0.08}"/>`;
-          lines += `<line y1="${i * cell}" x1="${cell * 0.08}" y2="${i * cell}" x2="${side - cell * 0.08}"/>`;
-        }
-        let strike = "";
+        const m = cell * 0.14;
+        let lines = "", strike = "";
+        for (let i = 1; i <= 2; i++) lines += `M${i * cell} ${m}V${side - m}M${m} ${i * cell}H${side - m}`;
         if (line) {
-          const [x1, y1] = c(line[0]), [x2, y2] = c(line[2]);
-          const col = session.hexOfSeat(winner(s));
-          strike = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="8" stroke-linecap="round" style="filter:drop-shadow(0 0 6px ${col})"/>`;
+          const [x1, y1] = c(line[0]), [x2, y2] = c(line[2]), d = `M${x1} ${y1}L${x2} ${y2}`;
+          strike = `<g fill="none" stroke-linecap="round"><path class="strike" pathLength="1" d="${d}" stroke="#000" stroke-opacity=".35" stroke-width="14"/><path class="strike" pathLength="1" d="${d}" stroke="#fff" stroke-width="9"/></g>`;
         }
-        wrap.append(h("div", {
-          style: { position: "absolute", inset: 0, pointerEvents: "none" },
-          html: `<svg width="${side}" height="${side}"><g stroke="rgba(128,128,128,.5)" stroke-width="5" stroke-linecap="round">${lines}</g>${strike}</svg>`,
-        }));
+        wrap.append(h("div", { style: { position: "absolute", inset: 0, pointerEvents: "none" }, html: `<svg width="${side}" height="${side}">${groove(lines, 9)}${strike}</svg>` }));
         clear(board).append(wrap);
       },
     });

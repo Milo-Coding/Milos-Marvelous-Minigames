@@ -1,14 +1,22 @@
-// Word Guess: find the hidden word in 6 tries. Easy 4 letters, Medium 5, Hard 6.
-import { pauseAction, isMenuOpen } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, haptic, overlayCard } from "../core/ui.js";
-import { saves, prefs, cap, DIFFICULTIES } from "../core/store.js";
+// Word Guess: find the hidden word in 6 tries. The player picks 4, 5 or 6 letters.
+import { pauseAction, isMenuOpen, toyButton } from "../core/menus.js";
+import { h, clear, haptic } from "../core/ui.js";
+import { saves, prefs, plural } from "../core/store.js";
+import { optionCard, sceneView, startView, toyPicker } from "../core/rungame.js";
+import { INK_FONT, paperScene } from "../core/themes.js";
+import { sound } from "../core/sound.js";
 
 const ID = "wordGuess", MAX = 6;
 const TINT = "rgb(92,163,92)";
-const MARK_COLOR = { correct: TINT, present: "rgb(214,173,51)", absent: "rgb(122,122,122)" };
 const RANK = { absent: 0, present: 1, correct: 2 };
-const LENGTH = { easy: 4, medium: 5, hard: 6 };
-const RULES = "Find the hidden word in 6 tries. Each guess must be a real word. Green letters are in the right spot, yellow letters are in the word but in another spot, and gray letters aren't in the word. Easy words have 4 letters, Medium 5 and Hard 6.";
+const LENGTHS = [4, 5, 6];
+const RULES = `Find the hidden word in 6 tries. Each guess must be a real word, and its letters are marked:
+
+• Green square: the right letter in the right spot.
+• Yellow circle: in the word, but in another spot.
+• Crossed out in gray: not in the word.
+
+Pick 4, 5 or 6 letters. Each length counts its own wins in a row.`;
 
 let wordsPromise = null;
 function loadWords() {
@@ -32,50 +40,50 @@ export function marks(guess, answer) {
 const isWon = (e) => e.guesses.at(-1) === e.answer;
 const isOver = (e) => isWon(e) || e.guesses.length >= MAX;
 
-// Stats per difficulty: played, won, Win Run, longest Win Run.
-const statsKey = (d) => `${ID}.stats.${d}`;
-const getStats = (d) => prefs.get(statsKey(d), { played: 0, won: 0, winRun: 0, longestWinRun: 0 });
-function recordStats(won, d) {
-  const s = getStats(d);
+// Stats per length: played, won, Win Run, longest Win Run, and wins by tries.
+// The names go back to when the lengths were called difficulties.
+const statsKey = (n) => `${ID}.stats.${{ 4: "easy", 5: "medium", 6: "hard" }[n]}`;
+export const getStats = (n) => ({ played: 0, won: 0, winRun: 0, longestWinRun: 0, tries: Array(MAX).fill(0), ...prefs.get(statsKey(n), {}) });
+/** Adds a game, won in some number of tries or lost (null). */
+function recordStats(wonIn, n) {
+  const s = getStats(n);
   s.played++;
-  if (won) { s.won++; s.winRun++; s.longestWinRun = Math.max(s.longestWinRun, s.winRun); } else s.winRun = 0;
-  prefs.set(statsKey(d), s);
+  if (wonIn) { s.won++; s.tries[wonIn - 1]++; s.winRun++; s.longestWinRun = Math.max(s.longestWinRun, s.winRun); } else s.winRun = 0;
+  prefs.set(statsKey(n), s);
   return s;
 }
 const winPercent = (s) => (s.played ? Math.round((s.won / s.played) * 100) : 0);
-const statsLine = () => "Win Run — " + DIFFICULTIES.map((d) => { const s = getStats(d); return `${cap(d)} ${s.winRun} (best ${s.longestWinRun})`; }).join(" · ");
 
 export default {
   mount(ctx) {
     const root = ctx.root;
-    let engine = null, pending = saves.load(ID), words = null, message = null, msgTimer = null, finalStats = null, shakeRow = false;
+    let engine = null, words = null, message = null, msgTimer = null, resultTimer = 0, shakeRow = false, turning = -1;
     const persist = () => { if (!engine) return; if (isOver(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    ctx.onCleanup(() => { persist(); document.removeEventListener("keydown", onKey); clearTimeout(msgTimer); });
+    ctx.onCleanup(() => { persist(); document.removeEventListener("keydown", onKey); clearTimeout(msgTimer); clearTimeout(resultTimer); });
 
     function setup() {
       ctx.setActions([]);
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES + "\n\n" + statsLine(),
-        savedSummary: pending && `${cap(pending.difficulty)} · ${pending.answer.length} letters · Guess ${pending.guesses.length + 1} of ${MAX}`,
-        startNeedsConfirmation: !!pending && pending.guesses.length > 0,
-        onResume: () => start(pending),
-        onStart: newGame,
-      });
+      const saved = saves.load(ID), n = prefs.get(ID + ".length", 5), s = getStats(n);
+      startView(root, { id: ID, tint: TINT, rules: RULES, scene: sceneView(paperScene),
+        saved: saved && `${saved.answer.length} letters · Guess ${saved.guesses.length + 1} of ${MAX}`, onResume: () => start(saved), onPlay: () => newGame(n),
+        options: optionCard("Letters", s.played ? `${s.won} of ${s.played} won · Win Run ${s.winRun} · Longest ${s.longestWinRun}` : `No ${n}-letter words played yet.`,
+          toyPicker(ID + ".length", LENGTHS.map((v) => ({ value: v, label: String(v) })), 5, TINT, setup)) });
     }
-    async function newGame(d) {
+    async function newGame(n) {
       words = await loadWords();
-      const pool = words.answers[LENGTH[d]] ?? ["word"];
-      start({ difficulty: d, answer: pool[Math.floor(Math.random() * pool.length)], guesses: [], current: "" });
+      if (!root.isConnected) return;
+      const pool = words.answers[n] ?? ["word"];
+      start({ answer: pool[Math.floor(Math.random() * pool.length)], guesses: [], current: "" });
     }
-    function start(e) { pending = null; message = null; finalStats = isOver(e) ? getStats(e.difficulty) : null; engine = e; persist(); render(); loadWords().then((w) => { words = w; }); }
+    function start(e) { message = null; turning = -1; engine = e; persist(); render(); loadWords().then((w) => { words = w; }); }
 
     function type(ch) {
       if (!engine || isOver(engine) || engine.current.length >= engine.answer.length || !/^[a-z]$/.test(ch)) return;
-      engine.current += ch; persist(); render();
+      engine.current += ch; sound.play("tap"); persist(); render();
     }
     function del() { if (!engine || isOver(engine) || !engine.current) return; engine.current = engine.current.slice(0, -1); persist(); render(); }
     function reject(text) {
-      message = text; shakeRow = true; haptic([20, 40, 20]);
+      message = text; shakeRow = true; haptic([20, 40, 20]); sound.play("bump");
       clearTimeout(msgTimer);
       msgTimer = setTimeout(() => { message = null; render(); }, 1400);
       render();
@@ -87,7 +95,14 @@ export default {
       if (engine.current !== engine.answer && !words.allowed.has(engine.current)) return reject("Not in word list");
       engine.guesses.push(engine.current);
       engine.current = "";
-      if (isOver(engine)) finalStats = recordStats(isWon(engine), engine.difficulty);
+      // The row turns over tile by tile, and the result waits for it.
+      turning = engine.guesses.length - 1;
+      const L = engine.answer.length;
+      marks(engine.guesses.at(-1), engine.answer).forEach((m, i) => { if (m !== "absent") setTimeout(() => sound.pop(m === "correct" ? i + 2 : 1), i * 150 + 150); });
+      if (isOver(engine)) {
+        const e = engine, stats = recordStats(isWon(e) ? e.guesses.length : null, L);
+        resultTimer = setTimeout(() => { if (engine === e) endCard(e, stats); }, 900 + 150 * L);
+      }
       haptic(isWon(engine) ? [30, 50, 30] : 10);
       persist(); render();
     }
@@ -104,12 +119,8 @@ export default {
 
     function playing() {
       const e = engine, L = e.answer.length;
-      ctx.setActions([!isOver(e) && pauseAction({
-        tint: "var(--green)", canPause: () => !!engine && !isOver(engine), summary: () => `Guess ${e.guesses.length + 1} of ${MAX}`, rules: RULES, onRestart: () => { newGame(e.difficulty); }, restartLosesRun: true,
-      }), { label: "New Game", onClick: async () => {
-        if (e.guesses.length && !isOver(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-        saves.delete(ID); engine = null; render();
-      } }].filter(Boolean));
+      ctx.setActions(isOver(e) ? [] : [pauseAction({ tint: TINT, canPause: () => !!engine && !isOver(engine), summary: () => `Guess ${e.guesses.length + 1} of ${MAX}`, rules: RULES,
+        onRestart: () => newGame(L), restartLosesRun: e.guesses.length > 0 })]);
       const W = Math.min(window.innerWidth - 32, 420);
       const tile = Math.min(62, (W - (L - 1) * 6) / L, (window.innerHeight - 380) / MAX - 6);
       const grid = h("div", { style: { display: "flex", flexDirection: "column", gap: "6px", alignItems: "center" } });
@@ -119,12 +130,13 @@ export default {
         const row = h("div", { style: { display: "flex", gap: "6px" } });
         for (let i = 0; i < L; i++) {
           const ch = word[i] ?? "";
-          row.append(h("div", { style: {
-            width: tile + "px", height: tile + "px", display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: tile * 0.5 + "px", fontWeight: 800, textTransform: "uppercase", borderRadius: "6px",
-            background: m ? MARK_COLOR[m[i]] : "transparent", color: m ? "#fff" : "var(--text)",
-            border: m ? "none" : `2px solid ${ch ? "var(--text2)" : "rgba(120,120,128,.35)"}`, boxSizing: "border-box",
-          } }, ch));
+          const el = h("div.tile" + (m ? "." + m[i] : ch ? ".typed" : ""), { style: { width: tile + "px", height: tile + "px", fontSize: tile * 0.56 + "px", fontFamily: INK_FONT } }, h("span", ch));
+          if (r === turning) {
+            // Blank until it's edge-on, then marked.
+            const plain = { background: "var(--paper)", color: "var(--ink)", borderRadius: "7px" };
+            el.animate([{ transform: "rotateX(0)", ...plain }, { transform: "rotateX(90deg)", ...plain, offset: 0.5 }, { transform: "rotateX(90deg)", offset: 0.5 }, { transform: "rotateX(0)" }], { duration: 300, delay: i * 150, fill: "backwards" });
+          }
+          row.append(el);
         }
         if (r === e.guesses.length && shakeRow) {
           row.animate([{ transform: "translateX(0)" }, { transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "translateX(-6px)" }, { transform: "translateX(0)" }], { duration: 350 });
@@ -132,42 +144,39 @@ export default {
         grid.append(row);
       }
       shakeRow = false;
+      turning = -1;
       // Keyboard
       const best = {};
       for (const g of e.guesses) marks(g, e.answer).forEach((mk, i) => { const c = g[i]; if (!best[c] || RANK[mk] > RANK[best[c]]) best[c] = mk; });
       const gap = 5, key = Math.min(44, (Math.min(window.innerWidth - 16, 520) - 9 * gap) / 10);
       const kb = h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "center", touchAction: "manipulation" } });
-      const btn = (label, w, onClick, bg, aria) => h("button", { "aria-label": aria ?? label, style: {
-        width: w + "px", height: key * 1.3 + "px", border: "none", borderRadius: "6px", fontWeight: 700, fontSize: label.length > 1 ? "13px" : "17px",
-        textTransform: "uppercase", background: bg ?? "rgba(120,120,128,.3)", color: bg ? "#fff" : "var(--text)", cursor: "pointer", padding: 0,
-      }, on: { click: onClick } }, label);
+      const btn = (label, w, onClick, mark, aria) => h("button.key" + (mark ? "." + mark : ""), { "aria-label": aria ?? label, style: { width: w + "px", height: key * 1.35 + "px", fontSize: label.length > 1 ? "13px" : "18px" }, on: { click: onClick } }, label);
       ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach((letters, r) => {
         const row = h("div", { style: { display: "flex", gap: gap + "px" } });
         if (r === 2) row.append(btn("Enter", key * 1.5 + gap / 2, submit, null, "Enter guess"));
-        for (const c of letters) row.append(btn(c, key, () => type(c), best[c] && MARK_COLOR[best[c]]));
+        for (const c of letters) row.append(btn(c, key, () => type(c), best[c]));
         if (r === 2) row.append(btn("⌫", key * 1.5 + gap / 2, del, null, "Delete letter"));
         kb.append(row);
       });
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", alignItems: "center", position: "relative" } },
-        h("div", { style: { color: "var(--text2)", fontSize: "14px" } }, `${cap(e.difficulty)} · ${L} letters`),
+      clear(root).append(sceneView(paperScene), h("div", { style: { display: "flex", flexDirection: "column", gap: "24px", alignItems: "center", position: "relative", paddingTop: "12px" } },
         grid,
-        message && h("div", { style: { whiteSpace: "nowrap", position: "absolute", top: "40px", left: "50%", transform: "translateX(-50%)", background: "var(--text)", color: "var(--bg)", padding: "8px 14px", borderRadius: "10px", fontWeight: 700, zIndex: 5 } }, message),
+        message && h("div", { style: { whiteSpace: "nowrap", position: "absolute", top: "40px", left: "50%", transform: "translateX(-50%)", background: "var(--print)", color: "var(--paper)", padding: "4px 16px", borderRadius: "10px", font: `700 19px ${INK_FONT}`, zIndex: 5 } }, message),
         kb));
-      if (isOver(e)) {
-        const s = finalStats ?? getStats(e.difficulty);
-        const statBox = (label, v) => h("div", { style: { textAlign: "center", minWidth: "56px" } }, h("div.mono", { style: { fontSize: "24px", fontWeight: 800 } }, String(v)), h("div", { style: { fontSize: "11px", color: "var(--text2)" } }, label));
-        overlayCard(root,
-          h("h2", isWon(e) ? "You got it!" : "Out of tries"),
-          isWon(e) ? h("p", e.guesses.length === 1 ? "In 1 try" : `In ${e.guesses.length} tries`)
-            : h("div", { style: { textAlign: "center" } }, h("p", { style: { margin: 0 } }, "The word was"), h("div", { style: { fontSize: "34px", fontWeight: 900, color: TINT } }, e.answer.toUpperCase())),
-          h("div", { style: { display: "flex", gap: "12px" } }, statBox("Played", s.played), statBox("Win %", winPercent(s)), statBox("Win Run", s.winRun), statBox("Longest", s.longestWinRun)),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: async () => {
-            words ??= await loadWords();
-            const pool = words.answers[LENGTH[e.difficulty]];
-            start({ difficulty: e.difficulty, answer: pool[Math.floor(Math.random() * pool.length)], guesses: [], current: "" });
-          } } }, "Play Again"),
-          h("button.btn", { on: { click: () => ctx.back() } }, "Back to Library")).classList.add("clear");
-      }
+    }
+
+    function endCard(e, s) {
+      const close = () => { removeEventListener("hashchange", close); ov.remove(); };
+      const won = isWon(e), tries = e.guesses.length, most = Math.max(1, ...s.tries);
+      const stat = (label, v) => h("div", { style: { flex: 1, textAlign: "center" } }, h("div.mono", { style: { fontSize: "22px", fontWeight: 800 } }, String(v)), h("small", label));
+      const ov = h("div.overlay", h("div.toycard", h("h2", won ? "You Got It!" : "Out of Tries"), h("p", won ? `In ${plural(tries, "try", "tries")}` : "The word was"),
+        !won && h("div", { style: { font: `700 32px ${INK_FONT}`, color: TINT } }, e.answer.toUpperCase()),
+        h("div", { style: { display: "flex", alignSelf: "stretch" } }, stat("Played", s.played), stat("Win %", winPercent(s)), stat("Win Run", s.winRun), stat("Longest", s.longestWinRun)),
+        h("div.tries", s.tries.map((n, i) => h("div", { "aria-label": `${plural(n, "win")} in ${plural(i + 1, "try", "tries")}` }, String(i + 1),
+          h("span", h("i" + (won && i + 1 === tries ? ".on" : ""), { style: { width: `max(22px, ${(n / most) * 100}%)` } }, String(n)))))),
+        toyButton("+ New Word", () => { close(); newGame(e.answer.length); }, { kind: "main", tint: TINT }), toyButton("⌂ Done", () => { close(); engine = null; render(); })));
+      addEventListener("hashchange", close);
+      root.append(ov);
+      sound.play(won ? "win" : "lose");
     }
 
     function render() { if (engine) playing(); else setup(); }

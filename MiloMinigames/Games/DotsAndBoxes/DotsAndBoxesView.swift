@@ -1,252 +1,79 @@
 import SwiftUI
 
 struct DotsAndBoxesView: View {
-    @State private var game = DotsAndBoxesGame()
-    @State private var useCustomSize = false
+    static let gameID = "dotsAndBoxes"
+    private typealias Engine = DotsAndBoxesEngine
+
+    @AppStorage("dotsAndBoxes.useCustomSize") private var useCustomSize = false
     @AppStorage("dotsAndBoxes.customRows") private var customRows = 6
     @AppStorage("dotsAndBoxes.customCols") private var customCols = 5
-    @State private var vsComputer = true
-    @State private var level: DotsAndBoxesAILevel = .medium
-    @AppStorage("dotsAndBoxes.firstMove") private var firstMove: FirstMove = .first
-    @AppStorage("dotsAndBoxes.flipBoard") private var flipEachTurn = false
-    @State private var isPaused = false
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
-
-    /// The color of whoever sits in `seat`: blue for Player 1 / You.
-    static func color(ofSeat seat: Int, in game: DotsAndBoxesGame) -> Color {
-        PlayerColors.of(player: game.player(ofSeat: seat))
-    }
-
-    static let rules = "Take turns drawing a line between two dots. Close a box to claim it and go again. Most boxes wins."
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                setup
-            }
-        }
-        .navigationTitle("Dots and Boxes")
-        .navigationBarTitleDisplayMode(.inline)
-        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } ?? false, tint: .blue,
-                   summary: game.engine.map { "\($0.score(of: game.player1Seat)) – \($0.score(of: 1 - game.player1Seat))" } ?? "",
-                   rules: Self.rules, onRestart: restart, restartLosesRun: true)
-        .toolbar {
-            if game.engine != nil {
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: Binding(
-            get: { confirmAbandon && game.engine != nil }, set: { confirmAbandon = $0 }
-        ), titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        } message: {
-            Text("The boxes drawn so far will be lost.")
-        }
-        .sensoryFeedback(.selection, trigger: game.engine?.lastMove)
-        .onAppear { game.loadSave() }
-        .onDisappear { game.persist() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { game.persist() }
-        }
-    }
-
-    // MARK: - Setup
-
-    private var opponent: DotsAndBoxesOpponent { vsComputer ? .computer(level) : .friend }
-
-    /// Keeps a stored size inside `range` even if the stepper overshoots.
-    private func clamped(_ value: Binding<Int>, to range: ClosedRange<Int>) -> Binding<Int> {
-        Binding(
-            get: { min(max(value.wrappedValue, range.lowerBound), range.upperBound) },
-            set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }
+        TwoPlayerGameView(
+            title: "Dots and Boxes",
+            rules: "Take turns drawing a line between two dots. Close a box to claim it and go again. Most boxes wins.",
+            look: .paper,
+            session: TwoPlayerSession<DotsAndBoxesEngine>(gameID: Self.gameID) { engine, level, seed in
+                DotsAndBoxesAI(level: level, seed: seed).move(in: engine)
+            },
+            makeEngine: { useCustomSize ? Engine(rows: rows.wrappedValue, cols: cols.wrappedValue) : Engine(rows: Engine.standardSize, cols: Engine.standardSize) },
+            remake: { Engine(rows: $0.rows, cols: $0.cols) },
+            progress: { "\($0.rows)×\($0.cols) · \($0.owners.count { $0 != nil }) of \(plural($0.owners.count, "box", "boxes")) closed" },
+            score: { $0.score(of: $1) },
+            marker: { _, player in PencilMark(player: player) },
+            options: { sizeCard },
+            board: { session, engine in DotsAndBoxesBoardView(session: session, engine: engine) }
         )
+        .sensoryFeedback(.selection, trigger: useCustomSize)
     }
 
-    /// Custom sizes are clamped in case stored values predate a limit change.
-    private var chosenSize: (rows: Int, cols: Int) {
-        guard useCustomSize else { return (DotsAndBoxesGame.standardSize, DotsAndBoxesGame.standardSize) }
-        return (min(max(customRows, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxRows),
-                min(max(customCols, DotsAndBoxesGame.minSize), DotsAndBoxesEngine.maxCols))
+    // Stored sizes are kept inside the limits, in case they predate a change.
+    private var rows: Binding<Int> { clamped($customRows, Engine.minSize...Engine.maxRows) }
+    private var cols: Binding<Int> { clamped($customCols, Engine.minSize...Engine.maxCols) }
+
+    private func clamped(_ value: Binding<Int>, _ range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(get: { min(max(value.wrappedValue, range.lowerBound), range.upperBound) },
+                set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) })
     }
 
-    /// A new game with the same settings.
-    private func restart() {
-        guard let engine = game.engine else { return }
-        game.newGame(rows: engine.rows, cols: engine.cols, opponent: game.opponent, firstMove: game.firstMove)
-    }
-
-    private var setup: some View {
-        Form {
-            if let save = game.pendingSave {
-                Section {
-                    Button {
-                        game.resumeSave()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label("Resume", systemImage: "play.fill").font(.headline)
-                            Text(summary(of: save)).font(.caption).foregroundStyle(.secondary)
-                        }
+    private var sizeCard: some View {
+        OptionCard(title: "Board") {
+            ToyPicker(options: [(false, "\(Engine.standardSize) × \(Engine.standardSize)"), (true, "Custom")], selection: $useCustomSize, tint: TableLook.paper.tint)
+            if useCustomSize {
+                HStack(spacing: 16) {
+                    VStack {
+                        Stepper("Rows: \(rows.wrappedValue)", value: rows, in: Engine.minSize...Engine.maxRows)
+                        Stepper("Columns: \(cols.wrappedValue)", value: cols, in: Engine.minSize...Engine.maxCols)
                     }
+                    BoardSizePreview(rows: rows.wrappedValue, cols: cols.wrappedValue).accessibilityHidden(true)
                 }
-            }
-            Section("Opponent") {
-                Picker("Opponent", selection: $vsComputer) {
-                    Text("Computer").tag(true)
-                    Text("2 Players").tag(false)
-                }
-                .pickerStyle(.segmented)
-                if vsComputer {
-                    Picker("Difficulty", selection: $level) {
-                        ForEach(DotsAndBoxesAILevel.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                } else {
-                    FlipBoardToggle(isOn: $flipEachTurn)
-                }
-            }
-            FirstMoveSection(firstMove: $firstMove, vsComputer: vsComputer)
-            Section("Board") {
-                Picker("Size", selection: $useCustomSize) {
-                    Text("\(DotsAndBoxesGame.standardSize) × \(DotsAndBoxesGame.standardSize)").tag(false)
-                    Text("Custom").tag(true)
-                }
-                .pickerStyle(.segmented)
-                if useCustomSize {
-                    Stepper("Rows: \(chosenSize.rows)",
-                            value: clamped($customRows, to: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxRows),
-                            in: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxRows)
-                    Stepper("Columns: \(chosenSize.cols)",
-                            value: clamped($customCols, to: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxCols),
-                            in: DotsAndBoxesGame.minSize...DotsAndBoxesEngine.maxCols)
-                    BoardSizePreview(rows: chosenSize.rows, cols: chosenSize.cols)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .accessibilityHidden(true)
-                }
-            }
-            Section {
-                Button {
-                    if game.newGameNeedsConfirmation {
-                        confirmAbandon = true
-                    } else {
-                        game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent, firstMove: firstMove)
-                    }
-                } label: {
-                    Text(game.pendingSave == nil ? "Start" : "Start New Game")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-            } footer: {
-                Text(Self.rules)
-            }
-        }
-        .confirmationDialog("Abandon saved game?", isPresented: Binding(
-            get: { confirmAbandon && game.engine == nil }, set: { confirmAbandon = $0 }
-        ), titleVisibility: .visible) {
-            Button("Start New Game", role: .destructive) {
-                game.abandon()
-                game.newGame(rows: chosenSize.rows, cols: chosenSize.cols, opponent: opponent, firstMove: firstMove)
             }
         }
     }
+}
 
-    private func summary(of save: DotsAndBoxesGame.Save) -> String {
-        let e = save.engine
-        let who: String
-        switch save.opponent {
-        case let .computer(level): who = "vs Computer (\(level.title))"
-        case .friend: who = "2 Players"
-        }
-        let p1 = save.player1Seat ?? 0
-        return "\(who) · \(e.rows)×\(e.cols) · \(e.score(of: p1))–\(e.score(of: 1 - p1))"
-    }
+/// How a player fills a box: Player 1 hatches one way, Player 2 crosses.
+struct PencilMark: View {
+    let player: Int
 
-    // MARK: - Playing
-
-    private func playing(_ engine: DotsAndBoxesEngine) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                scoreCard(player: game.player1Seat, engine: engine)
-                scoreCard(player: 1 - game.player1Seat, engine: engine)
+    var body: some View {
+        Canvas { ctx, size in
+            let c = PlayerColors.of(player: player), r = CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.1, dy: size.height * 0.1)
+            ctx.fill(Path(r), with: .color(c.opacity(0.22)))
+            ctx.clip(to: Path(r))
+            var p = Path()
+            let step = max(5, size.width / 6)
+            for (i, x) in stride(from: -r.height, to: r.width, by: step).enumerated() {
+                p.addInk(from: CGPoint(x: r.minX + x, y: r.maxY), to: CGPoint(x: r.minX + x + r.height, y: r.minY), seed: i, wobble: 1)
+                if player == 1 { p.addInk(from: CGPoint(x: r.minX + x, y: r.minY), to: CGPoint(x: r.minX + x + r.height, y: r.maxY), seed: i + 50, wobble: 1) }
             }
-            Text(status(engine))
-                .font(.headline)
-                .foregroundStyle(engine.isFinished ? .primary : Self.color(ofSeat: engine.currentPlayer, in: game))
-                .contentTransition(.opacity)
-                .animation(.default, value: engine.currentPlayer)
-
-            DotsAndBoxesBoardView(game: game, engine: engine)
-
-            Spacer(minLength: 0)
+            ctx.stroke(p, with: .color(c.opacity(0.75)), style: StrokeStyle(lineWidth: max(1.5, size.width * 0.035), lineCap: .round))
         }
-        .padding()
-        .flippedForTurn(isFlipped(engine))
-        .overlay {
-            if engine.isFinished { endCard(engine) }
-        }
-    }
-
-    /// Player 2 is up in a 2 Players game with flipping on.
-    private func isFlipped(_ engine: DotsAndBoxesEngine) -> Bool {
-        guard flipEachTurn, !engine.isFinished, case .friend = game.opponent else { return false }
-        return game.player(ofSeat: engine.currentPlayer) == 1
-    }
-
-    private func scoreCard(player: Int, engine: DotsAndBoxesEngine) -> some View {
-        let active = !engine.isFinished && engine.currentPlayer == player
-        return VStack(spacing: 2) {
-            Text(game.playerName(player)).font(.subheadline)
-            Text("\(engine.score(of: player))")
-                .font(.title.bold().monospacedDigit())
-                .contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(Self.color(ofSeat: player, in: game).opacity(active ? 0.25 : 0.08), in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Self.color(ofSeat: player, in: game), lineWidth: active ? 2 : 0)
-        }
-        .animation(.default, value: active)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func status(_ engine: DotsAndBoxesEngine) -> String {
-        if engine.isFinished { return "Game over" }
-        if game.isComputerTurn { return "Computer is thinking…" }
-        if case .computer = game.opponent { return "Your turn" }
-        return "\(game.playerName(engine.currentPlayer))'s turn"
-    }
-
-    private func endCard(_ engine: DotsAndBoxesEngine) -> some View {
-        let title: String
-        switch (engine.winner.map(game.player(ofSeat:)), game.opponent) {
-        case (nil, _): title = "It's a Tie"
-        case (0, .computer): title = "You Win!"
-        case (1, .computer): title = "Computer Wins"
-        case (_?, _): title = "\(game.playerName(engine.winner!)) Wins!"
-        }
-        return VStack(spacing: 12) {
-            Text(title).font(.largeTitle.bold())
-            Text("\(engine.score(of: game.player1Seat)) – \(engine.score(of: 1 - game.player1Seat))").font(.title2.monospacedDigit()).foregroundStyle(.secondary)
-            Button("Play Again", action: restart)
-                .buttonStyle(.borderedProminent)
-            Button("Change Settings") { game.abandon() }
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
     }
 }
 
 struct DotsAndBoxesBoardView: View {
-    let game: DotsAndBoxesGame
+    let session: TwoPlayerSession<DotsAndBoxesEngine>
     let engine: DotsAndBoxesEngine
 
     static let marginRatio: CGFloat = 0.3
@@ -263,18 +90,11 @@ struct DotsAndBoxesBoardView: View {
                 ForEach(0..<(engine.rows * engine.cols), id: \.self) { box in
                     if let owner = engine.owners[box] {
                         let r = box / engine.cols, c = box % engine.cols
-                        let color = DotsAndBoxesView.color(ofSeat: owner, in: game)
-                        Rectangle()
-                            .fill(color.opacity(0.3))
-                            .overlay {
-                                Text(game.playerInitial(owner))
-                                    .font(.system(size: s * 0.4, weight: .bold, design: .rounded))
-                                    .foregroundStyle(color)
-                            }
+                        PencilMark(player: session.player(ofSeat: owner))
                             .frame(width: s, height: s)
                             .position(x: point(r, c).x + s / 2, y: point(r, c).y + s / 2)
                             .transition(.scale.combined(with: .opacity))
-                            .accessibilityLabel("Box row \(r + 1), column \(c + 1), \(game.playerName(owner))")
+                            .accessibilityLabel("Box row \(r + 1), column \(c + 1), \(session.name(ofSeat: owner))")
                     }
                 }
 
@@ -285,7 +105,7 @@ struct DotsAndBoxesBoardView: View {
                 ForEach(0...engine.rows, id: \.self) { r in
                     ForEach(0...engine.cols, id: \.self) { c in
                         Circle()
-                            .fill(.primary)
+                            .fill(Color.print)
                             .frame(width: s * 0.16, height: s * 0.16)
                             .position(point(r, c))
                             .allowsHitTesting(false)
@@ -297,6 +117,7 @@ struct DotsAndBoxesBoardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.easeOut(duration: 0.2), value: engine)
         }
+        .sensoryFeedback(.selection, trigger: engine.lastMove)
         .aspectRatio((CGFloat(engine.cols) + 2 * Self.marginRatio) / (CGFloat(engine.rows) + 2 * Self.marginRatio), contentMode: .fit)
     }
 
@@ -307,20 +128,22 @@ struct DotsAndBoxesBoardView: View {
         let mid = p.horizontal ? CGPoint(x: start.x + s / 2, y: start.y) : CGPoint(x: start.x, y: start.y + s / 2)
         let owner = engine.drawnBy[line]
         let isLast = engine.lastMove == line
-        let thickness = s * (isLast ? 0.11 : 0.08)
-        let length = s * 0.84
+        let end = p.horizontal ? CGPoint(x: start.x + s, y: start.y) : CGPoint(x: start.x, y: start.y + s)
+        let color = owner.map { PlayerColors.of(player: session.player(ofSeat: $0)) }
 
         ZStack {
-            Capsule()
-                .fill(owner.map { DotsAndBoxesView.color(ofSeat: $0, in: game) } ?? Color.secondary.opacity(0.15))
-                .frame(width: p.horizontal ? length : thickness, height: p.horizontal ? thickness : length)
-                .shadow(color: isLast ? (owner.map { DotsAndBoxesView.color(ofSeat: $0, in: game) } ?? .clear) : .clear, radius: 6)
+            if let color {
+                PencilLine(from: start, to: end, origin: CGPoint(x: mid.x - s * (p.horizontal ? 0.3 : 0.2), y: mid.y - s * (p.horizontal ? 0.2 : 0.3)),
+                           seed: line, color: isLast ? color : color.darker(0.1), width: s * (isLast ? 0.13 : 0.09))
+            } else {
+                Capsule().fill(Color.print.opacity(0.1)).frame(width: p.horizontal ? s * 0.5 : 3, height: p.horizontal ? 3 : s * 0.5)
+            }
         }
         .frame(width: p.horizontal ? s * 0.6 : s * 0.4, height: p.horizontal ? s * 0.4 : s * 0.6)
         .contentShape(Rectangle())
         .position(mid)
-        .onTapGesture { game.draw(line) }
-        .allowsHitTesting(owner == nil && game.canHumanMove)
+        .onTapGesture { _ = session.play(line) }
+        .allowsHitTesting(owner == nil && session.canHumanMove)
         .accessibilityElement()
         .accessibilityLabel(lineLabel(p, owner: owner))
         .accessibilityAddTraits(owner == nil ? .isButton : [])
@@ -330,7 +153,26 @@ struct DotsAndBoxesBoardView: View {
         let where_ = p.horizontal
             ? "Horizontal line, row \(p.row + 1), columns \(p.col + 1) to \(p.col + 2)"
             : "Vertical line, column \(p.col + 1), rows \(p.row + 1) to \(p.row + 2)"
-        return owner.map { "\(where_), drawn by \(game.playerName($0))" } ?? where_
+        return owner.map { "\(where_), drawn by \(session.name(ofSeat: $0))" } ?? where_
+    }
+}
+
+/// A line drawn from dot to dot, as if by a pencil.
+private struct PencilLine: View {
+    let from: CGPoint
+    let to: CGPoint
+    /// Where this view's corner sits on the board.
+    let origin: CGPoint
+    let seed: Int
+    let color: Color
+    let width: CGFloat
+    @State private var drawn = 0.0
+
+    var body: some View {
+        Path.ink(from: CGPoint(x: from.x - origin.x, y: from.y - origin.y), to: CGPoint(x: to.x - origin.x, y: to.y - origin.y), seed: seed, wobble: width * 0.3)
+            .trimmedPath(from: 0, to: drawn)
+            .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+            .onAppear { withAnimation(.easeOut(duration: 0.18)) { drawn = 1 } }
     }
 }
 
@@ -362,7 +204,7 @@ struct BoardSizePreview: View {
                 }
             }
         }
-        .frame(width: 140, height: 160)
+        .frame(width: 90, height: 110)
         .animation(.default, value: rows * 100 + cols)
     }
 }

@@ -5,12 +5,15 @@ import Foundation
 /// Lines are indexed: horizontal lines first, row by row (`(rows + 1) * cols`
 /// of them), then vertical lines row by row (`rows * (cols + 1)`). Completing
 /// a box scores it and gives the same player another turn.
-struct DotsAndBoxesEngine: TurnBasedEngine {
+struct DotsAndBoxesEngine: TwoPlayerEngine {
     typealias Move = Int
     typealias PlayerID = Int
 
     enum MoveError: Error, Equatable { case outOfRange, alreadyDrawn, gameFinished }
 
+    /// The quick-pick board; anything else is a custom size.
+    static let standardSize = 4
+    static let minSize = 2
     /// Largest supported board: as many columns as stay comfortably tappable
     /// on a phone's width, and more rows since the screen is tall.
     static let maxRows = 10
@@ -45,6 +48,12 @@ struct DotsAndBoxesEngine: TurnBasedEngine {
         guard isFinished else { return nil }
         let (a, b) = (score(of: 0), score(of: 1))
         return a == b ? nil : (a > b ? 0 : 1)
+    }
+
+    /// A pencil stroke, or a pop for every box closed in a row.
+    func moveSound(from old: Self) -> Sound {
+        let closed = owners.count { $0 != nil } - old.owners.count { $0 != nil }
+        return closed > 0 ? .pop(score(of: old.currentPlayer)) : .tap
     }
 
     func isDrawn(_ line: Int) -> Bool { drawnBy[line] != nil }

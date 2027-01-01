@@ -6,6 +6,7 @@ struct ToyButtonStyle: ButtonStyle {
     enum Kind { case main, plain }
     var tint: Color = .accentColor
     var kind: Kind = .main
+    var inset: CGFloat = 16
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -17,7 +18,7 @@ struct ToyButtonStyle: ButtonStyle {
             .foregroundStyle(kind == .main ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .shadow(color: .black.opacity(kind == .main ? 0.25 : 0), radius: 0, y: 1)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inset)
             .background {
                 if kind == .main {
                     shape.fill(LinearGradient(colors: [tint.lighter(0.12), tint.darker(0.06)], startPoint: .top, endPoint: .bottom))

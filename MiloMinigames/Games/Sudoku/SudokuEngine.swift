@@ -1,7 +1,7 @@
 import Foundation
 
 enum SudokuDifficulty: String, CaseIterable, Codable, Sendable, Identifiable {
-    case easy, medium, hard
+    case easy, medium, hard, expert
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -13,6 +13,7 @@ enum SudokuDifficulty: String, CaseIterable, Codable, Sendable, Identifiable {
         case .easy: 40
         case .medium: 32
         case .hard: 26
+        case .expert: 24
         }
     }
 }
@@ -35,6 +36,15 @@ struct SudokuEngine: TurnBasedEngine {
     private(set) var values: [Int]
     private(set) var notes: [Set<Int>]
     private(set) var mistakes = 0
+    /// What each move changed, newest last. Optional so older saves load.
+    private var history: [[Change]]?
+
+    /// A cell as it was before a move.
+    private struct Change: Codable, Equatable {
+        var cell: Int
+        var value: Int
+        var notes: Set<Int>
+    }
 
     init(difficulty: SudokuDifficulty, givens: [Int], solution: [Int]) {
         precondition(givens.count == 81 && solution.count == 81)
@@ -77,6 +87,7 @@ struct SudokuEngine: TurnBasedEngine {
 
     mutating func apply(_ move: Move) throws {
         guard !isFinished else { throw MoveError.gameFinished }
+        let old = (values, notes)
         switch move {
         case let .place(cell, digit):
             try validate(cell: cell, digit: digit)
@@ -96,7 +107,37 @@ struct SudokuEngine: TurnBasedEngine {
             guard values[cell] == 0 else { throw MoveError.cellFilled }
             if notes[cell].contains(digit) { notes[cell].remove(digit) } else { notes[cell].insert(digit) }
         }
+        let changes = (0..<81).filter { values[$0] != old.0[$0] || notes[$0] != old.1[$0] }.map { Change(cell: $0, value: old.0[$0], notes: old.1[$0]) }
+        if !changes.isEmpty { history = (history ?? []) + [changes] }
     }
+
+    var canUndo: Bool { !isFinished && !(history ?? []).isEmpty }
+
+    /// Takes back the last move. Its mistake still counts.
+    mutating func undo() {
+        guard canUndo, let changes = history?.popLast() else { return }
+        for c in changes {
+            values[c.cell] = c.value
+            notes[c.cell] = c.notes
+        }
+    }
+
+    /// The rows, columns and boxes through a cell that are now filled in right.
+    func completedGroups(through cell: Int) -> [[Int]] {
+        Self.groups.filter { $0.contains(cell) && $0.allSatisfy { values[$0] == solution[$0] } }
+    }
+
+    /// All 9 rows, 9 columns and 9 boxes.
+    static let groups: [[Int]] = {
+        var all: [[Int]] = []
+        for i in 0..<9 {
+            let corner = i / 3 * 27 + i % 3 * 3
+            all.append((0..<9).map { k in i * 9 + k })
+            all.append((0..<9).map { k in k * 9 + i })
+            all.append((0..<9).map { k in corner + k / 3 * 9 + k % 3 })
+        }
+        return all
+    }()
 
     private func validate(cell: Int, digit: Int) throws {
         guard (0..<81).contains(cell) else { throw MoveError.cellOutOfRange }
@@ -122,8 +163,16 @@ struct SudokuEngine: TurnBasedEngine {
 
 extension SudokuEngine {
     /// Builds a puzzle with exactly one solution. Same seed -> same puzzle.
+    /// An Expert puzzle can't be solved by looking for single digits alone.
     static func generate(difficulty: SudokuDifficulty, seed: UInt64) -> SudokuEngine {
         var rng = SeededGenerator(seed: seed)
+        while true {
+            let puzzle = dig(difficulty, rng: &rng)
+            if difficulty != .expert || !SudokuSolver.yieldsToSingles(puzzle.givens) { return puzzle }
+        }
+    }
+
+    private static func dig(_ difficulty: SudokuDifficulty, rng: inout SeededGenerator) -> SudokuEngine {
         var grid = [Int](repeating: 0, count: 81)
         _ = SudokuSolver.fill(&grid, rng: &rng)
         let solution = grid
@@ -160,6 +209,29 @@ enum SudokuSolver {
         }
         g[cell] = 0
         return false
+    }
+
+    /// Whether a puzzle falls to the two easiest steps, over and over: a cell
+    /// with one digit left, or a digit with one cell left in a row, column or box.
+    static func yieldsToSingles(_ g: [Int]) -> Bool {
+        var g = g
+        while let empty = g.firstIndex(of: 0).map({ _ in g.indices.filter { g[$0] == 0 } }) {
+            let options = Dictionary(uniqueKeysWithValues: empty.map { ($0, candidates(g, $0)) })
+            if let (cell, mask) = options.first(where: { $0.value.nonzeroBitCount == 1 }) {
+                g[cell] = mask.trailingZeroBitCount
+                continue
+            }
+            let hidden = SudokuEngine.groups.lazy.compactMap { group -> (Int, Int)? in
+                for d in 1...9 {
+                    let spots = group.filter { (options[$0] ?? 0) & (1 << d) != 0 }
+                    if spots.count == 1 { return (spots[0], d) }
+                }
+                return nil
+            }.first
+            guard let (cell, d) = hidden else { return false }
+            g[cell] = d
+        }
+        return true
     }
 
     /// Counts solutions, stopping early once `limit` is reached.

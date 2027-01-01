@@ -1,7 +1,9 @@
 // Four in a Row: drop discs into a 7-column, 6-row grid; four in a line wins.
 // Cells are indexed row-major with row 0 at the top. A move is a column.
 import { h, clear, haptic } from "../core/ui.js";
-import { twoPlayerGame } from "../core/twoplayer.js";
+import { stone, woodGrain } from "../core/themes.js";
+import { LOOKS, twoPlayerGame } from "../core/twoplayer.js";
+import { plural } from "../core/store.js";
 import { rint, rpick } from "../core/rng.js";
 
 const COLS = 7, ROWS = 6;
@@ -172,55 +174,49 @@ export default {
     let lastSeen;
     twoPlayerGame(ctx, {
       id: "fourInARow",
-      title: "Four in a Row",
-      rules: "Take turns dropping a disc into a column. It falls to the lowest open space. Four in a row — across, down, or diagonal — wins.",
+      look: LOOKS.wood,
+      rules: "Take turns dropping a stone into a column. It falls to the lowest open space. Four in a row wins: across, down or diagonal.\n\nTap a column, or hold and slide to aim before you let go.",
       engine,
       flipsBoard: false,
-      progress: (s) => `${s.cells.filter((c) => c != null).length} discs played`,
-      marker: (seat, color) => h("span", { style: { width: "100%", height: "100%", borderRadius: "50%", background: color } }),
+      progress: (s) => plural(s.cells.filter((c) => c != null).length, "stone") + " played",
+      marker: (seat, player) => stone(player),
       renderBoard(board, session, s) {
-        const cs = Math.floor(Math.min((Math.min(window.innerWidth, 560) - 40) / COLS, (window.innerHeight - 260) / ROWS, 70));
-        const disc = cs * 0.84;
-        const grid = h("div", {
-          style: {
-            display: "flex", padding: cs * 0.08 + "px", borderRadius: cs * 0.3 + "px",
-            background: "linear-gradient(#6a68e6, #4a48c6)", boxShadow: "0 6px 20px rgba(0,0,0,.25)",
-          },
-        });
-        for (let c = 0; c < COLS; c++) {
-          const canDrop = session.canHumanMove && landingRow(s, c) != null;
-          const col = h("div", {
-            role: "button",
-            "aria-label": `Column ${c + 1}`,
-            style: { display: "flex", flexDirection: "column", padding: `0 ${(cs - disc) / 2}px`, cursor: canDrop ? "pointer" : "default" },
-            on: { click: () => { if (canDrop && session.play(c)) haptic(15); } },
-          });
-          for (let r = 0; r < ROWS; r++) {
-            const cell = idx(r, c);
-            const seat = s.cells[cell];
-            const win = s.winningCells?.includes(cell);
-            const slot = h("div", {
-              style: { width: disc + "px", height: disc + "px", padding: disc * 0.06 + "px" },
-            }, h("div", {
-              style: { width: "100%", height: "100%", borderRadius: "50%", background: "var(--bg)", position: "relative", overflow: "visible" },
-            }, seat != null && h("div", {
-              style: {
-                position: "absolute", inset: 0, borderRadius: "50%",
-                background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${session.colorOfSeat(seat)} 70%, white), ${session.colorOfSeat(seat)} 60%)`,
-                boxShadow: win ? `0 0 10px ${session.colorOfSeat(seat)}, inset 0 0 0 ${disc * 0.08}px rgba(255,255,255,.9)` : "inset 0 -2px 4px rgba(0,0,0,.25)",
-              },
-            })));
-            if (seat != null && cell === s.lastCell && lastSeen !== s.lastCell) {
-              slot.firstChild.firstChild.animate(
-                [{ transform: `translateY(${-cs * (r + 1)}px)`, opacity: 0.6 }, { transform: "translateY(0)", opacity: 1 }],
-                { duration: 220 + 40 * r, easing: "ease-in" });
-            }
-            col.append(slot);
+        const cs = Math.floor(Math.min((Math.min(window.innerWidth, 560) - 40) / COLS, (window.innerHeight - 260) / (ROWS + 1), 70));
+        const W = cs * COLS, H = cs * ROWS, canDrop = (c) => session.canHumanMove && landingRow(s, c) != null;
+        const at = (el, x, y) => { Object.assign(el.style, { position: "absolute", left: x + "px", top: y + "px" }); return el; };
+        // Stones fall behind the front of the board.
+        const stones = s.cells.map((seat, cell) => {
+          if (seat == null) return null;
+          const r = Math.floor(cell / COLS), el = at(stone(session.playerOfSeat(seat), cs * 0.9 + "px"), (cell % COLS) * cs + cs * 0.05, r * cs + cs * 0.05);
+          if (cell === s.lastCell && lastSeen !== cell) {
+            const from = -cs * (r + 1), y = (v) => ({ transform: `translateY(${v}px)` }), ms = 160 + 50 * r, total = ms + 180;
+            el.animate([{ ...y(from), easing: "ease-in" }, { ...y(0), offset: ms / total, easing: "ease-out" }, { ...y(from * 0.09), offset: (ms + 90) / total, easing: "ease-in" }, y(0)], { duration: total });
           }
-          grid.append(col);
-        }
+          return el;
+        });
         lastSeen = s.lastCell;
-        clear(board).append(grid);
+        const hole = (cell, r) => `<circle cx="${(cell % COLS + 0.5) * cs}" cy="${(Math.floor(cell / COLS) + 0.5) * cs}" r="${r}"/>`;
+        const holes = s.cells.map((_, i) => hole(i, cs * 0.4)).join(""), glow = s.winningCells ?? (s.lastCell == null ? [] : [s.lastCell]);
+        const front = h("div", { style: { position: "absolute", inset: 0 }, html: `<svg width="${W}" height="${H}"><mask id="holes"><rect width="100%" height="100%" fill="#fff"/>${holes}</mask>
+          <g mask="url(#holes)"><rect width="100%" height="100%" fill="#b0703d"/>${woodGrain(0, 0, W, H, 5)}</g><g fill="none" stroke="#40210f" stroke-opacity=".8" stroke-width="${cs * 0.05}">${holes}</g>
+          <g fill="none" stroke="#fff" stroke-opacity="${s.winningCells ? 1 : 0.6}" stroke-width="${cs * (s.winningCells ? 0.09 : 0.04)}">${glow.map((c) => hole(c, cs * 0.42)).join("")}</g></svg>` });
+        // For the keyboard and screen readers; touches aim instead.
+        const keys = [...Array(COLS).keys()].map((c) => at(h("button", { "aria-label": `Column ${c + 1}`, disabled: !canDrop(c), style: { width: cs + "px", height: H + "px", border: 0, background: "none" },
+          on: { click: (ev) => { if (ev.detail === 0) session.play(c); } } }), c * cs, 0));
+        const ready = s.winningCells || session.isComputerTurn ? null : at(stone(session.playerOfSeat(s.currentPlayer), cs * 0.84 + "px"), 0, cs * 0.02);
+        if (ready) ready.style.visibility = "hidden";
+        const body = h("div", { style: { position: "relative", width: W + "px", height: H + "px", borderRadius: cs * 0.3 + "px", overflow: "hidden", background: "#29170d" } }, stones, front, keys);
+        const wrap = h("div", { style: { position: "relative", paddingTop: cs * 0.9 + "px", touchAction: "none", cursor: "pointer", filter: "drop-shadow(0 8px 8px rgba(0,0,0,.35))" } }, ready, body);
+        let aim = null;
+        const point = (ev) => {
+          aim = Math.min(COLS - 1, Math.max(0, Math.floor((ev.clientX - body.getBoundingClientRect().left) / cs)));
+          if (ready) { ready.style.left = (aim + 0.08) * cs + "px"; ready.style.visibility = canDrop(aim) ? "" : "hidden"; }
+        };
+        wrap.addEventListener("pointerdown", (ev) => { try { wrap.setPointerCapture(ev.pointerId); } catch {} point(ev); });
+        wrap.addEventListener("pointermove", (ev) => { if (aim != null || ev.pointerType === "mouse") { const on = aim != null; point(ev); if (!on) aim = null; } });
+        wrap.addEventListener("pointerup", () => { const c = aim; aim = null; if (c != null && canDrop(c) && session.play(c)) haptic(15); });
+        wrap.addEventListener("pointercancel", () => { aim = null; });
+        clear(board).append(wrap);
       },
     });
   },

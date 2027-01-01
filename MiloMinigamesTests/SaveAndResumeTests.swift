@@ -48,7 +48,8 @@ struct SudokuPauseAndSaveTests {
     private func makeGame() async -> (SudokuGame, FakeClock, SaveStore) {
         let clock = FakeClock()
         let store = tempStore()
-        let game = SudokuGame(store: store, now: { clock.date })
+        let best = BestScores(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let game = SudokuGame(store: store, best: best, now: { clock.date })
         await game.newGame(.easy)
         return (game, clock, store)
     }
@@ -115,7 +116,8 @@ struct SudokuPauseAndSaveTests {
     }
 
     @Test func solvingDeletesSave() async throws {
-        let (game, _, store) = await makeGame()
+        let (game, clock, store) = await makeGame()
+        clock.advance(65)
         #expect(store.hasSave(for: SudokuGame.gameID))
         let engine = try #require(game.engine)
         for i in 0..<81 where engine.givens[i] == 0 {
@@ -125,6 +127,7 @@ struct SudokuPauseAndSaveTests {
         #expect(game.engine?.isFinished == true)
         #expect(!store.hasSave(for: SudokuGame.gameID))
         #expect(!game.canPause)
+        #expect(game.isNewBest && game.bestTime(.easy) == 65 && game.bestTime(.expert) == nil)
     }
 }
 

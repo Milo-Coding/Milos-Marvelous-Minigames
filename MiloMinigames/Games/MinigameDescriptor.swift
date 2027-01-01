@@ -24,6 +24,15 @@ extension MinigameDescriptor {
         return "Best " + (unit.map { plural(best, $0) } ?? best.formatted())
     }
 
+    /// For board games: wins on the strongest AI Level beaten so far.
+    var recordProgress: String? {
+        for level in AILevel.allCases.reversed() {
+            let won = RecordStore.shared.record(for: id, level).won
+            if won > 0 { return "\(level.title): \(won) won" }
+        }
+        return nil
+    }
+
     /// For level games: the newest level and the stars so far.
     var levelProgress: String? {
         let p = LevelStore.shared.progress(for: id)

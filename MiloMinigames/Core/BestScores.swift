@@ -47,6 +47,23 @@ struct BestScores {
     }
 }
 
+/// The shortest time, in seconds, for games played against the clock.
+extension BestScores {
+    private func timeKey(_ gameID: String, _ key: String) -> String { "\(gameID).fastest.\(key)" }
+
+    func fastest(for gameID: String, _ key: String = run) -> Double? {
+        defaults.object(forKey: timeKey(gameID, key)) as? Double
+    }
+
+    /// Records a finished game's time. Returns true when it beats the old one.
+    @discardableResult
+    func recordTime(_ seconds: Double, for gameID: String, _ key: String = run) -> Bool {
+        if let old = fastest(for: gameID, key), old <= seconds { return false }
+        defaults.set(seconds, forKey: timeKey(gameID, key))
+        return true
+    }
+}
+
 /// Games that still have difficulties keep a Best for each.
 extension BestScores {
     func best(for gameID: String, _ difficulty: PuzzleDifficulty) -> Int { best(for: gameID, difficulty.rawValue) }

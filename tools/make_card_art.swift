@@ -66,6 +66,12 @@ struct Pen {
                      with: .color(.black.opacity(0.10)), lineWidth: 1.4)
         }
     }
+    /// A carved stone: a ring on blue ones, a cross on orange.
+    func stone(_ x: Double, _ y: Double, _ r: Double, blue: Bool) {
+        let col = blue ? c(0x1E86F5) : c(0xFF9530), dark = col.mix(with: .black, by: 0.55), q = r * 0.36
+        toy(disc(x, y, r), col, outline: false)
+        if blue { stroke(disc(x, y, q), dark, r * 0.16) } else { line(p(x - q, y - q), p(x + q, y + q), dark, r * 0.16); line(p(x + q, y - q), p(x - q, y + q), dark, r * 0.16) }
+    }
     func person(_ x: Double, _ feet: Double, _ s: Double, _ shirt: Color, hat: Color? = nil) {
         fill(Path(ellipseIn: CGRect(x: x - 7 * s, y: feet - 2 * s, width: 14 * s, height: 4 * s)), .black.opacity(0.25))
         fill(box(x - 4 * s, feet - 8 * s, 3.4 * s, 8 * s, 1.5 * s), c(0x33405A)); fill(box(x + 0.6 * s, feet - 8 * s, 3.4 * s, 8 * s, 1.5 * s), c(0x33405A))
@@ -125,6 +131,10 @@ let tileColors = [c(0xFF5A5F), c(0x3E8BFF), c(0x35C26B), c(0xFFB020), c(0xA866F0
         d.paper(0xFCFAF2, rule: true)
         func q(_ x: Int, _ y: Int) -> CGPoint { p(37 + Double(x) * 42, 12 + Double(y) * 42) }
         d.fill(box(q(1, 1).x, q(1, 1).y, 42, 42), c(0x3E8BFF, 0.3)); d.fill(box(q(0, 1).x, q(0, 1).y, 42, 42), c(0xFF9530, 0.32))
+        for i in 1..<6 { let t = Double(i) * 7, a = q(1, 1), b = q(0, 1)
+            d.line(p(a.x + t, a.y), p(a.x, a.y + t), c(0x3E8BFF, 0.7), 1.3); d.line(p(a.x + 42, a.y + t), p(a.x + t, a.y + 42), c(0x3E8BFF, 0.7), 1.3)
+            d.line(p(b.x + t, b.y), p(b.x, b.y + t), c(0xFF9530, 0.8), 1.3); d.line(p(b.x + 42, b.y + t), p(b.x + t, b.y + 42), c(0xFF9530, 0.8), 1.3)
+            d.line(p(b.x + t, b.y), p(b.x + 42, b.y + 42 - t), c(0xFF9530, 0.8), 1.3); d.line(p(b.x, b.y + t), p(b.x + 42 - t, b.y + 42), c(0xFF9530, 0.8), 1.3) }
         for (a, b, blue) in [(q(0, 1), q(1, 1), false), (q(1, 1), q(2, 1), true), (q(1, 1), q(1, 2), true), (q(2, 1), q(2, 2), true), (q(1, 2), q(2, 2), true), (q(0, 1), q(0, 2), false), (q(0, 2), q(1, 2), false), (q(2, 0), q(3, 0), false), (q(3, 0), q(3, 1), true), (q(0, 2), q(0, 3), true), (q(2, 3), q(3, 3), false)] {
             d.line(a, b, blue ? c(0x2F74E0) : c(0xF0861E), 4)
         }
@@ -143,24 +153,21 @@ let tileColors = [c(0xFF5A5F), c(0x3E8BFF), c(0x35C26B), c(0xFFB020), c(0xA866F0
             d.stroke(disc(x, y + 3, 11), c(0, 0.3), 8); d.stroke(disc(x, y, 11), c(0xE87A1C), 8); d.stroke(disc(x, y - 1, 11), c(0xFFB970), 3) }
     }),
     ("fourInARow", { d in
-        d.sky([c(0xE9D2AE), c(0xC89B65)])
-        d.toy(box(18, 12, 164, 150, 14), c(0x2B62D9))
+        d.wood(box(0, 0, W, H), 0xD9B483)
+        d.shadow(box(18, 12, 164, 150, 14), 4); d.wood(box(18, 12, 164, 150, 14), 0xA9693A)
         for k in 0..<5 { for r in 0..<4 {
             let x = 39 + Double(k) * 30.5, y = 32 + Double(r) * 31
             let who = [[0, 0, 0, 2, 0], [0, 0, 2, 1, 0], [1, 2, 1, 1, 0], [2, 1, 1, 2, 1]][r][k]
-            d.fill(disc(x, y, 12.8), c(0x173C93))
-            if who > 0 { let col = who == 1 ? c(0xFF9A2E) : c(0xF4E9D8)
-                d.grad(disc(x, y + 1, 11.6), [col.mix(with: .white, by: 0.3), col.mix(with: .black, by: 0.15)]); d.stroke(disc(x, y + 1, 7), col.mix(with: .black, by: 0.2), 1.6) }
-            else { d.fill(disc(x, y + 1.5, 11.6), c(0xD9B483)) }
+            d.fill(disc(x, y, 13), c(0x2B180D))
+            if who > 0 { d.stone(x, y, 11.6, blue: who == 2) }
         } }
     }),
     ("mills", { d in
-        d.sky([c(0x9BA3AB), c(0x6C757F)])
-        for i in 0..<60 { d.fill(disc(Double(i * 73 % 200), Double(i * 47 % 150), Double(i % 3) + 0.6), .black.opacity(0.08)) }
-        for s in [62.0, 42, 22] { for (o, col) in [(1.3, c(0xFFFFFF, 0.4)), (0, c(0x343B43))] { d.stroke(box(100 - s + o, 75 - s + o, 2 * s, 2 * s), col, 2.6) } }
-        for (a, b) in [(p(38, 75), p(78, 75)), (p(122, 75), p(162, 75)), (p(100, 13), p(100, 53)), (p(100, 97), p(100, 137))] { d.line(a, b, c(0x343B43), 2.6) }
+        d.wood(box(0, 0, W, H), 0xA9693A)
+        for s in [62.0, 42, 22] { for (o, col) in [(1.3, c(0xFFE0B0, 0.4)), (0, c(0x3A1D0C))] { d.stroke(box(100 - s + o, 75 - s + o, 2 * s, 2 * s), col, 2.6) } }
+        for (a, b) in [(p(38, 75), p(78, 75)), (p(122, 75), p(162, 75)), (p(100, 13), p(100, 53)), (p(100, 97), p(100, 137))] { d.line(a, b, c(0x3A1D0C), 2.6) }
         for (x, y, w) in [(38.0, 13.0, true), (100, 13, true), (162, 13, true), (58, 75, false), (122, 53, false), (142, 117, true), (78, 97, false), (38, 137, false), (162, 75, false)] {
-            d.toy(disc(x, y, 9.5), w ? c(0xF3EEE2) : c(0x3A3F48)); d.stroke(disc(x, y, 5.5), w ? c(0xBDB4A0) : c(0x6B7380), 1.3) }
+            d.stone(x, y, 9.5, blue: w) }
     }),
     ("grillSort", { d in
         d.sky([c(0x2A1B4D), c(0x7A2E3A), c(0xD9632B)])
