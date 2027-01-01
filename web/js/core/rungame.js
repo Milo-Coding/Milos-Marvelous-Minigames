@@ -1,0 +1,191 @@
+// Everything around a game played for score until it ends: the start screen,
+// Pause, the Save, the Best, the clock and the result. The same job as
+// RunSession and RunScreen on iOS.
+import { h, clear, confirmDestructive, loop, reducedMotion } from "./ui.js";
+import { bests, plural, prefs, saves } from "./store.js";
+import { sound } from "./sound.js";
+import { pauseMenu, showRules, toyButton } from "./menus.js";
+
+/**
+ * E is the game's rules: restarted(e), isFinished(e) and hasStarted(e). Runs
+ * keep their score in e.score.
+ *
+ * newRun() starts one with the choices made; options(redraw) returns the
+ * elements that make them. draw(e) returns the board's element, drawn afresh
+ * for every new run. onTick(dt) runs every frame while a run is on, onFrame()
+ * every frame it can be seen. bestKey(e) names the Best it counts toward, and
+ * bestKey() the one to show before a run. canLoad(save) turns down old Saves.
+ * scene is a CSS background, or a function that returns an element.
+ */
+export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, result, draw, newRun, options = () => [], onTick, onFrame,
+  bestKey = () => "run", canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {} }) {
+  const root = ctx.root;
+  let menu = null, recorded = false, previousBest = 0, isNewBest = false, sinceSave = 0;
+
+  const game = {
+    engine: null,
+    paused: false,
+    isOver: () => !game.engine || E.isFinished(game.engine),
+    shownBest: () => Math.max(previousBest, game.engine?.score ?? 0),
+    /** Call after every change: saves, and records the score if it ended the run. */
+    commit({ save = true } = {}) {
+      const e = game.engine;
+      if (!e) return;
+      if (E.isFinished(e) && !recorded) {
+        recorded = true;
+        isNewBest = bests.record(e.score, id, bestKey(e));
+        ctx.setActions([]);
+        awaitResult(e);
+      }
+      if (save || E.isFinished(e)) persist();
+    },
+    redraw() { clear(root).append(backdrop(), draw(game.engine)); },
+    restart() { start(E.restarted(game.engine)); },
+    pause,
+  };
+
+  const persist = () => {
+    if (!game.engine) return;
+    if (E.isFinished(game.engine)) saves.delete(id); else saves.save(id, game.engine);
+  };
+  const backdrop = () => {
+    document.body.classList.toggle("darkscene", isDarkScene);
+    return h("div", { "aria-hidden": true, style: { position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", overflow: "hidden",
+      background: typeof scene === "string" ? scene : `linear-gradient(color-mix(in srgb, ${tint} 30%, transparent), color-mix(in srgb, ${tint} 6%, transparent))` } },
+    typeof scene === "function" && scene());
+  };
+
+  function startScreen() {
+    leave();
+    let saved = saves.load(id);
+    if (saved && !canLoad(saved)) { saves.delete(id); saved = null; }
+    ctx.setActions([]);
+    const best = bests.best(id, bestKey());
+    const play = async () => {
+      if (saved && !(await confirmDestructive("Leave your saved game?", "New Game", "Its progress will be lost."))) return;
+      start(newRun());
+    };
+    clear(root).append(backdrop(), h("div.runstart", { style: { "--tint": tint } },
+      h("img", { src: `cards/card-${id}.jpg`, alt: "", width: "600", height: "450" }),
+      best > 0 && h("div.bestbadge", `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`),
+      options(startScreen),
+      h("div.runfoot",
+        saved && toyButton([h("div", "▶︎ Resume"), h("small", summary(saved))], () => start(saved), { kind: "main", tint }),
+        h("div", { style: { display: "flex", gap: "10px" } }, toyButton("? How to Play", () => showRules(rules)),
+          toyButton(saved ? "+ New Game" : "▶︎ Play", play, { kind: saved ? "plain" : "main", tint })))));
+  }
+  function leave() {
+    if (game.engine) { onLeave(); persist(); }
+    game.engine = null;
+    game.paused = false;
+    document.body.classList.remove("darkscene");
+    menu?.remove();
+    menu = null;
+  }
+  function start(e) {
+    leave();
+    game.engine = e;
+    recorded = false;
+    isNewBest = false;
+    previousBest = bests.best(id, bestKey(e));
+    persist();
+    ctx.setActions([{ label: "❚❚", onClick: pause }]);
+    window.scrollTo(0, 0);
+    game.redraw();
+  }
+  function pause() {
+    if (game.paused || game.isOver()) return;
+    persist();
+    game.paused = true;
+    menu = pauseMenu(root, {
+      tint, summary: summary(game.engine), rules, onRestart: game.restart, restartLosesRun: E.hasStarted(game.engine),
+      onResume: () => { game.paused = false; menu = null; },
+    });
+  }
+  function awaitResult(e) {
+    const still = () => game.engine === e && root.isConnected;
+    const show = () => {
+      if (!still()) return;
+      if (!isSettled()) { setTimeout(show, 100); return; }
+      const { title: heading, detail } = result(e);
+      setTimeout(() => { if (still()) menu = runResult(root, { tint, title: heading, detail, score: e.score, best: game.shownBest(), unit, isNewBest, onAgain: game.restart, onDone: startScreen }); }, 700);
+    };
+    show();
+  }
+
+  const stop = loop((dt) => {
+    if (!game.engine) return;
+    if (onTick && !game.paused && !game.isOver()) {
+      onTick(dt);
+      sinceSave += dt;
+      if (sinceSave > 3) { sinceSave = 0; persist(); }
+    }
+    if (!game.paused) onFrame?.();
+  });
+  // A game with a clock pauses when it's left; the others only save.
+  ctx.onHide(() => { if (onTick) pause(); persist(); });
+  ctx.onCleanup(() => { stop(); document.body.classList.remove("darkscene"); leave(); });
+  startScreen();
+  return game;
+}
+
+/** The card at the end of a run. */
+function runResult(container, { tint, title, detail, score, best, unit, isNewBest, onAgain, onDone }) {
+  const close = () => { removeEventListener("hashchange", close); ov.remove(); };
+  const go = (fn) => () => { close(); fn(); };
+  const number = h("div.bigscore.mono", { style: { color: tint }, "aria-label": unit ? plural(score, unit) : String(score) });
+  const ov = h("div.overlay", h("div.toycard", h("h2", title), isNewBest && h("div.bestbadge", "👑 New Best!"), number,
+    unit && h("small", score === 1 ? unit : unit + "s"),
+    h("p", (isNewBest ? "" : `Best ${best.toLocaleString()} · `) + detail),
+    toyButton("↺ Play Again", go(onAgain), { kind: "main", tint }), toyButton("⌂ Done", go(onDone))));
+  addEventListener("hashchange", close);
+  container.append(ov);
+  sound.play(isNewBest ? "win" : "lose");
+  const began = performance.now();
+  const count = () => {
+    const k = reducedMotion() ? 1 : Math.min(1, (performance.now() - began) / 500);
+    number.textContent = Math.round(score * k).toLocaleString();
+    if (k < 1 && ov.isConnected) requestAnimationFrame(count); else if (isNewBest) sound.play("star");
+  };
+  count();
+  return ov;
+}
+
+/** The numbers above a run's board. Returns {el, set(score, best, stats)}. */
+export function runHeader(labels = []) {
+  const score = h("div.mono.score"), best = h("div.mono.best"), stats = labels.map(() => h("div.mono"));
+  const el = h("div.runheader", score, labels.map((l, i) => h("div.stat", h("small", l), stats[i])), best);
+  return { el, set(s, b, values = []) {
+    score.textContent = s.toLocaleString();
+    best.textContent = `👑 ${b.toLocaleString()}`;
+    best.style.display = b ? "" : "none";
+    values.forEach((v, i) => { stats[i].textContent = v; });
+  } };
+}
+
+/** A start-screen choice on its own card. */
+export const optionCard = (title, note, ...content) => h("div.optioncard", h("b", title), content, note && h("small", note));
+
+/** A row of chunky choices that remembers the one picked. */
+export function toyPicker(key, choices, fallback, tint, redraw) {
+  const now = prefs.get(key, fallback);
+  return h("div", { role: "radiogroup", style: { display: "flex", gap: "8px" } }, choices.map(({ value, label }) => {
+    const b = toyButton(label, () => { prefs.set(key, value); redraw(); }, { kind: value === now ? "main" : "plain", tint });
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", value === now);
+    return b;
+  }));
+}
+
+/** Picks the level a falling game starts on, 1 to 10. */
+export function speedPicker(key, tint) {
+  const number = h("b.mono", { style: { fontSize: "28px", width: "40px", textAlign: "center" } });
+  const bars = [...Array(10)].map((_, i) => h("i", { style: { flex: 1, height: 12 + (i + 1) * 2.6 + "px", borderRadius: "4px", cursor: "pointer" }, on: { click: () => set(i + 1) } }));
+  const show = (n) => { number.textContent = n; bars.forEach((b, i) => { b.style.background = i < n ? tint : "var(--fill2)"; }); };
+  const set = (n) => { n = Math.min(10, Math.max(1, n)); prefs.set(key, n); sound.play("tap"); show(n); };
+  const step = (by, label, name) => h("button.round", { "aria-label": name, on: { click: () => set(prefs.get(key, 1) + by) } }, label);
+  show(prefs.get(key, 1));
+  return optionCard("Starting Speed", "A faster start earns more for every clear.",
+    h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, step(-1, "−", "Slower"),
+      h("div", { style: { flex: 1, display: "flex", alignItems: "flex-end", gap: "4px" } }, bars), number, step(1, "+", "Faster")));
+}

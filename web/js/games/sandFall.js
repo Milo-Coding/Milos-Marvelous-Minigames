@@ -1,13 +1,22 @@
-// Sand Fall view: same controls as Stack Fall; the Well is drawn grain by grain.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, prefs, cap, plural, DIFFICULTIES } from "../core/store.js";
+// Sand Fall view: an hourglass in the desert, drawn grain by grain.
+import { h, makeCanvas, haptic } from "../core/ui.js";
+import { prefs, plural } from "../core/store.js";
+import { sound } from "../core/sound.js";
+import { optionCard, runGame, runHeader, speedPicker, toyPicker } from "../core/rungame.js";
+import { popupText, wellKeys, wellTouch } from "../core/well.js";
 import { kindCells } from "./stackFallEngine.js";
 import * as S from "./sandFallEngine.js";
 
-const ID = "sandFall";
-const TINT = "#ff9500";
-const RULES = "Pieces of colored sand fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. A landed piece crumbles into sand. When one color's sand reaches from the left wall to the right wall, all of it clears. Clearing more bands from one piece multiplies their points. Every 5 bands the pieces fall faster. Easy uses 3 colors, Medium 4 and Hard 5.";
+const TINT = "#de7d21", SPEED = "sandFall.speed", COLORS = "sandFall.colors";
+const RULES = `Pieces of colored sand fall into the hourglass and crumble when they land.
+
+• When one color's sand reaches from the left wall to the right wall, all of it clears.
+• Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once.
+• Clear more bands with the same piece and their points multiply.
+• Every 5 bands the pieces fall a level faster, and every clear pays more.
+• The game ends when a new piece has no room.
+
+Pick 3, 4 or 5 colors before you start. They stay the same all game, and each has its own Best. You can also start at a higher speed.`;
 const RGB = [[0.93, 0.33, 0.35], [0.98, 0.80, 0.22], [0.28, 0.56, 0.96], [0.40, 0.78, 0.32], [0.68, 0.43, 0.93]];
 const css = (c) => `rgb(${RGB[c - 1].map((v) => Math.round(v * 255)).join(",")})`;
 
@@ -27,68 +36,63 @@ function pixel(c, shade, x, y) {
   return RGB[c - 1].map((v) => Math.min(255, v * f * 255));
 }
 
-// Bests from before the current rules can't be compared: drop them once.
-if (prefs.get(ID + ".bestRules", 0) < S.RULES_VERSION) {
-  for (const d of DIFFICULTIES) try { localStorage.removeItem(`mmm.${ID}.best.${d}`); } catch {}
-  prefs.set(ID + ".bestRules", S.RULES_VERSION);
+/** Dunes under a hot sky, or under the moon in dark mode. */
+function desert() {
+  const dune = (y, swell, shift, color) => {
+    let d = "M0 100";
+    for (let i = 0; i <= 40; i++) { const a = (i / 40) * 5 + shift; d += `L${i * 2.5} ${y + swell * Math.sin(a + 0.5 * Math.sin(a))}`; }
+    return `<path d="${d}L100 100Z" style="fill:light-dark(${color}, color-mix(in srgb, ${color}, black 68%))"/>`;
+  };
+  return h("div", { style: { position: "absolute", inset: 0, background: "linear-gradient(light-dark(#9ed6f2, #0f0f2e), light-dark(#ffe8bd, #3d213d) 70%)" } },
+    h("div", { style: { position: "absolute", left: "74%", top: "9%", width: "60px", height: "60px", borderRadius: "50%", background: "light-dark(#ffe080, #e6e6e6)", boxShadow: "0 0 0 22px light-dark(rgba(255,214,10,.2), rgba(255,255,255,.1))" } }),
+    h("div", { style: { position: "absolute", inset: 0 }, html: `<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">${dune(52, 5, 0.4, "#f5c480")}${dune(64, 6, 2.6, "#ebab61")}${dune(80, 5, 4.4, "#db914a")}</svg>` }));
 }
 
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let pending = saves.load(ID);
-    if (pending && pending.rulesVersion !== S.RULES_VERSION) { saves.delete(ID); pending = null; }
-    let engine = null, paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
-    let cv, nextCv, scoreEl, levelEl, bandsEl, bestEl, cell = 20, flash = null, swipe = null;
+    let cv, nextCv, header, board, cell = 20, flash = null;
     const off = document.createElement("canvas");
     off.width = S.W; off.height = S.H;
     const offCtx = off.getContext("2d");
     const img = offCtx.createImageData(S.W, S.H);
-    const persist = () => { if (!engine) return; if (engine.isOver) saves.delete(ID); else saves.save(ID, engine); };
-    ctx.onHide(() => { if (engine && !engine.isOver && !paused) { paused = true; render(); } persist(); });
-    ctx.onCleanup(() => { stop?.(); persist(); document.removeEventListener("keydown", onKey); });
-
-    function setup() {
-      ctx.setActions([]);
-      stop?.(); stop = null;
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES + "\n\n" + bestScoresLine(ID),
-        savedSummary: pending && `${cap(pending.difficulty)} · Score ${pending.score} · Level ${S.level(pending)}`,
-        startNeedsConfirmation: !!pending && pending.locked > 0,
-        onResume: () => start(pending),
-        onStart: (d) => start(S.create(d, (Math.random() * 2 ** 32) >>> 0)),
-      });
-    }
-    function start(e) { pending = null; paused = false; isNewBest = false; ended = false; flash = null; previousBest = bests.best(ID, e.difficulty); engine = e; persist(); render(); }
+    const game = runGame(ctx, {
+      id: "sandFall", tint: TINT, rules: RULES, E: S, draw, scene: desert,
+      newRun: () => S.create(prefs.get(COLORS, 4), prefs.get(SPEED, 1)), canLoad: (e) => e.rulesVersion === S.RULES_VERSION,
+      options: (redraw) => [
+        optionCard("Sand Colors", "More colors are harder. Each has its own Best.", toyPicker(COLORS, S.COLOR_CHOICES.map((n) => ({ value: n, label: String(n) })), 4, TINT, redraw)),
+        speedPicker(SPEED, TINT)],
+      bestKey: (e) => String(e ? e.colors : prefs.get(COLORS, 4)),
+      summary: (e) => `${e.colors} colors · Score ${e.score.toLocaleString()} · Level ${S.level(e)}`,
+      result: (e) => ({ title: "Filled Up!", detail: `${e.colors} colors · Level ${S.level(e)} · ${plural(e.bands, "band")}` }),
+      isSettled: () => !flash, onLeave: () => { flash = null; },
+      onTick: (dt) => play((e) => S.tick(e, dt)), onFrame: drawBoard,
+    });
+    const drop = () => play((e) => S.hardDrop(e));
+    wellKeys(ctx, { S, play, drop, isOn: () => !game.paused && !game.isOver() });
 
     function play(fn) {
-      if (!engine || engine.isOver || paused) return;
-      const clears = fn(engine);
-      if (Array.isArray(clears) && clears.length) {
-        const pts = clears.reduce((a, c) => a + c.points, 0);
-        flash = { grains: new Set(clears.flatMap((c) => c.grains)), points: pts, chain: clears.at(-1).chain, t: performance.now() };
+      const e = game.engine;
+      if (game.isOver() || game.paused) return;
+      const locked = e.locked, level = S.level(e), clears = fn(e) ?? [];
+      if (e.locked > locked) sound.play("pour");
+      if (clears.length) {
+        flash = { grains: new Set(clears.flatMap((c) => c.grains)), points: clears.reduce((a, c) => a + c.points, 0), chain: clears.at(-1).chain, t: performance.now() };
         haptic(clears.length > 1 ? [30, 30, 30] : 25);
+        sound.pop(e.chain + 1);
+        if (S.level(e) > level) sound.play("star");
       }
-      if (engine.isOver) { isNewBest = bests.record(engine.score, ID, engine.difficulty); persist(); }
+      if (e.locked > locked || clears.length || e.isOver) game.commit();
       hud();
     }
-    function onKey(e) {
-      if (!engine || paused) return;
-      const k = e.key;
-      if (k === "ArrowLeft") play((x) => S.move(x, -1));
-      else if (k === "ArrowRight") play((x) => S.move(x, 1));
-      else if (k === "ArrowUp" || k === "x") play((x) => S.rotate(x));
-      else if (k === "ArrowDown") play((x) => S.softDrop(x));
-      else if (k === " ") play((x) => S.hardDrop(x));
-      else return;
-      e.preventDefault();
+
+    function hud() {
+      const e = game.engine;
+      header.set(e.score, game.shownBest(), [S.level(e), e.bands]);
+      board.classList.toggle("over", e.isOver);
     }
-    document.addEventListener("keydown", onKey);
 
-    function hud() { scoreEl.textContent = engine.score; levelEl.textContent = S.level(engine); bandsEl.textContent = engine.bands; bestEl.textContent = Math.max(previousBest, engine.score); }
-
-    function draw() {
-      const e = engine, d = img.data;
+    function drawBoard() {
+      const e = game.engine, d = img.data;
       d.fill(0);
       const put = (x, y, c, sh) => { const [r, g, b] = pixel(c, sh, x, y); const i = (y * S.W + x) * 4; d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255; };
       for (let i = 0; i < e.grains.length; i++) { const v = e.grains[i]; if (v) put(i % S.W, Math.floor(i / S.W), S.colorOf(v), S.shadeOf(v)); }
@@ -96,28 +100,16 @@ export default {
         for (const [col, by] of S.blocksOf(e.active)) for (let y = Math.max(0, by); y < Math.max(0, by + S.N); y++) for (let x = col * S.N; x < col * S.N + S.N; x++) put(x, y, e.active.color, (x * 7 + y * 13) & 3);
       }
       if (flash) {
-        const k = (performance.now() - flash.t) / 700;
+        const k = (performance.now() - flash.t) / 900;
         if (k >= 1) flash = null;
-        else for (const i of flash.grains) { const p = i * 4; d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = Math.round(230 * (1 - k)); }
+        else for (const i of flash.grains) { const p = i * 4; d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = Math.round(230 * Math.max(0, 1 - k * 1.6)); }
       }
       offCtx.putImageData(img, 0, 0);
       const g = cv.ctx;
       g.clearRect(0, 0, cv.width, cv.height);
-      roundRect(g, 0, 0, cv.width, cv.height, 8);
-      g.fillStyle = "rgba(120,120,128,.12)";
-      g.fill();
       g.imageSmoothingEnabled = false;
       g.drawImage(off, 0, 0, cv.width, cv.height);
-      if (flash) {
-        const k = (performance.now() - flash.t) / 900;
-        g.save();
-        g.globalAlpha = Math.max(0, 1 - k);
-        g.fillStyle = TINT;
-        g.font = `900 ${cell * 1.2}px ui-rounded, system-ui`;
-        g.textAlign = "center";
-        g.fillText(`+${flash.points}${flash.chain >= 2 ? ` ×${flash.chain}` : ""}`, cv.width / 2, cv.height / 3 - k * 30);
-        g.restore();
-      }
+      if (flash) popupText(g, `+${flash.points}${flash.chain >= 2 ? `  ×${flash.chain}` : ""}`, cv.width / 2, cv.height / 3, 30, (performance.now() - flash.t) / 900);
       // Next pieces
       const ng = nextCv.ctx, s = 12;
       ng.clearRect(0, 0, nextCv.width, nextCv.height);
@@ -136,86 +128,18 @@ export default {
       });
     }
 
-    function playing() {
-      const e = engine;
-      ctx.setActions([
-        !e.isOver && !paused && { label: "❚❚", onClick: () => { paused = true; render(); } },
-        { label: "New Game", onClick: async () => {
-          if (engine.locked > 0 && !engine.isOver && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-          saves.delete(ID); engine = null; render();
-        } },
-      ].filter(Boolean));
-      const avH = window.innerHeight - 170, avW = Math.min(window.innerWidth - 32, 528) - 86;
-      cell = Math.max(8, Math.floor(Math.min(avH / S.ROWS, avW / S.COLS)));
+    function draw() {
+      cell = Math.max(8, Math.floor(Math.min((window.innerHeight - 180) / S.ROWS, (Math.min(window.innerWidth, 560) - 140) / S.COLS)));
       cv = makeCanvas(cell * S.COLS, cell * S.ROWS);
-      cv.canvas.style.touchAction = "none";
-      nextCv = makeCanvas(64, 80);
-      const stat = (label, el) => h("div", { style: { textAlign: "center" } }, h("div", { style: { fontSize: "11px", color: "var(--text2)" } }, label), el);
-      scoreEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 800 } });
-      levelEl = h("div.mono", { style: { fontWeight: 700 } });
-      bandsEl = h("div.mono", { style: { fontWeight: 700 } });
-      bestEl = h("div.mono", { style: { fontWeight: 700 } });
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
-        h("div.hud", stat("Score", scoreEl), stat("Level", levelEl), stat("Bands", bandsEl), stat(`Best · ${cap(e.difficulty)}`, bestEl)),
-        h("div", { style: { display: "flex", gap: "10px", justifyContent: "center", alignItems: "flex-start" } }, cv.canvas,
-          h("div", { style: { background: "rgba(120,120,128,.12)", borderRadius: "10px", padding: "6px", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" } },
-            h("div", { style: { fontSize: "11px", fontWeight: 700, color: "var(--text2)" } }, "Next"), nextCv.canvas))));
+      nextCv = makeCanvas(60, 80);
+      header = runHeader(["Level", "Bands"]);
+      wellTouch(cv.canvas, { S, cell, play, drop });
+      const cap = (wide) => h("div", { "aria-hidden": true, style: { height: "9px", borderRadius: "9px", margin: wide ? "0 -8px" : "0", background: "linear-gradient(90deg, #8c541a, #ffd473, #9e611f)", boxShadow: "inset 0 -1px rgba(0,0,0,.25)" } });
+      board = h("div", { style: { margin: "0 8px", filter: "drop-shadow(0 6px 8px rgba(0,0,0,.3))" } }, cap(true), cap(),
+        h("div", { style: { padding: "0 4px", background: "rgba(255,255,255,.55)" } }, h("div", { style: { background: "linear-gradient(90deg, rgba(255,255,255,.16), transparent 14%), linear-gradient(#291c29, #402929)" } }, cv.canvas)), cap(), cap(true));
+      const el = h("div.wellgame", header.el, h("div.wellrow", board, h("div.wellside", h("div.wellbox", h("b", "Next"), nextCv.canvas))));
       hud();
-
-      cv.canvas.addEventListener("pointerdown", (ev) => {
-        swipe = { x: ev.clientX, y: ev.clientY, axis: null, cols: 0, rows: 0, lastY: ev.clientY, lastT: performance.now(), vy: 0 };
-        cv.canvas.setPointerCapture(ev.pointerId);
-      });
-      cv.canvas.addEventListener("pointermove", (ev) => {
-        if (!swipe) return;
-        const dx = ev.clientX - swipe.x, dy = ev.clientY - swipe.y, now = performance.now();
-        swipe.vy = ((ev.clientY - swipe.lastY) / Math.max(1, now - swipe.lastT)) * 1000;
-        swipe.lastY = ev.clientY; swipe.lastT = now;
-        if (!swipe.axis) {
-          if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) swipe.axis = "side";
-          else if (dy > 12 && dy > Math.abs(dx)) swipe.axis = "down";
-        }
-        if (swipe.axis === "side") {
-          const t = Math.trunc(dx / (cell * 0.9));
-          play((x) => { while (swipe.cols < t) { S.move(x, 1); swipe.cols++; } while (swipe.cols > t) { S.move(x, -1); swipe.cols--; } });
-        } else if (swipe.axis === "down") {
-          const t = Math.trunc(dy / cell);
-          play((x) => { while (swipe.rows < t) { S.softDrop(x); swipe.rows++; } });
-        }
-      });
-      cv.canvas.addEventListener("pointerup", (ev) => {
-        const s = swipe;
-        swipe = null;
-        if (!s) return;
-        if (!s.axis && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < 12) play((x) => S.rotate(x));
-        else if (s.axis === "down" && s.vy > 900) play((x) => S.hardDrop(x));
-      });
-
-      if (paused && !e.isOver) {
-        pauseMenu(root, {
-          tint: TINT, summary: `${cap(e.difficulty)} · Score ${e.score} · Level ${S.level(e)}`, rules: RULES,
-          onResume: () => { paused = false; render(); },
-          onRestart: () => { start(S.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
-        });
-      }
-      stop?.();
-      let sinceSave = 0;
-      stop = loop((dt) => {
-        if (!paused && !engine.isOver) {
-          play((x) => S.tick(x, Math.min(dt, 0.1)));
-          sinceSave += dt;
-          if (sinceSave > 3) { sinceSave = 0; persist(); }
-        }
-        draw();
-        if (engine.isOver && !ended) {
-          ended = true;
-          scoreCard(root, { title: "Game Over", score: engine.score, best: Math.max(previousBest, engine.score), isNewBest, tint: TINT,
-            detail: `Level ${S.level(engine)} · ${plural(engine.bands, "band")}`, onAgain: () => start(S.create(engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) });
-        }
-      });
+      return el;
     }
-
-    function render() { if (engine) playing(); else setup(); }
-    render();
   },
 };

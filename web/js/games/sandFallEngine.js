@@ -1,12 +1,13 @@
 // Sand Fall: one-color pieces fall into a 15x30 Well and crumble into sand
 // (4x4 grains per block). A color that connects wall to wall clears.
 // A grain byte holds color (low 3 bits, 1...5) and shade (bits 3-4).
-import { makeRng, rint, rrange, rshuffle } from "../core/rng.js";
+import { makeRng, randomSeed, rint, rrange, rshuffle } from "../core/rng.js";
 import { kindCells } from "./stackFallEngine.js";
 
-export const COLS = 15, ROWS = 30, N = 4, W = COLS * N, H = ROWS * N, PREVIEW = 2, RULES_VERSION = 2;
+export const COLS = 15, ROWS = 30, N = 4, W = COLS * N, H = ROWS * N, PREVIEW = 2, RULES_VERSION = 3;
 const LOCK_DELAY = 0.4, MAX_RESETS = 12, SAND_STEP = 1 / 120, BANDS_PER_LEVEL = 5;
-const COLORS = { easy: 3, medium: 4, hard: 5 };
+/** How many sand colors a run may have. */
+export const COLOR_CHOICES = [3, 4, 5];
 const I = 0, O = 1;
 
 export const colorOf = (g) => g & 7;
@@ -19,8 +20,7 @@ const spawnPiece = (n) => {
 };
 
 function refill(e) {
-  const colors = COLORS[e.difficulty];
-  while (e.queue.length < 7 + PREVIEW) e.queue.push(...rshuffle(e.rng, [0, 1, 2, 3, 4, 5, 6]).map((kind) => ({ kind, color: rrange(e.rng, 1, colors) })));
+  while (e.queue.length < 7 + PREVIEW) e.queue.push(...rshuffle(e.rng, [0, 1, 2, 3, 4, 5, 6]).map((kind) => ({ kind, color: rrange(e.rng, 1, e.colors) })));
 }
 function takeNext(e) { const n = e.queue.shift(); refill(e); return n; }
 function spawn(e, n) {
@@ -29,15 +29,18 @@ function spawn(e, n) {
   if (!fits(e, e.active)) e.isOver = true;
 }
 
-export function create(difficulty, seed) {
-  const e = { difficulty, rulesVersion: RULES_VERSION, rng: makeRng(seed), grains: Array(W * H).fill(0), active: null, queue: [], score: 0, bands: 0, locked: 0, chain: 0,
+export function create(colors, startLevel = 1, seed = randomSeed()) {
+  const e = { colors, startLevel, rulesVersion: RULES_VERSION, rng: makeRng(seed), grains: Array(W * H).fill(0), active: null, queue: [], score: 0, bands: 0, locked: 0, chain: 0,
     isOver: false, isSettled: true, fallTimer: 0, lockTimer: 0, sandTimer: 0, lockResets: 0, lowestY: 0, steps: 0 };
   refill(e);
   spawn(e, takeNext(e));
   return e;
 }
 
-export const level = (e) => 1 + Math.floor(e.bands / BANDS_PER_LEVEL);
+export const restarted = (e) => create(e.colors, e.startLevel);
+export const isFinished = (e) => e.isOver;
+export const hasStarted = (e) => e.locked > 0;
+export const level = (e) => e.startLevel + Math.floor(e.bands / BANDS_PER_LEVEL);
 export const nextPieces = (e) => e.queue.slice(0, PREVIEW);
 export const fallInterval = (lv) => Math.max(0.1, 0.8 * Math.pow(0.85, lv - 1));
 
@@ -185,7 +188,7 @@ function clearBands(e) {
     }
     if (reachesRight) {
       e.chain++;
-      const points = patch.length * e.chain;
+      const points = patch.length * e.chain * level(e);
       for (const i of patch) g[i] = 0;
       e.score += points;
       e.bands++;

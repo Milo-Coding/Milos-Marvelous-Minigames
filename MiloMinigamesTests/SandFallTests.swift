@@ -13,17 +13,25 @@ struct SandFallTests {
         e.grains.filter { Engine.color(of: $0) == color }.count
     }
 
-    @Test func difficultySetsTheNumberOfColors() {
-        for (d, n) in [(PuzzleDifficulty.easy, 3), (.medium, 4), (.hard, 5)] {
-            let e = Engine(difficulty: d, seed: 9)
-            let colors = Set(([e.active.color] + e.queue.map(\.color)).map(Int.init))
-            #expect(colors.isSubset(of: Set(1...n)))
-            #expect(Engine.colorCount(d) == n)
+    @Test func aRunUsesOnlyItsColors() {
+        for n in Engine.colorChoices {
+            let e = Engine(colors: n, seed: 9)
+            #expect(Set(([e.active.color] + e.queue.map(\.color)).map(Int.init)).isSubset(of: Set(1...n)))
+            #expect(e.bestKey == "\(n)")
+            #expect(e.restarted().colors == n)
         }
     }
 
+    @Test func aFasterStartPaysMore() {
+        var slow = Engine(sand: [Self.row("1")], next: [Next(kind: .o, color: 2)])
+        var fast = Engine(sand: [Self.row("1")], next: [Next(kind: .o, color: 2)], startLevel: 4)
+        slow.settle()
+        fast.settle()
+        #expect(fast.score == 4 * slow.score)
+    }
+
     @Test func everyBagHoldsAllSevenShapes() {
-        let e = Engine(difficulty: .easy, seed: 4)
+        let e = Engine(colors: 3, seed: 4)
         let seen = [e.active.kind] + e.queue.map(\.kind)
         #expect(Set(seen[0..<7]).count == 7)
     }
@@ -152,7 +160,7 @@ struct SandFallTests {
     }
 
     @Test func resumesWithTheSameFuture() throws {
-        var original = Engine(difficulty: .medium, seed: 12)
+        var original = Engine(colors: 4, seed: 12)
         original.move(by: -2)
         original.hardDrop()
         original.tick(0.2)

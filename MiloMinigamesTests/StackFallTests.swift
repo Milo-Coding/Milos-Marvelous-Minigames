@@ -7,7 +7,7 @@ struct StackFallTests {
     typealias Kind = Engine.Kind
 
     @Test func everyBagHoldsAllSevenPieces() {
-        let e = Engine(difficulty: .easy, seed: 4)
+        let e = Engine(startLevel: 1, seed: 4)
         let seen = [e.active.kind] + e.queue
         #expect(seen.count >= 14)
         #expect(Set(seen[0..<7]).count == 7)
@@ -71,7 +71,7 @@ struct StackFallTests {
 
     @Test func fourRowsAtOnceAreWorthTheMost() throws {
         let well = Array(repeating: "XXXXXXXXX.", count: 4)
-        var e = Engine(well: well, next: [.i, .t], difficulty: .medium)
+        var e = Engine(well: well, next: [.i, .t], startLevel: 5)
         e.rotate()
         for _ in 0..<10 { e.move(by: 1) }
         let dropped = e.hardDrop()
@@ -141,11 +141,11 @@ struct StackFallTests {
         #expect(abs(Engine.fallInterval(level: 15) - 0.05) < 0.001)
         #expect(Engine.fallInterval(level: 30) == 0.05)
         #expect(Engine.fallInterval(level: 5) > Engine.fallInterval(level: 10))
-        #expect(Engine(difficulty: .hard, seed: 1).level == 10)
+        #expect(Engine(startLevel: 10, seed: 1).level == 10)
     }
 
     @Test func resumesWithTheSameFuture() throws {
-        var original = Engine(difficulty: .medium, seed: 12)
+        var original = Engine(startLevel: 5, seed: 12)
         original.move(by: -2)
         original.tick(0.4)
         var restored = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(original))

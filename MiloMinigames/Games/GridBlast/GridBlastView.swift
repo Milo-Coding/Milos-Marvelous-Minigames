@@ -2,108 +2,67 @@ import SwiftUI
 
 struct GridBlastView: View {
     @State private var game = GridBlastGame()
-    @State private var isPaused = false
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
     /// The coordinate space drags and the board's frame are measured in.
     static let play = "gridBlastPlay"
-    static let tint = Color.indigo
+    static let tint = Color(red: 0.36, green: 0.34, blue: 0.9)
 
-    static let rules = "Drag a piece from the tray onto the grid. Fill a whole row or column to clear it. Clear with placement after placement to build a Streak that multiplies your points. Once all three pieces are placed you get three more; the game ends when none of them fit."
+    static let rules = """
+        Drag a piece from the tray onto the grid. Fill a whole row or column and it clears.
+
+        • Pieces never turn.
+        • Clear with one placement after another to build a Streak. It multiplies every clear.
+        • Clearing several lines at once pays far more than one by one.
+        • Once all three pieces are placed, you get three more.
+        • The game ends when none of them fit.
+
+        The pieces are picked at random, and the mix never changes during a game.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                PuzzleSetupView(
-                    gameID: GridBlastGame.gameID,
-                    rules: Self.rules + "\n\n" + bestScoresLine(GridBlastGame.gameID),
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score)" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Grid Blast")
-        .navigationBarTitleDisplayMode(.inline)
-        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isOver } ?? false, tint: Self.tint,
-                   summary: game.engine.map { "\($0.difficulty.title) · Score \($0.score)" } ?? "", rules: Self.rules, onRestart: { if let d = game.engine?.difficulty { game.newGame(d) } }, restartLosesRun: true)
-        .toolbar {
-            if game.engine != nil {
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear { game.loadSave() }
-        .onDisappear { game.persist() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { game.persist() }
-        }
+        RunScreen(session: game.session, title: "Grid Blast", tint: Self.tint, rules: Self.rules,
+                  summary: { "Score \($0.score.formatted())" },
+                  result: { ("No Room Left", plural($0.linesCleared, "line")) },
+                  isSettled: game.burst == nil, backdrop: AnyView(ToyRoomBackdrop(tint: Self.tint)),
+                  onPlay: { game.session.play(GridBlastEngine()) },
+                  board: playing)
     }
 
     private func playing(_ engine: GridBlastEngine) -> some View {
-        VStack(spacing: 18) {
-            header(engine)
+        VStack(spacing: 20) {
+            RunHeader(score: engine.score, best: game.session.shownBest)
+            streak(engine)
             Spacer(minLength: 0)
             board(engine)
+                .padding(8)
+                .background {
+                    RoundedRectangle(cornerRadius: 20).fill(Self.tint.darker(0.4)).offset(y: 6)
+                    RoundedRectangle(cornerRadius: 20).fill(LinearGradient(colors: [Self.tint.lighter(0.25), Self.tint], startPoint: .top, endPoint: .bottom))
+                }
             tray(engine)
             Spacer(minLength: 0)
         }
         .padding()
         .coordinateSpace(.named(Self.play))
         .overlay { draggedPiece(engine) }
+        .saturation(engine.isOver && game.burst == nil ? 0.25 : 1)
+        .animation(.easeOut(duration: 0.6), value: engine.isOver && game.burst == nil)
         .sensoryFeedback(.impact(weight: .light), trigger: engine.placements)
         .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: engine.linesCleared)
         .sensoryFeedback(.selection, trigger: game.drag?.index)
         .sensoryFeedback(.error, trigger: engine.isOver) { _, over in over }
-        .overlay {
-            if engine.isOver && game.burst == nil {
-                ScoreCardView(title: "No Room Left", score: engine.score, best: game.shownBest,
-                              isNewBest: game.isNewBest,
-                              detail: "\(engine.difficulty.title) · \(plural(engine.linesCleared, "line"))",
-                              tint: Self.tint,
-                              onPlayAgain: { game.newGame(engine.difficulty) },
-                              onBack: { dismiss() })
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .animation(.spring(duration: 0.35), value: engine.isOver && game.burst == nil)
     }
 
-    private func header(_ engine: GridBlastEngine) -> some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading) {
-                Text("Score").font(.caption).foregroundStyle(.secondary)
-                Text("\(engine.score)")
-                    .font(.largeTitle.bold().monospacedDigit())
-                    .contentTransition(.numericText())
-                    .animation(.snappy, value: engine.score)
-            }
-            Spacer()
-            if engine.streak >= 2 {
-                Text("Streak ×\(engine.streak)")
-                    .font(.headline)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.orange.opacity(0.15), in: Capsule())
-                    .transition(.scale.combined(with: .opacity))
-            }
-            Spacer()
-            VStack(alignment: .trailing) {
-                Text("Best · \(engine.difficulty.title)").font(.caption).foregroundStyle(.secondary)
-                Text("\(game.shownBest)").font(.title2.bold().monospacedDigit())
-            }
-        }
-        .animation(.spring(duration: 0.3), value: engine.streak)
-        .accessibilityElement(children: .combine)
+    /// The Streak, always in its place so nothing jumps when it starts.
+    private func streak(_ engine: GridBlastEngine) -> some View {
+        let isOn = engine.streak >= 1
+        return Label(isOn ? "Streak ×\(engine.streak)" : "No Streak", systemImage: "flame.fill")
+            .font(.system(.headline, design: .rounded, weight: .heavy))
+            .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 16).padding(.vertical, 7)
+            .background(isOn ? AnyShapeStyle(Color.orange.gradient) : AnyShapeStyle(.primary.opacity(0.07)), in: Capsule())
+            .scaleEffect(1 + 0.04 * Double(min(engine.streak, 6)))
+            .animation(.spring(duration: 0.3, bounce: 0.4), value: engine.streak)
     }
 
     // MARK: - Board
@@ -123,7 +82,7 @@ struct GridBlastView: View {
         return GeometryReader { geo in
             let cell = geo.size.width / CGFloat(n)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12))
+                RoundedRectangle(cornerRadius: 12).fill(Color(red: 0.09, green: 0.08, blue: 0.24))
                 ForEach(0..<n, id: \.self) { r in
                     ForEach(0..<n, id: \.self) { c in
                         let pos = GridBlastEngine.Cell(row: r, col: c)
@@ -136,7 +95,7 @@ struct GridBlastView: View {
                                 BlockCellView(color: BlockCellView.color(dragged.color), size: cell - 2, opacity: lit ? 0.85 : 0.4)
                             } else {
                                 RoundedRectangle(cornerRadius: cell * 0.15)
-                                    .fill(Color.secondary.opacity(0.10))
+                                    .fill(.white.opacity(0.07))
                                     .frame(width: cell - 2, height: cell - 2)
                             }
                         }
@@ -162,7 +121,10 @@ struct GridBlastView: View {
     }
 
     private func pointsPopup(_ burst: GridBlastGame.Burst) -> some View {
-        PopupText(text: burst.streak >= 2 ? "+\(burst.points)  ×\(burst.streak)" : "+\(burst.points)")
+        VStack(spacing: 0) {
+            if burst.lines >= 2 { PopupText(text: "\(burst.lines) Lines!") }
+            PopupText(text: burst.streak >= 2 ? "+\(burst.points)  ×\(burst.streak)" : "+\(burst.points)")
+        }
     }
 
     // MARK: - Tray
@@ -188,6 +150,7 @@ struct GridBlastView: View {
                 .accessibilityLabel(engine.tray[i].map { "Piece of \($0.cells.count) blocks" } ?? "Placed")
             }
         }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
         .animation(.spring(duration: 0.3), value: engine.tray)
     }
 

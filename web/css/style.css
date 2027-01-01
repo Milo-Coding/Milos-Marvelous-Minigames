@@ -261,3 +261,28 @@ body.darkscene .topbar * { color: #fff; }
 .hinted > * { animation: nudge .9s ease-in-out infinite alternate; }
 @keyframes nudge { to { scale: 1.14; } }
 @media (prefers-reduced-motion: reduce) { .hinted > * { animation: none; } }
+
+/* Run games: the start screen, the numbers above a board, and the result */
+.runstart { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 460px; margin: 0 auto; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; min-height: calc(100dvh - 100px); }
+.runstart img { width: 100%; height: auto; max-height: 42vh; object-fit: cover; border-radius: 24px; border: 3px solid rgba(255,255,255,.35); box-shadow: 0 6px 12px rgba(0,0,0,.3); }
+.bestbadge { color: #fff; font-weight: 800; font-size: 20px; padding: 6px 18px; border-radius: 99px; background: linear-gradient(#ffc233, #e68014); text-shadow: 0 1px rgba(0,0,0,.3); }
+.toycard .bestbadge { font-size: 17px; }
+.runfoot { align-self: stretch; margin-top: auto; display: flex; flex-direction: column; gap: 8px; position: sticky; bottom: calc(var(--safe-bottom) + 8px); }
+.optioncard { align-self: stretch; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: color-mix(in srgb, var(--card) 78%, transparent); }
+.optioncard > small { color: var(--text2); }
+.round { width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: var(--fill2); font-size: 22px; font-weight: 700; cursor: pointer; }
+.runheader { align-self: stretch; display: flex; align-items: flex-end; gap: 14px; font: 700 19px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+.runheader .score { flex: 1; font-size: 34px; font-weight: 800; line-height: 1; }
+.runheader .stat { text-align: center; line-height: 1.15; }
+.runheader .stat small { display: block; font-size: 11px; color: var(--text2); }
+.runheader .best { padding: 3px 10px; border-radius: 99px; background: color-mix(in srgb, var(--card) 70%, transparent); font-size: 17px; }
+.bigscore { font: 800 56px/1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+.wellgame { display: flex; flex-direction: column; gap: 12px; }
+.wellrow { display: flex; gap: 10px; justify-content: center; align-items: flex-start; }
+.wellside { display: flex; flex-direction: column; gap: 12px; }
+.wellbox { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--card) 78%, transparent); color: var(--text2); font: 700 14px ui-rounded, system-ui; }
+button.wellbox { cursor: pointer; }
+.wellbox.used { opacity: .5; }
+.over { filter: saturate(.25); transition: filter .6s; }
+.streak { font: 800 17px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; padding: 6px 16px; border-radius: 99px; background: var(--fill); color: var(--text2); transition: transform .3s cubic-bezier(.3,1.6,.6,1); }
+.streak.on { color: #fff; background: linear-gradient(#ffab33, #f58300); }

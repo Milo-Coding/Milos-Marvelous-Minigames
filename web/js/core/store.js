@@ -36,16 +36,23 @@ export const saves = {
   delete(gameID) { remove("save." + gameID); },
 };
 
-/** The highest score per Minigame and difficulty. */
+/** The highest score per Minigame. Most keep one Best, under "run"; a game may
+ *  keep several under its own keys, and some still have one per difficulty. */
 export const bests = {
-  best(gameID, difficulty) { return get(`${gameID}.best.${difficulty}`) ?? 0; },
-  /** The highest on any difficulty. */
-  top(gameID) { return Math.max(0, ...DIFFICULTIES.map((d) => this.best(gameID, d))); },
+  best(gameID, key = "run") { return get(`${gameID}.best.${key}`) ?? 0; },
+  /** The highest under any of the keys. */
+  top(gameID, keys = ["run", ...DIFFICULTIES]) { return Math.max(0, ...keys.map((k) => this.best(gameID, k))); },
   /** Returns true when the score beats the old Best. */
-  record(score, gameID, difficulty) {
-    if (score <= this.best(gameID, difficulty)) return false;
-    set(`${gameID}.best.${difficulty}`, score);
+  record(score, gameID, key = "run") {
+    if (score <= this.best(gameID, key)) return false;
+    set(`${gameID}.best.${key}`, score);
     return true;
+  },
+  /** For a game that dropped its difficulties: the highest of the old Bests
+   *  that can still be compared becomes its only Best. */
+  keepOne(gameID, difficulties = DIFFICULTIES) {
+    this.record(this.top(gameID, difficulties), gameID);
+    for (const d of DIFFICULTIES) remove(`${gameID}.best.${d}`);
   },
   /** Clears a Minigame's Bests once, when its rules change too much to compare old scores. */
   resetIfRulesChanged(gameID, rules) {

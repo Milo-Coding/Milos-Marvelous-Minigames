@@ -4,7 +4,7 @@ import Foundation
 /// as they fall; a full row clears. Pieces come from a shuffled Bag of all
 /// seven, one may be kept in Hold, and the game ends when a new piece has no
 /// room to appear.
-struct StackFallEngine: Codable, Equatable, Sendable {
+struct StackFallEngine: RunEngine, WellEngine, Equatable {
     static let columns = 10
     static let rows = 20
     /// Seconds a landed piece waits before it locks.
@@ -100,7 +100,8 @@ struct StackFallEngine: Codable, Equatable, Sendable {
         let points: Int
     }
 
-    let difficulty: PuzzleDifficulty
+    /// The level picked before the run. A higher one falls faster and pays
+    /// more from the first piece.
     let startLevel: Int
     /// Each cell's piece kind, or nil when empty; row 0 is the top.
     private(set) var grid: [[Kind?]]
@@ -122,19 +123,10 @@ struct StackFallEngine: Codable, Equatable, Sendable {
     /// The lowest row the piece has reached; going lower gives fresh resets.
     private var lowestRow: Int
 
-    static func startLevel(_ d: PuzzleDifficulty) -> Int {
-        switch d {
-        case .easy: 1
-        case .medium: 5
-        case .hard: 10
-        }
-    }
-
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
-        startLevel = Self.startLevel(difficulty)
+    init(startLevel: Int, seed: UInt64 = .random(in: .min ... .max)) {
+        self.startLevel = startLevel
         rng = SeededGenerator(seed: seed)
         grid = Self.emptyGrid
         active = .spawn(.i)
@@ -145,9 +137,8 @@ struct StackFallEngine: Codable, Equatable, Sendable {
 
     /// A game on a hand-made Well (rows of "X" and ".", bottom-aligned) with
     /// the given pieces coming next (for tests).
-    init(well rows: [String], next: [Kind], difficulty: PuzzleDifficulty = .easy, seed: UInt64 = 1) {
-        self.difficulty = difficulty
-        startLevel = Self.startLevel(difficulty)
+    init(well rows: [String], next: [Kind], startLevel: Int = 1, seed: UInt64 = 1) {
+        self.startLevel = startLevel
         rng = SeededGenerator(seed: seed)
         var g = Self.emptyGrid
         for (i, line) in rows.reversed().enumerated() {
@@ -160,6 +151,8 @@ struct StackFallEngine: Codable, Equatable, Sendable {
         refillQueue()
         spawn(next[0])
     }
+
+    func restarted() -> StackFallEngine { StackFallEngine(startLevel: startLevel) }
 
     static var emptyGrid: [[Kind?]] {
         Array(repeating: Array(repeating: nil, count: columns), count: rows)

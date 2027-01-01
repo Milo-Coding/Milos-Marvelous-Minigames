@@ -3,7 +3,14 @@ import SwiftUI
 @main
 struct MiloMinigamesApp: App {
     init() {
-        SandFallGame.dropOutdatedResults()
+        // Games whose rules changed: see GAME_RULES.md, Fair resets.
+        let best = BestScores.shared
+        best.keepOne(for: StackFallGame.gameID)
+        best.keepOne(for: GridBlastGame.gameID, of: [.medium])
+        best.resetIfRulesChanged(for: SandFallGame.gameID, rules: SandFallEngine.rules)
+        // Removes Saves that no longer load, so the Library doesn't offer them.
+        _ = SaveStore.shared.load(SandFallEngine.self, for: SandFallGame.gameID)
+        _ = SaveStore.shared.load(GridBlastEngine.self, for: GridBlastGame.gameID)
         GateRushGame.dropOutdatedResults()
     }
 
