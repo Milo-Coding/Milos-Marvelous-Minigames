@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RushRescueView: View {
     @State private var game = RushRescueGame()
-    @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
     static let paints: [Color] = [
@@ -11,107 +10,35 @@ struct RushRescueView: View {
         Color(red: 0.20, green: 0.70, blue: 0.32),
         Color(red: 0.98, green: 0.76, blue: 0.10),
         Color(red: 0.60, green: 0.30, blue: 0.85),
+        Color(red: 0.10, green: 0.68, blue: 0.70),
     ]
+    static let tint = Color(red: 0.95, green: 0.52, blue: 0.10)
 
     static func paint(_ color: Int) -> Color { paints[color % paints.count] }
 
-    static let rules = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over."
+    static let rules = """
+        Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something is in its way it bumps and stays put, at no cost.
+
+        The passenger at the front of the line boards a parked vehicle with their color and mark. A full vehicle leaves and frees its bay. Look down the line before you tap: if every bay is full and none fits the front passenger, the level is lost.
+
+        Rescue everyone. You earn three stars if the bays never fill up, and two if they fill up once or twice.
+
+        Every fifth level is a Challenge with one bay fewer. Clear it for all three stars.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else if game.isDealing {
-                ProgressView("Parking the cars…")
-            } else {
-                PuzzleSetupView(
-                    gameID: RushRescueGame.gameID,
-                    rules: Self.rules,
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.rescued)/\($0.totalPassengers) rescued" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Rush Rescue")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if game.engine != nil {
-                if game.canPause && !game.isPaused {
-                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
-                }
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear {
-            game.loadSave()
-            game.isOnScreen = scenePhase == .active
-        }
-        .onDisappear {
-            game.isOnScreen = false
-            game.persist()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
-            if phase != .active {
-                game.pause()
-                game.persist()
-            }
-        }
+        LevelScreen(session: game.session, title: "Rush Rescue", tint: Self.tint, rules: Self.rules,
+                    summary: { "\($0.rescued)/\($0.totalPassengers) rescued" }, result: Self.result,
+                    isSettled: game.riders.isEmpty, pausesWhenLeft: true) { RushRescueBoard(game: game, engine: $0) }
+            .onAppear { game.isOnScreen = scenePhase == .active }
+            .onDisappear { game.isOnScreen = false }
+            .onChange(of: scenePhase) { _, phase in game.isOnScreen = phase == .active }
     }
 
-    private func playing(_ engine: RushRescueEngine) -> some View {
-        RushRescueBoard(game: game, engine: engine)
-            .opacity(game.isPaused ? 0 : 1)
-            .allowsHitTesting(!game.isPaused)
-            .accessibilityHidden(game.isPaused)
-            .overlay {
-                if game.isPaused && !engine.isFinished {
-                    pauseCard(engine)
-                } else if engine.isFinished && game.riders.isEmpty {
-                    endCard(engine).transition(.scale(scale: 0.6).combined(with: .opacity))
-                }
-            }
-            .animation(.spring(duration: 0.5, bounce: 0.4), value: engine.isFinished && game.riders.isEmpty)
-    }
-
-    private func pauseCard(_ engine: RushRescueEngine) -> some View {
-        PauseMenu(tint: .orange, summary: "\(engine.difficulty.title) · \(engine.rescued)/\(engine.totalPassengers) rescued", rules: Self.rules,
-                  onResume: game.resume, onRestart: game.restart)
-    }
-
-    private func endCard(_ engine: RushRescueEngine) -> some View {
-        VStack(spacing: 12) {
-            if engine.isWon {
-                Image(systemName: "bus.fill").font(.system(size: 56)).foregroundStyle(.orange)
-                Text("Everyone's Safe!").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(engine.totalPassengers) rescued")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("No Room!").font(.largeTitle.bold())
-                Text("Every bay is full and none fits the passenger at the front.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                Text("\(engine.rescued)/\(engine.totalPassengers) rescued").font(.headline.monospacedDigit())
-                Button("Try This Board Again") { withAnimation { game.restart() } }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-            }
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-            Button("Change Difficulty") { game.abandon() }
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
-        .padding()
+    private static func result(_ e: RushRescueEngine) -> (title: String, detail: String) {
+        guard e.isWon else { return ("No Room!", "Every bay is full and none fits the passenger at the front. \(e.rescued)/\(e.totalPassengers) rescued.") }
+        let full = e.timesFull == 1 ? "once" : "\(e.timesFull) times"
+        return ("Everyone's Safe!", LevelCurve.isChallenge(e.level) || e.timesFull == 0 ? "\(e.totalPassengers) rescued" : "The bays filled up \(full)")
     }
 }
 
@@ -139,7 +66,7 @@ struct RushRescueBoard: View {
         .overlay(alignment: .topLeading) {
             ForEach(game.riders) { rider in
                 if let bay = bayFrames[rider.bay], lineFront != .zero {
-                    WalkingPassenger(color: RushRescueView.paint(rider.color),
+                    WalkingPassenger(color: rider.color,
                                      from: CGPoint(x: lineFront.midX, y: lineFront.midY),
                                      to: CGPoint(x: bay.midX, y: bay.midY),
                                      size: lineFront.height)
@@ -155,16 +82,20 @@ struct RushRescueBoard: View {
 
     private var header: some View {
         HStack {
-            Spacer()
             Label {
                 Text("\(engine.rescued)/\(engine.totalPassengers)")
                     .contentTransition(.numericText())
             } icon: {
-                Image(systemName: "figure.wave")
+                Image(systemName: "figure.wave").foregroundStyle(RushRescueView.tint)
             }
-            .font(.title2.bold().monospacedDigit())
+            .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
             .accessibilityElement()
             .accessibilityLabel("\(engine.rescued) of \(engine.totalPassengers) passengers rescued")
+            Spacer()
+            StarRow(stars: engine.stars, size: 20)
+                .animation(.spring, value: engine.stars)
+                .accessibilityElement()
+                .accessibilityLabel("On course for \(engine.stars) stars")
         }
     }
 
@@ -173,7 +104,7 @@ struct RushRescueBoard: View {
         let shown = Array(engine.line.prefix(Self.shownInLine).enumerated())
         return HStack(spacing: 2) {
             ForEach(shown, id: \.offset) { i, color in
-                PassengerFigure(color: RushRescueView.paint(color))
+                PassengerFigure(color: color)
                     .frame(width: 24, height: 34)
                     .id(engine.rescued + i)
                     .scaleEffect(i == 0 ? 1.15 : 1, anchor: .bottom)
@@ -192,11 +123,20 @@ struct RushRescueBoard: View {
             if engine.line.count > Self.shownInLine {
                 Text("+\(engine.line.count - Self.shownInLine)")
                     .font(.callout.bold().monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(white: 0.3))
                     .contentTransition(.numericText())
             }
         }
         .frame(height: 38)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        // A paved platform with a yellow safety line.
+        .background {
+            RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.80).gradient)
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(Color(red: 1, green: 0.8, blue: 0.1)).frame(height: 3).padding(.horizontal, 12).padding(.bottom, 2)
+                }
+        }
         .animation(.spring(duration: 0.35), value: engine.rescued)
         .accessibilityElement()
         .accessibilityLabel(engine.line.first.map { "\(engine.line.count) passengers waiting, \(RushRescueEngine.colorNames[$0]) at the front" } ?? "Everyone has boarded")
@@ -226,7 +166,7 @@ struct RushRescueBoard: View {
             if let parked {
                 let length = CGFloat(parked.vehicle.length)
                 let unit = min(34, 104 / length)
-                VehicleArt(length: parked.vehicle.length, color: RushRescueView.paint(parked.vehicle.color),
+                VehicleArt(length: parked.vehicle.length, paint: parked.vehicle.color,
                            direction: .up, aboard: parked.aboard)
                     .frame(width: unit, height: unit * length)
                     .id(parked.vehicle.id)
@@ -256,6 +196,7 @@ struct RushRescueGrid: View {
     /// How often each Vehicle has shaken. Counted per Vehicle, so a new Bump
     /// never shakes the ones from the last Bump again.
     @State private var shakes: [Int: Int] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -275,10 +216,10 @@ struct RushRescueGrid: View {
                 ForEach(engine.vehicles) { v in
                     let shake = shakes[v.id, default: 0]
                     let horizontal = v.direction == .left || v.direction == .right
-                    VehicleArt(length: v.length, color: RushRescueView.paint(v.color), direction: v.direction, aboard: nil)
+                    VehicleArt(length: v.length, paint: v.color, direction: v.direction, aboard: nil)
                         .padding(s * 0.05)
                         .frame(width: horizontal ? CGFloat(v.length) * s : s, height: horizontal ? s : CGFloat(v.length) * s)
-                        .modifier(Shake(distance: s * 0.12, horizontal: horizontal, animatableData: CGFloat(shake)))
+                        .modifier(Shake(distance: reduceMotion ? 0 : s * 0.12, horizontal: horizontal, animatableData: CGFloat(shake)))
                         .animation(.linear(duration: 0.3), value: shake)
                         .contentShape(Rectangle())
                         .offset(x: CGFloat(min(v.col, v.front.col)) * s, y: CGFloat(min(v.row, v.front.row)) * s)
@@ -300,7 +241,11 @@ struct RushRescueGrid: View {
 
     private func tap(_ v: RushRescueEngine.Vehicle) {
         let bump = game.lastBump, wiggle = game.lastWiggle
-        withAnimation(.easeIn(duration: 0.35)) { game.tap(v.id) }
+        switch withAnimation(.easeIn(duration: 0.35), { game.tap(v.id) }) {
+        case .escaped: Sound.whoosh.play()
+        case .bumped, .noBay: Sound.bump.play()
+        case .ignored: break
+        }
         if let b = game.lastBump, b != bump {
             shakes[b.vehicle, default: 0] += 1
             shakes[b.blocker, default: 0] += 1
@@ -320,9 +265,12 @@ struct RushRescueGrid: View {
 /// is open to show its seats filling up.
 struct VehicleArt: View {
     let length: Int
-    let color: Color
+    /// The color's index, for its paint and its mark.
+    let paint: Int
     let direction: RushRescueEngine.Direction
     let aboard: Int?
+
+    private var color: Color { RushRescueView.paint(paint) }
 
     var body: some View {
         Canvas { ctx, size in
@@ -369,6 +317,9 @@ struct VehicleArt: View {
         ctx.fill(bodyPath, with: .linearGradient(Gradient(colors: [color.mix(with: .white, by: 0.25), color, color.mix(with: .black, by: 0.2)]),
                                                   startPoint: CGPoint(x: 0, y: -half), endPoint: CGPoint(x: 0, y: half)))
         ctx.stroke(bodyPath, with: .color(.black.opacity(0.25)), lineWidth: max(u * 0.025, 0.8))
+        // A toy's gloss along one side.
+        ctx.fill(Path(roundedRect: CGRect(x: body.minX + u * 0.2, y: -half * 0.95, width: body.width - u * 0.4, height: half * 0.16), cornerRadius: half * 0.08),
+                 with: .color(.white.opacity(0.45)))
 
         // Lights.
         for side in [-1.0, 1.0] {
@@ -407,6 +358,11 @@ struct VehicleArt: View {
                     ctx.stroke(seat, with: .color(.white.opacity(0.35)), lineWidth: max(r * 0.2, 0.6))
                 }
             }
+            // The mark on the hood.
+            var upright = ctx
+            upright.translateBy(x: front - u * (length == 4 ? 0.06 : 0.22), y: 0)
+            upright.rotate(by: -angle)
+            if length < 4 { ColorMark.draw(paint, in: upright, at: .zero, size: u * 0.2, paint: .white) }
             return
         }
 
@@ -434,7 +390,12 @@ struct VehicleArt: View {
         }
 
         // Arrow on the roof.
-        let mid = (rear + wsBack) / 2 + u * 0.04
+        let mid = (rear + wsBack) / 2 + u * 0.04 + u * 0.24
+        // The color's mark behind it, upright whichever way the Vehicle points.
+        var upright = ctx
+        upright.translateBy(x: mid - u * (length == 2 ? 0.5 : 0.62), y: 0)
+        upright.rotate(by: -angle)
+        ColorMark.draw(paint, in: upright, at: .zero, size: u * (length == 2 ? 0.28 : 0.36), paint: .white)
         var arrow = Path()
         arrow.move(to: CGPoint(x: mid - u * 0.1, y: -u * 0.13))
         arrow.addLine(to: CGPoint(x: mid + u * 0.08, y: 0))
@@ -443,11 +404,12 @@ struct VehicleArt: View {
     }
 }
 
-/// A Passenger: a round head over shoulders in their color.
+/// A Passenger: a round head over shoulders in their color, with its mark.
 struct PassengerFigure: View {
-    let color: Color
+    let color: Int
 
     var body: some View {
+        let paint = RushRescueView.paint(color)
         Canvas { ctx, size in
             let w = size.width, h = size.height
             let headR = min(w, h) * 0.22
@@ -457,18 +419,19 @@ struct PassengerFigure: View {
                            control1: CGPoint(x: w * 0.12, y: h * 0.42),
                            control2: CGPoint(x: w * 0.88, y: h * 0.42))
             torso.closeSubpath()
-            ctx.fill(torso, with: .linearGradient(Gradient(colors: [color.mix(with: .white, by: 0.2), color.mix(with: .black, by: 0.15)]),
+            ctx.fill(torso, with: .linearGradient(Gradient(colors: [paint.mix(with: .white, by: 0.2), paint.mix(with: .black, by: 0.15)]),
                                                    startPoint: CGPoint(x: 0, y: h * 0.5), endPoint: CGPoint(x: 0, y: h)))
             let head = Path(ellipseIn: CGRect(x: w / 2 - headR, y: h * 0.42 - headR * 2, width: headR * 2, height: headR * 2))
             ctx.fill(head, with: .color(Color(red: 1, green: 0.85, blue: 0.7)))
             ctx.stroke(head, with: .color(.black.opacity(0.25)), lineWidth: 0.8)
+            ColorMark.draw(color, in: ctx, at: CGPoint(x: w / 2, y: h * 0.78), size: w * 0.42, paint: .white)
         }
     }
 }
 
 /// A Passenger walking from the front of the line to its Bay.
 struct WalkingPassenger: View {
-    let color: Color
+    let color: Int
     let from: CGPoint
     let to: CGPoint
     let size: CGFloat

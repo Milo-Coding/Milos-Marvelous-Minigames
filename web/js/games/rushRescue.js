@@ -1,13 +1,23 @@
 // Rush Rescue view: tap vehicles to drive them into Bays; passengers board
 // one every 0.17 s.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
-import { saves, cap } from "../core/store.js";
+import { h, clear, haptic, reducedMotion } from "../core/ui.js";
+import { sound } from "../core/sound.js";
+import { isChallenge } from "../core/levels.js";
+import { mark } from "../core/marks.js";
+import { starRow } from "../core/menus.js";
+import { levelGame } from "../core/levelgame.js";
 import * as R from "./rushRescueEngine.js";
 
-const ID = "rushRescue", BOARD_MS = 170, SHOWN_IN_LINE = 12;
-const PAINTS = ["rgb(230,56,54)", "rgb(41,115,230)", "rgb(51,179,82)", "rgb(250,194,26)", "rgb(153,77,217)"];
-const RULES = "Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something's in its way it bumps and stays put. The passenger at the front of the line boards a parked vehicle of their color, and a vehicle leaves once it's full, freeing its bay. Rescue everyone. If every bay is full and none fits the front passenger, the game is over.";
+const TINT = "#f2851a", BOARD_MS = 170, SHOWN_IN_LINE = 12, FIGURE = 26;
+const PAINTS = ["rgb(230,56,54)", "rgb(41,115,230)", "rgb(51,179,82)", "rgb(250,194,26)", "rgb(153,77,217)", "rgb(26,173,179)"];
+const COLOR_NAMES = ["red", "blue", "green", "yellow", "purple", "teal"];
+const RULES = `Every vehicle points one way. Tap one with a clear path to drive it off the board and into the next free bay. If something is in its way it bumps and stays put, at no cost.
+
+The passenger at the front of the line boards a parked vehicle with their color and mark. A full vehicle leaves and frees its bay. Look down the line before you tap: if every bay is full and none fits the front passenger, the level is lost.
+
+Rescue everyone. You earn three stars if the bays never fill up, and two if they fill up once or twice.
+
+Every fifth level is a Challenge with one bay fewer. Clear it for all three stars.`;
 const ROT = { right: 0, down: 90, left: 180, up: 270 };
 
 /** Mixes an "rgb(r,g,b)" color with white (`to` 255) or black (`to` 0). */
@@ -19,7 +29,8 @@ const mix = (color, to, by) => `rgb(${color.match(/\d+/g).map((n) => Math.round(
  * set) the roof is open to show its seats filling up. `along` and `across` are
  * its size in pixels. Drawn pointing right, 100 units wide, then turned.
  */
-function vehicleSVG(len, color, direction, along, across, aboard = null) {
+function vehicleSVG(len, index, direction, along, across, aboard = null) {
+  const color = PAINTS[index], upright = (x, size) => `<g transform="translate(${x} 0) rotate(${-ROT[direction]})">${mark(index, 0, 0, size, "#fff")}</g>`;
   const L = (100 * along) / across, rear = 4 - L / 2, front = L / 2 - 4, half = 36, bus = len === 4;
   const rect = (x, y, w, hgt, r, fill, more = "") => `<rect x="${x}" y="${y}" width="${w}" height="${hgt}" rx="${r}" fill="${fill}" ${more}/>`;
   const both = (draw) => draw(-1) + draw(1);
@@ -31,6 +42,9 @@ function vehicleSVG(len, color, direction, along, across, aboard = null) {
   for (const x of bus ? [rear + 50, rear + 110, front - 55] : [rear + 42, front - 45]) art += both((k) => rect(x - 15, k * half - 7 - k * 2, 30, 14, 5, "rgb(26,26,26)"));
   art += body("rgba(0,0,0,.3)", 'transform="translate(3 5)"') + body(`url(#${paint})`, 'stroke="rgba(0,0,0,.25)" stroke-width="2.5"');
   art += both((k) => rect(front - 10, k * half * 0.7 - 6, 8, 12, 3, "rgb(255,242,153)") + rect(rear + 2, k * half * 0.7 - 5, 6, 10, 2, "rgb(191,13,13)"));
+
+  // A toy's gloss along one side.
+  art += rect(rear + 20, -half * 0.95, front - rear - 40, 6, 3, "rgba(255,255,255,.45)");
 
   // Windshield, slightly wider at the front.
   const back = front - (bus ? 30 : 62), nose = front - (bus ? 12 : 38);
@@ -55,57 +69,52 @@ function vehicleSVG(len, color, direction, along, across, aboard = null) {
       art += rect(from, -half / 2, to - from, half, 8, `rgba(255,255,255,${bus ? 0.25 : 0.12})`);
     }
     // Arrow on the roof.
-    const mid = (rear + back) / 2 + 4;
+    const mid = (rear + back) / 2 + 28;
     art += `<path d="M${mid - 10} -13L${mid + 8} 0L${mid - 10} 13" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`;
+    // The color's mark behind it, upright whichever way the vehicle points.
+    art += upright(mid - (len === 2 ? 50 : 62), len === 2 ? 28 : 36);
   }
 
   const flat = direction === "left" || direction === "right", [w, hgt] = flat ? [L, 100] : [100, L];
   return `<svg viewBox="${-w / 2} ${-hgt / 2} ${w} ${hgt}" width="${flat ? along : across}" height="${flat ? across : along}" style="display:block"><g transform="rotate(${ROT[direction]})">${art}</g></svg>`;
 }
-const person = (color, size = 24) => h("div", { style: { width: size + "px", height: size * 1.4 + "px", position: "relative", flex: "none" } },
-  h("div", { style: { position: "absolute", left: "25%", top: 0, width: "50%", height: "36%", borderRadius: "50%", background: "rgb(255,217,179)", border: "1.5px solid rgba(0,0,0,.3)", boxSizing: "border-box" } }),
-  h("div", { style: { position: "absolute", left: "12%", bottom: 0, width: "76%", height: "60%", borderRadius: "40% 40% 12% 12%", background: color, border: "1.5px solid rgba(0,0,0,.3)", boxSizing: "border-box" } }));
+/** A passenger: a round head over shoulders in their color, with its mark. */
+const person = (color) => h("div", { html: `<svg width="24" height="34" viewBox="0 0 24 34" style="display:block" stroke="rgba(0,0,0,.25)">
+  <path d="M3 34V23a9 9 0 0 1 18 0V34Z" fill="${PAINTS[color]}"/><circle cx="12" cy="6.500" r="6" fill="rgb(255,217,179)"/>${mark(color, 12, 26, 11, "#fff", 'stroke="none"')}</svg>`, style: { flex: "none" } });
 
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let engine = null, pending = saves.load(ID), paused = false, timer = null, s = 40, countEl, lineEl, baysEl, boardEl, els = new Map(), endShown = false;
-    const persist = () => { if (!engine) return; if (R.isFinished(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    const stopClock = () => { clearInterval(timer); timer = null; };
-    ctx.onHide(() => { if (engine && !R.isFinished(engine) && !paused) { paused = true; render(); } persist(); });
-    ctx.onCleanup(() => { stopClock(); persist(); });
-
-    const summary = (e) => `${cap(e.difficulty)} · ${e.rescued}/${e.totalPassengers} rescued`;
-    function setup() {
-      ctx.setActions([]);
-      stopClock();
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES,
-        savedSummary: pending && summary(pending),
-        startNeedsConfirmation: !!pending && R.hasStarted(pending),
-        onResume: () => start(pending),
-        onStart: (d) => newGame(d),
-      });
-    }
-    function newGame(d) { start(R.create(d, (Math.random() * 2 ** 32) >>> 0)); }
-    function start(e) { pending = null; paused = false; endShown = false; engine = e; persist(); render(); }
+    let timer = null, s = 40, walking = 0, countEl, starsEl, lineEl, baysEl, boardEl, els = new Map();
+    const game = levelGame(ctx, {
+      id: "rushRescue", tint: TINT, rules: RULES, E: R, draw, pausesWhenLeft: true,
+      summary: (e) => `${e.rescued}/${e.totalPassengers} rescued`,
+      result: (e) => (R.isWon(e)
+        ? { title: "Everyone's Safe!", detail: isChallenge(e.level) || !e.timesFull ? `${e.totalPassengers} rescued` : `The bays filled up ${e.timesFull === 1 ? "once" : e.timesFull + " times"}` }
+        : { title: "No Room!", detail: `Every bay is full and none fits the passenger at the front. ${e.rescued}/${e.totalPassengers} rescued.` }),
+      isSettled: () => !walking,
+    });
+    ctx.onCleanup(() => clearInterval(timer));
 
     function tap(v) {
-      if (paused || R.isFinished(engine)) return;
+      const engine = game.engine;
+      if (game.paused || game.isOver()) return;
       const res = R.tap(engine, v.id);
       const el = els.get(v.id);
       if (res.kind === "bumped") {
         haptic([30, 40, 30]);
+        sound.play("bump");
         const [dr, dc] = R.STEP[v.direction];
         const base = el.style.transform;
         el.animate([{ transform: base }, { transform: `${base} translate(${dc * s * 0.18}px, ${dr * s * 0.18}px)` }, { transform: base }], { duration: 220 });
         els.get(res.into)?.animate([{ filter: "brightness(1)" }, { filter: "brightness(1.6)" }, { filter: "brightness(1)" }], { duration: 300 });
       } else if (res.kind === "noBay") {
         haptic(20);
+        sound.play("bump");
         const base = el.style.transform;
-        el.animate([{ transform: base }, { transform: `${base} rotate(4deg)` }, { transform: `${base} rotate(-4deg)` }, { transform: base }], { duration: 260 });
+        if (!reducedMotion()) el.animate([{ transform: base }, { transform: `${base} rotate(4deg)` }, { transform: `${base} rotate(-4deg)` }, { transform: base }], { duration: 260 });
       } else if (res.kind === "escaped") {
         haptic(8);
+        sound.play("whoosh");
         const [dr, dc] = R.STEP[v.direction];
         const side = s * engine.size;
         el.style.transition = "transform .3s ease-in, opacity .3s";
@@ -115,38 +124,45 @@ export default {
         setTimeout(() => el.remove(), 320);
         els.delete(v.id);
       }
-      persist();
       update();
+      game.commit();
     }
 
     function step() {
-      if (paused || !engine) return;
+      const engine = game.engine;
+      if (!engine || game.paused || game.isOver()) return;
       const b = R.board(engine);
       if (!b) return;
       haptic(4);
+      if (b.departed) sound.play("star"); else sound.pop(engine.bays[b.bay].aboard);
       // A passenger walks from the front of the line to its bay.
       const from = lineEl.firstChild?.getBoundingClientRect(), to = baysEl.children[b.bay]?.getBoundingClientRect();
       if (from && to) {
-        const p = person(PAINTS[b.color]);
+        const p = person(b.color);
+        walking++;
         Object.assign(p.style, { position: "fixed", left: from.left + "px", top: from.top + "px", zIndex: 20, pointerEvents: "none", transition: "transform .3s ease-in-out, opacity .3s" });
         document.body.append(p);
         requestAnimationFrame(() => { p.style.transform = `translate(${to.left + to.width / 2 - from.left - 12}px, ${to.top + to.height / 2 - from.top - 17}px) scale(.6)`; p.style.opacity = ".2"; });
-        setTimeout(() => p.remove(), 320);
+        setTimeout(() => { p.remove(); walking--; }, 320);
       }
-      if (!R.boardingBay(engine)) persist();
       update(b.departed ? b.bay : null);
+      game.commit({ save: R.boardingBay(engine) == null });
     }
 
     function update(departedBay = null) {
-      const e = engine;
+      const e = game.engine;
+      clear(starsEl).append(starRow(R.starsOf(e)));
+      starsEl.setAttribute("aria-label", `On course for ${R.starsOf(e)} stars`);
       countEl.textContent = `🙋 ${e.rescued}/${e.totalPassengers}`;
       clear(lineEl);
-      e.line.slice(0, SHOWN_IN_LINE).forEach((c, i) => {
-        const p = person(PAINTS[c]);
-        if (i === 0) { p.style.transform = "scale(1.15)"; p.style.transformOrigin = "bottom"; p.style.boxShadow = "0 6px 0 -2px rgba(255,149,0,.45)"; }
+      // Leaves room for the count of those not shown.
+      const shown = Math.min(SHOWN_IN_LINE, Math.floor((Math.min(window.innerWidth - 32, 528) - 64) / FIGURE));
+      e.line.slice(0, shown).forEach((c, i) => {
+        const p = person(c);
+        if (i === 0) { p.style.transform = "scale(1.15)"; p.style.transformOrigin = "bottom"; }
         lineEl.append(p);
       });
-      if (e.line.length > SHOWN_IN_LINE) lineEl.append(h("span", { style: { marginLeft: "auto", fontWeight: 700, color: "var(--text2)" } }, `+${e.line.length - SHOWN_IN_LINE}`));
+      if (e.line.length > shown) lineEl.append(h("span", { style: { marginLeft: "auto", fontWeight: 700, color: "#4d4d4d" } }, `+${e.line.length - shown}`));
       const stuck = R.isStuck(e);
       e.bays.forEach((b, i) => {
         const slot = baysEl.children[i];
@@ -158,46 +174,29 @@ export default {
         const inner = slot.querySelector(".v");
         if (!b) {
           if (inner && departedBay === i) {
-            inner.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-44px) scale(.7)", opacity: 0 }], { duration: 400, easing: "ease-in" }).onfinish = () => { inner.remove(); slot.querySelector(".p").style.display = "flex"; };
+            inner.animate([{ transform: "translate(-50%,-50%)", opacity: 1 }, { transform: "translate(-50%, calc(-50% - 44px)) scale(.7)", opacity: 0 }], { duration: 400, easing: "ease-in" }).onfinish = () => { inner.remove(); slot.querySelector(".p").style.display = "flex"; };
           } else { inner?.remove(); slot.querySelector(".p").style.display = "flex"; }
           return;
         }
         slot.querySelector(".p").style.display = "none";
         const unit = Math.min(34, 104 / b.vehicle.length);
-        const v = h("div.v", { style: { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)" }, html: vehicleSVG(b.vehicle.length, PAINTS[b.vehicle.color], "up", unit * b.vehicle.length, unit, b.aboard) });
+        const v = h("div.v", { style: { position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)" }, html: vehicleSVG(b.vehicle.length, b.vehicle.color, "up", unit * b.vehicle.length, unit, b.aboard) });
         inner?.remove();
         slot.append(v);
         if (wasEmpty) v.animate([{ transform: "translate(-50%, 110px)", opacity: 0 }, { transform: "translate(-50%,-50%)", opacity: 1 }], { duration: 450, easing: "cubic-bezier(.3,1.3,.5,1)" });
       });
-      if (R.isFinished(e) && !endShown) { endShown = true; setTimeout(endCard, 500); }
     }
 
-    function endCard() {
-      const e = engine;
-      stopClock();
-      const items = R.isWon(e)
-        ? [h("div", { style: { fontSize: "56px" } }, "🚌"), h("h2", "Everyone's Safe!"), h("p", `${cap(e.difficulty)} · ${e.totalPassengers} rescued`)]
-        : [h("h2", "No Room!"), h("p", "Every bay is full and none fits the passenger at the front."),
-          h("b.mono", `${e.rescued}/${e.totalPassengers} rescued`), h("button.btn", { style: { color: "var(--orange)" }, on: { click: () => { R.restart(engine); endShown = false; persist(); render(); } } }, "Try This Board Again")];
-      overlayCard(root, ...items,
-        h("button.btn.prominent", { style: { background: "var(--orange)" }, on: { click: () => newGame(e.difficulty) } }, "Play Again"),
-        h("button.btn", { on: { click: () => { saves.delete(ID); engine = null; render(); } } }, "Change Difficulty")).classList.add("clear");
-    }
-
-    function playing() {
-      const e = engine;
-      ctx.setActions([
-        !R.isFinished(e) && !paused && { label: "❚❚", onClick: () => { paused = true; persist(); render(); } },
-        { label: "New Game", onClick: async () => {
-          if (R.hasStarted(engine) && !R.isFinished(engine) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-          saves.delete(ID); engine = null; render();
-        } },
-      ].filter(Boolean));
+    function draw(e) {
+      walking = 0;
       const W = Math.min(window.innerWidth - 32, 528);
-      const side = Math.max(220, Math.min(W, window.innerHeight - 330));
+      const side = Math.max(220, Math.min(W, window.innerHeight - 350));
       s = side / e.size;
+      starsEl = h("div", { role: "img" });
       countEl = h("div.mono", { style: { fontSize: "22px", fontWeight: 700 } });
-      lineEl = h("div", { style: { display: "flex", gap: "2px", alignItems: "flex-end", height: "38px" } });
+      lineEl = h("div", { style: { display: "flex", gap: "2px", alignItems: "flex-end", height: "50px", boxSizing: "border-box", padding: "6px 10px 8px", borderRadius: "12px", position: "relative",
+        // A paved platform with a yellow safety line.
+        background: "linear-gradient(#ffcc1a, #ffcc1a) 50% calc(100% - 2px) / calc(100% - 24px) 3px no-repeat, linear-gradient(#d6d6d6, #c2c2c2)" } });
       baysEl = h("div", { style: { display: "flex", gap: "6px", padding: "6px", borderRadius: "14px", background: "rgb(71,71,71)" } });
       for (let i = 0; i < e.bays.length; i++) {
         baysEl.append(h("div", { style: { flex: 1, height: "112px", position: "relative", borderRadius: "8px", borderLeft: "2px solid rgba(255,255,255,.6)", borderRight: "2px solid rgba(255,255,255,.6)" } },
@@ -214,27 +213,18 @@ export default {
         const hz = v.direction === "left" || v.direction === "right";
         const w = hz ? v.length * s : s, hh = hz ? s : v.length * s;
         const pad = s * 0.05;
-        const art = h("div", { style: { position: "absolute", left: pad + "px", top: pad + "px" }, html: vehicleSVG(v.length, PAINTS[v.color], v.direction, v.length * s - 2 * pad, s - 2 * pad) });
-        const el = h("div", { role: "button", "aria-label": `${PAINTS[v.color]} ${v.length === 2 ? "car" : v.length === 3 ? "van" : "bus"} pointing ${v.direction}`,
+        const art = h("div", { style: { position: "absolute", left: pad + "px", top: pad + "px" }, html: vehicleSVG(v.length, v.color, v.direction, v.length * s - 2 * pad, s - 2 * pad) });
+        const el = h("div", { role: "button", "aria-label": `${COLOR_NAMES[v.color]} ${v.length === 2 ? "car" : v.length === 3 ? "van" : "bus"} pointing ${v.direction}`,
           style: { position: "absolute", left: 0, top: 0, width: w + "px", height: hh + "px", transform: `translate(${c0 * s}px, ${r0 * s}px)`, cursor: "pointer" }, on: { click: () => tap(v) } }, art);
         els.set(v.id, el);
         boardEl.append(el);
       }
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "12px", width: W + "px", margin: "0 auto" } },
-        h("div.hud", { style: { justifyContent: "flex-end" } }, countEl), lineEl, baysEl, boardEl));
+      const el = h("div", { style: { display: "flex", flexDirection: "column", gap: "12px", width: W + "px", margin: "0 auto" } },
+        h("div.hud", countEl, starsEl), lineEl, baysEl, boardEl);
       update();
-      if (paused && !R.isFinished(e)) {
-        pauseMenu(root, {
-          tint: "var(--orange)", summary: summary(e), rules: RULES,
-          onResume: () => { paused = false; render(); },
-          onRestart: () => { R.restart(engine); paused = false; endShown = false; persist(); render(); },
-        });
-      }
-      stopClock();
+      clearInterval(timer);
       timer = setInterval(step, BOARD_MS);
+      return el;
     }
-
-    function render() { if (engine) playing(); else setup(); }
-    render();
   },
 };

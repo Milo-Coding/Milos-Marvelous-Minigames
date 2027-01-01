@@ -9,6 +9,8 @@ enum LevelCurve {
 
     static func isChallenge(_ level: Int) -> Bool { level > 0 && level % 5 == 0 }
 
+    static func name(_ level: Int) -> String { isChallenge(level) ? "Challenge \(level)" : "Level \(level)" }
+
     /// How hard a level is, 0 (the first) to 1. It climbs faster early on.
     /// A Challenge jumps ahead, and the next level returns to the curve.
     static func difficulty(_ level: Int) -> Double {

@@ -1,9 +1,9 @@
 // Jam Buster: cars (2 cells) and trucks (3) point one way. Tap one to drive it
 // off the board; if something's in its way it Bumps and costs a Heart.
 import { h, clear, haptic, reducedMotion } from "../core/ui.js";
-import { saves, plural } from "../core/store.js";
-import { levels, levelName, levelDifficulty, levelSeed, ramp, isChallenge } from "../core/levels.js";
-import { levelPath, levelResult, pauseMenu } from "../core/menus.js";
+import { plural } from "../core/store.js";
+import { levelDifficulty, levelSeed, ramp, isChallenge } from "../core/levels.js";
+import { levelGame } from "../core/levelgame.js";
 import { sound } from "../core/sound.js";
 import { makeRng, rint, rpick } from "../core/rng.js";
 import { vehicleSVG, lotSVG, starSVG } from "./jamBusterArt.js";
@@ -86,36 +86,28 @@ export function create(level) {
 export const starsOf = (e) => (isWon(e) ? Math.max(1, 3 - (e.startingHearts - e.hearts)) : 0);
 const isWon = (e) => e.vehicles.length === 0;
 const isLost = (e) => e.hearts <= 0 && !isWon(e);
-const isFinished = (e) => isWon(e) || isLost(e);
 const cleared = (e) => e.total - e.vehicles.length;
+
+const E = { create, restarted: (e) => create(e.level), isWon, isLost, starsOf, hasStarted: (e) => e.taps > 0, canLose: true };
 
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let engine = null, pending = saves.load(ID), run = 0, lastEscape = 0, menu = null;
-    // Saves from before levels can't be resumed.
-    if (pending && !pending.level) { saves.delete(ID); pending = null; }
-    const persist = () => { if (!engine) return; if (isFinished(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    const summary = (e) => `${cleared(e)}/${e.total} out · ${plural(e.hearts, "heart")}`;
-    ctx.onCleanup(persist);
-
-    function path() {
-      ctx.setActions([]);
-      ctx.setTitle(ctx.title);
-      ctx.setFull(true);
-      levelPath(root, {
-        gameID: ID, tint: TINT, rules: RULES, saved: pending && { level: pending.level, summary: summary(pending) },
-        onResume: () => start(pending), onPlay: play,
-      });
-    }
-    function start(e) { pending = null; engine = e; run = 0; lastEscape = 0; persist(); window.scrollTo(0, 0); playing(); }
-    function play(level) { start(create(level)); }
-    function showLevels() { persist(); engine = null; pending = saves.load(ID); path(); }
+    let run = 0, lastEscape = 0;
+    const game = levelGame(ctx, {
+      id: ID, tint: TINT, rules: RULES, E, draw,
+      summary: (e) => `${cleared(e)}/${e.total} out · ${plural(e.hearts, "heart")}`,
+      result: (e) => {
+        const bumps = e.startingHearts - e.hearts;
+        return isLost(e) ? { title: "Out of Hearts", detail: `${e.vehicles.length} still stuck` }
+          : { title: "Jam Busted!", detail: bumps ? plural(bumps, "bump") : "Not a single bump!" };
+      },
+    });
 
     let board, heartsEl, outEl, barEl, s, els = new Map();
 
     function tap(v) {
-      if (isFinished(engine)) return;
+      const engine = game.engine;
+      if (game.isOver() || game.paused) return;
       const cur = engine.vehicles.find((x) => x.id === v.id);
       if (!cur) return;
       engine.taps++;
@@ -155,14 +147,8 @@ export default {
         setTimeout(() => el.remove(), 400);
         els.delete(cur.id);
       }
-      persist();
       hud();
-      if (isFinished(engine)) {
-        if (isWon(engine)) levels.win(ID, engine.level, starsOf(engine)); else levels.lose(ID, engine.level);
-        ctx.setActions([]);
-        const ended = engine;
-        setTimeout(() => { if (engine === ended && root.isConnected) endCard(); }, 550);
-      }
+      game.commit();
     }
 
     /** Plays a short effect centered at (x, y), in cells, then removes it. */
@@ -175,31 +161,16 @@ export default {
     }
 
     function hud() {
-      clear(heartsEl).append([...Array(engine.startingHearts)].map((_, i) => (i < engine.hearts ? "♥" : "♡")).join(" "));
+      const engine = game.engine;
+      clear(heartsEl).append([...Array(engine.startingHearts)].map((_, i) => (i < engine.hearts ? "♥\uFE0E" : "♡")).join(" "));
       heartsEl.setAttribute("aria-label", plural(engine.hearts, "heart") + " left");
       barEl.style.width = (cleared(engine) / engine.total) * 100 + "%";
       outEl.textContent = `${cleared(engine)}/${engine.total}`;
     }
 
-    function endCard() {
-      const e = engine, bumps = e.startingHearts - e.hearts, p = levels.load(ID);
-      levelResult(document.body, {
-        tint: TINT, level: e.level, stars: starsOf(e), title: isWon(e) ? "Jam Busted!" : "Out of Hearts",
-        detail: isLost(e) ? `${e.vehicles.length} still stuck` : bumps ? plural(bumps, "bump") : "Not a single bump!",
-        canSkip: levels.canSkip(p) && e.level === levels.newest(p),
-        onNext: () => play(e.level + 1), onReplay: () => play(e.level), onLevels: showLevels,
-        onSkip: () => { levels.skip(ID); play(e.level + 1); },
-      });
-    }
-
-    function playing() {
-      const e = engine;
-      ctx.setFull(false);
-      ctx.setTitle(levelName(e.level));
-      ctx.setActions([{ label: "❚❚", onClick: () => {
-        menu?.remove();
-        menu = pauseMenu(root, { tint: TINT, summary: summary(engine), rules: RULES, onRestart: () => play(e.level), onLevels: showLevels });
-      } }]);
+    function draw(e) {
+      run = 0;
+      lastEscape = 0;
       const side = Math.min(window.innerWidth - 32, 528, window.innerHeight - 160);
       s = side / e.size;
       board = h("div", { style: { position: "relative", width: side + "px", height: side + "px", borderRadius: "12px", overflow: "hidden", margin: "0 auto" }, html: lotSVG(e.size, side) });
@@ -218,10 +189,9 @@ export default {
       heartsEl = h("div", { style: { color: "var(--red)", fontSize: "24px", letterSpacing: "2px" } });
       outEl = h("div.mono", { style: { fontSize: "20px", fontWeight: 800 } });
       barEl = h("div", { style: { height: "100%", borderRadius: "99px", background: TINT, transition: "width .35s" } });
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } }, h("div.hud", heartsEl, h("div", { style: { flex: 1, height: "10px", borderRadius: "99px", background: "var(--fill)", margin: "0 8px", overflow: "hidden" } }, barEl), outEl), board));
+      const el = h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } }, h("div.hud", heartsEl, h("div", { style: { flex: 1, height: "10px", borderRadius: "99px", background: "var(--fill)", margin: "0 8px", overflow: "hidden" } }, barEl), outEl), board);
       hud();
+      return el;
     }
-
-    path();
   },
 };

@@ -69,6 +69,9 @@ try write("win", level: 0.55, mix([0, 4, 7, 12].enumerated().map { (Double($0) *
 try write("lose", level: 0.5, mix([(0, 1, tone(note(-5), 0.25, bright: 0.4)), (0.18, 1, tone(note(-8), 0.25, bright: 0.4)),
                                   (0.36, 1, tone(note(-12), to: note(-14), 0.6, bright: 0.4, decay: 3.5))]))
 try write("buy", level: 0.45, mix([(0, 1, tone(note(7), 0.1)), (0.07, 1, tone(note(14), 0.3))]))
+// A pour: five glugs, rising as the vial fills.
+try write("pour", level: 0.4, mix((0..<5).map { (Double($0) * 0.07, 1.0, tone(260 + 45 * Double($0), to: 420 + 60 * Double($0), 0.09, decay: 4, attack: 0.02)) }
+    + [(0, 0.15, noise(900, to: 1800, 0.38, decay: 2, attack: 0.05))]))
 for (i, step) in [0, 2, 4, 7, 9, 12].enumerated() {
     try write("pop\(i + 1)", level: 0.45, mix([(0, 1, tone(note(step) * 0.7, to: note(step), 0.14, decay: 4)), (0, 0.25, noise(3000, to: 1200, 0.03))]))
 }

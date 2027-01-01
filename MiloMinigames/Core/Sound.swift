@@ -3,7 +3,7 @@ import AVFoundation
 /// The shared sound effects, made by `tools/make_sounds.swift`. They obey the
 /// silent switch and mix with the player's own music.
 enum Sound: String, CaseIterable {
-    case tap, whoosh, bump, star, win, lose, buy
+    case tap, whoosh, bump, star, win, lose, buy, pour
     /// The same pop, a step higher each time.
     case pop1, pop2, pop3, pop4, pop5, pop6
 
@@ -29,7 +29,9 @@ private final class SoundPlayer {
     private let voices = 4
 
     private init() {
+        #if os(iOS) // The engine tests run on macOS.
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        #endif
     }
 
     func play(_ sound: Sound) {

@@ -1,15 +1,21 @@
 // Cat Hatch view: drag blocks one cell at a time onto cats of their color.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
-import { saves, cap, clockText, clone } from "../core/store.js";
+import { h, clear, haptic } from "../core/ui.js";
+import { clone, plural } from "../core/store.js";
+import { sound } from "../core/sound.js";
+import { mark } from "../core/marks.js";
+import { levelGame, moveStars, undoRestart } from "../core/levelgame.js";
 import * as C from "./catHatchEngine.js";
 
-const ID = "catHatch";
-const PAINTS = ["rgb(237,84,92)", "rgb(64,128,237)", "rgb(82,189,92)", "rgb(250,189,41)", "rgb(161,97,224)"];
-const DARK = ["rgb(80,22,26)", "rgb(17,35,80)", "rgb(20,62,26)", "rgb(110,74,6)", "rgb(58,26,92)"];
-/** A mark per color, so colors can be told apart without relying on hue. */
-const MARKS = ["♥", "●", "♣", "★", "☾"];
-const RULES = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Sometimes you have to move a block out of the way first. Drop every cat before time runs out. Undo takes back a whole drag.";
+const TINT = "#e08542";
+const PAINTS = ["rgb(237,84,92)", "rgb(64,128,237)", "rgb(82,189,92)", "rgb(250,189,41)", "rgb(161,97,224)", "rgb(26,173,173)"];
+const DARK = ["rgb(80,22,26)", "rgb(17,35,80)", "rgb(20,62,26)", "rgb(110,74,6)", "rgb(58,26,92)", "rgb(6,60,62)"];
+const RULES = `Drag a block to slide it around the room, one cell at a time. Each block is a hatch for cats of its color: slide it onto one and the cat drops in. A cat of any other color is in the way, and so is the furniture.
+
+The number on a block is how many more cats it takes. Once it's full, it's gone. Sometimes you have to move a block out of the way first.
+
+Send every cat home in few moves to earn more stars. Dragging one block counts as a single move, however far it goes and even if you let go on the way, until you move another. Undo takes back a whole drag, but the move still counts.
+
+Every fifth level is a Challenge with more blocks shut in.`;
 
 /** A round, sitting cat with its color's mark on the tummy. */
 function catSVG(color, size) {
@@ -21,7 +27,7 @@ function catSVG(color, size) {
       <ellipse cx="50" cy="38" rx="34" ry="26"/>
     </g>
     <ellipse cx="50" cy="77" rx="18" ry="15" fill="rgba(255,255,255,.75)"/>
-    <text x="50" y="84" text-anchor="middle" font-size="18" font-weight="700" fill="${DARK[color]}" opacity=".8">${MARKS[color]}</text>
+    ${mark(color, 50, 77, 18, DARK[color], 'opacity=".8"')}
     <ellipse cx="37" cy="38" rx="5" ry="6" fill="${ink}"/><ellipse cx="63" cy="38" rx="5" ry="6" fill="${ink}"/>
     <circle cx="38" cy="36" r="1.8" fill="#fff"/><circle cx="64" cy="36" r="1.8" fill="#fff"/>
     <path d="M44 48 Q47 53 50 48 Q53 53 56 48" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>
@@ -40,7 +46,7 @@ function blockSVG(b, s) {
   };
   const outer = b.shape.map((c) => rect(c, s * 0.05, s * 0.18)).join("");
   const inner = b.shape.map((c) => rect(c, s * 0.2, s * 0.12)).join("");
-  const marks = b.shape.map(([r, c]) => `<text x="${c * s + s / 2}" y="${r * s + s / 2 + s * 0.06}" text-anchor="middle" font-size="${s * 0.24}" fill="${PAINTS[b.color]}" opacity=".5">${MARKS[b.color]}</text>`).join("");
+  const marks = b.shape.map(([r, c]) => mark(b.color, c * s + s / 2, r * s + s / 2, s * 0.24, PAINTS[b.color], 'opacity=".5"')).join("");
   const W = C.widthOf(b) * s, H = C.heightOf(b) * s;
   return `<svg width="${W}" height="${H}" style="display:block;overflow:visible">
     <g fill="${DARK[b.color]}" opacity=".55">${outer}</g>
@@ -48,55 +54,46 @@ function blockSVG(b, s) {
   </svg>`;
 }
 
+/** A wooden floor with sunlight across it, and furniture on the Walls. */
+function roomSVG(n, s, walls) {
+  const side = n * s, line = "rgb(179,147,109)";
+  let art = `<rect width="${side}" height="${side}" fill="rgb(230,189,140)"/>`;
+  for (let r = 0; r < n; r++) {
+    if (r % 2) art += `<rect y="${r * s}" width="${side}" height="${s}" fill="rgb(218,179,133)"/>`;
+    art += `<rect y="${r * s}" width="${side}" height="1" fill="${line}"/>`;
+    for (let c = (r * 2) % 3; c < n; c += 3) art += `<rect x="${c * s}" y="${r * s}" width="1" height="${s}" fill="${line}"/>`;
+  }
+  for (let c = 1; c < n; c++) art += `<rect x="${c * s - 0.5}" width="1" height="${side}" fill="rgba(255,255,255,.18)"/>`;
+  for (const x of [0.08, 0.42]) art += `<path d="M${side * (x + 0.22)} 0H${side * (x + 0.5)}L${side * (x + 0.28)} ${side}H${side * x}Z" fill="rgba(255,242,179,.28)"/>`;
+  for (const [r, c] of walls) {
+    const piece = [plant, books, stool][(r * 7 + c * 5) % 3]();
+    art += `<g transform="translate(${c * s} ${r * s}) scale(${s / 100})"><rect x="4" y="4" width="92" height="92" rx="16" fill="rgb(92,64,51)" stroke="rgba(0,0,0,.35)" stroke-width="3"/>${piece}</g>`;
+  }
+  return `<svg width="${side}" height="${side}" style="position:absolute;inset:0" aria-hidden="true">${art}</svg>`;
+}
+const plant = () => `<circle cx="50" cy="50" r="30" fill="rgb(204,115,82)"/>` + [...Array(7)].map((_, i) =>
+  `<ellipse cx="71" cy="50" rx="19" ry="9" transform="rotate(${(i * 360) / 7} 50 50)" fill="rgb(64,${i % 2 ? 168 : 143},82)"/>`).join("");
+const books = () => ["rgb(184,66,64)", "rgb(237,219,184)", "rgb(61,102,140)"].map((fill, i) => {
+  const w = 70 - i * 8, x = 50 - w / 2 + 3 * (i % 2), y = 66 - i * 20;
+  return `<rect x="${x}" y="${y}" width="${w}" height="18" rx="3" fill="${fill}"/><rect x="${x + w * 0.12}" y="${y}" width="${w * 0.06}" height="18" fill="rgba(255,255,255,.5)"/>`;
+}).join("");
+const stool = () => `<rect x="15" y="15" width="70" height="70" rx="20" fill="rgb(122,127,156)"/><circle cx="50" cy="50" r="5" fill="rgba(0,0,0,.35)"/>`;
+
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let engine = null, pending = saves.load(ID), paused = false, timer = null, endShown = false;
-    let s = 50, boardEl, timeEl, countEl, undoBtn;
+    let s = 50, boardEl, countEl, starsEl, footerEl;
     let blockEls = new Map(), catEls = new Map();
     let drag = null; // {id, x, y, moved: [rows, cols], before}
-
-    const persist = () => { if (!engine) return; if (C.isFinished(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    const stop = () => { clearInterval(timer); timer = null; };
-    const run = () => {
-      stop();
-      let last = performance.now();
-      timer = setInterval(() => {
-        const now = performance.now(), dt = (now - last) / 1000;
-        last = now;
-        if (!engine || paused || C.isFinished(engine)) return;
-        C.tick(engine, dt);
-        updateHud();
-        if (C.isFinished(engine)) { endDrag(); persist(); render(); }
-      }, 250);
-    };
-    ctx.onHide(() => { if (engine && !C.isFinished(engine) && !paused) { endDrag(); paused = true; render(); } persist(); });
-    ctx.onCleanup(() => { stop(); endDrag(); persist(); });
-
-    const summary = (e) => `${cap(e.difficulty)} · ${C.dropped(e)}/${e.totalCats} cats · ${clockText(e.timeLeft)} left`;
-
-    function setup() {
-      ctx.setActions([]);
-      stop();
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES,
-        savedSummary: pending && summary(pending),
-        startNeedsConfirmation: !!pending && C.hasStarted(pending) && !C.isFinished(pending),
-        onResume: () => start(pending),
-        onStart: (d) => newGame(d),
-      });
-    }
-    function newGame(d) {
-      saves.delete(ID);
-      pending = null; engine = null;
-      clear(root).append(h("div.center", { style: { height: "60vh", color: "var(--text2)" } }, "Rounding up the cats…"));
-      setTimeout(() => start(C.create(d, (Math.random() * 2 ** 32) >>> 0)), 30);
-    }
-    function start(e) { pending = null; paused = false; endShown = false; drag = null; engine = e; persist(); render(); }
+    const game = levelGame(ctx, {
+      id: "catHatch", tint: TINT, rules: RULES, E: C, draw, onLeave: endDrag,
+      summary: (e) => `${C.dropped(e)}/${e.totalCats} cats · ${plural(e.moves, "move")}`,
+      result: (e) => ({ title: "All Cats Home!", detail: plural(e.moves, "move") + (C.starsOf(e) === 3 ? "" : ` · 3 stars takes ${C.starLimits(e)[0]}`) }),
+    });
 
     // MARK: Drag
 
     function dragTo(id, rows, cols) {
+      const engine = game.engine;
       let changed = false;
       while ((drag.moved[0] !== rows || drag.moved[1] !== cols) && C.blockById(engine, id)) {
         const dr = rows - drag.moved[0], dc = cols - drag.moved[1];
@@ -109,6 +106,7 @@ export default {
         drag.moved[0] += C.DIRS[d][0];
         drag.moved[1] += C.DIRS[d][1];
         changed = true;
+        if (res.emptied) sound.play("star"); else if (res.dropped.length) sound.pop(res.dropped.length);
         for (const cid of res.dropped) {
           const el = catEls.get(cid);
           catEls.delete(cid);
@@ -130,71 +128,48 @@ export default {
       if (!changed) return;
       placeBlock(id);
       updateHud();
-      if (!C.blockById(engine, id) || C.isFinished(engine)) endDrag();
-      if (C.isFinished(engine)) { persist(); setTimeout(render, 350); }
+      if (!C.blockById(engine, id)) endDrag();
     }
 
     function endDrag() {
       if (!drag) return;
-      if (engine) { C.markUndoPoint(engine, drag.before); persist(); }
+      C.markUndoPoint(game.engine, drag.before);
       const el = blockEls.get(drag.id);
       if (el) { el.style.zIndex = ""; el.style.filter = ""; }
       drag = null;
-      if (engine && !C.isFinished(engine)) updateHud();
+      updateHud();
+      game.commit();
     }
 
     function placeBlock(id) {
-      const b = C.blockById(engine, id), el = blockEls.get(id);
+      const b = C.blockById(game.engine, id), el = blockEls.get(id);
       if (!b || !el) return;
       el.style.transform = `translate(${b.col * s}px, ${b.row * s}px)`;
       el.querySelector(".room").textContent = b.room;
     }
 
     function updateHud() {
-      const e = engine;
-      timeEl.textContent = clockText(e.timeLeft);
-      timeEl.style.color = e.timeLeft < 20 ? "var(--red)" : "";
+      const e = game.engine;
       countEl.textContent = `${C.dropped(e)}/${e.totalCats}`;
-      undoBtn.disabled = !C.canUndo(e);
+      clear(starsEl).append(moveStars("Moves", e.moves, C.starsOf(e), C.starLimits(e)));
+      clear(footerEl).append(undoRestart({ tint: TINT, canUndo: C.canUndo(e), canRestart: C.hasStarted(e), onRestart: game.restart, onUndo: () => {
+        sound.play("tap");
+        endDrag();
+        C.undo(e);
+        game.commit();
+        game.redraw();
+      } }));
     }
 
-    function endCard() {
-      const e = engine;
-      stop();
-      const items = C.isWon(e)
-        ? [h("div", { html: catSVG(3, 64) }), h("h2", "All Cats Home!"), h("p", `${cap(e.difficulty)} · ${clockText(e.timeLeft)} to spare`)]
-        : [h("h2", "Time's Up"), h("b.mono", `${C.dropped(e)}/${e.totalCats} cats dropped`),
-          h("button.btn", { style: { color: "var(--purple, #a155e0)" }, on: { click: () => { C.restart(engine); endShown = false; persist(); render(); } } }, "Try This Board Again")];
-      overlayCard(root, ...items,
-        h("button.btn.prominent", { style: { background: "rgb(161,97,224)" }, on: { click: () => newGame(e.difficulty) } }, "Play Again"),
-        h("button.btn", { on: { click: () => { saves.delete(ID); engine = null; render(); } } }, "Change Difficulty")).classList.add("clear");
-    }
-
-    function playing() {
-      const e = engine;
-      ctx.setActions([
-        !C.isFinished(e) && !paused && { label: "❚❚", onClick: () => { endDrag(); paused = true; persist(); render(); } },
-        { label: "New Game", onClick: async () => {
-          if (C.hasStarted(engine) && !C.isFinished(engine) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-          saves.delete(ID); engine = null; render();
-        } },
-      ].filter(Boolean));
+    function draw(e) {
+      drag = null;
       const W = Math.min(window.innerWidth - 32, 528);
       const side = Math.max(240, Math.min(W, window.innerHeight - 230));
       s = side / e.size;
-      timeEl = h("div.mono", { style: { fontSize: "28px", fontWeight: 800 } });
       countEl = h("div.mono", { style: { fontSize: "28px", fontWeight: 800 } });
-      undoBtn = h("button.btn", { style: { color: "rgb(161,97,224)", alignSelf: "center" },
-        on: { click: () => { endDrag(); C.undo(engine); persist(); render(); } } }, "↶ Undo");
-
-      let tiles = "";
-      for (let r = 0; r < e.size; r++) for (let c = 0; c < e.size; c++) if ((r + c) % 2) tiles += `<rect x="${c * s}" y="${r * s}" width="${s}" height="${s}"/>`;
-      let walls = "";
-      for (const [r, c] of e.walls) walls += `<rect x="${c * s + s * 0.04}" y="${r * s + s * 0.04}" width="${s * 0.92}" height="${s * 0.92}" rx="${s * 0.16}"/>`;
-      boardEl = h("div", { style: { position: "relative", width: side + "px", height: side + "px", borderRadius: "14px", background: "rgb(250,235,214)", overflow: "hidden", margin: "0 auto", touchAction: "none", userSelect: "none" },
-        html: `<svg width="${side}" height="${side}" style="position:absolute;inset:0">
-          <defs><linearGradient id="chWall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8c8c8c"/><stop offset="1" stop-color="#616161"/></linearGradient></defs>
-          <g fill="rgba(237,217,191,.7)">${tiles}</g><g fill="url(#chWall)" stroke="rgba(0,0,0,.3)" stroke-width="1.5">${walls}</g></svg>` });
+      starsEl = h("div");
+      footerEl = h("div");
+      boardEl = h("div", { style: { position: "relative", width: side + "px", height: side + "px", borderRadius: "14px", overflow: "hidden", margin: "0 auto", touchAction: "none", userSelect: "none" }, html: roomSVG(e.size, s, e.walls) });
       catEls = new Map();
       for (const cat of e.board.cats) {
         const el = h("div", { "aria-label": `${C.COLOR_NAMES[cat.color]} cat`, html: catSVG(cat.color, s * 0.84),
@@ -215,10 +190,10 @@ export default {
         for (const [r, c] of b.shape) {
           el.append(h("div", { style: { position: "absolute", left: c * s + "px", top: r * s + "px", width: s + "px", height: s + "px", pointerEvents: "auto", cursor: "grab" },
             on: { pointerdown: (ev) => {
-              if (paused || C.isFinished(engine) || drag) return;
+              if (game.paused || game.isOver() || drag) return;
               ev.preventDefault();
               ev.target.setPointerCapture(ev.pointerId);
-              drag = { id: b.id, x: ev.clientX, y: ev.clientY, moved: [0, 0], before: clone(engine.board) };
+              drag = { id: b.id, x: ev.clientX, y: ev.clientY, moved: [0, 0], before: clone(e.board) };
               el.style.zIndex = 2;
               el.style.filter = "drop-shadow(0 4px 6px rgba(0,0,0,.35))";
             },
@@ -233,28 +208,11 @@ export default {
         boardEl.append(el);
         placeBlock(b.id);
       }
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "14px", width: W + "px", margin: "0 auto" } },
-        h("div.hud", h("div", h("div", { style: { fontSize: "12px", color: "var(--text2)" } }, "Time"), timeEl),
-          h("div", { style: { textAlign: "right" } }, h("div", { style: { fontSize: "12px", color: "var(--text2)" } }, "Cats"), countEl)),
-        boardEl, undoBtn));
+      const el = h("div", { style: { display: "flex", flexDirection: "column", gap: "14px", width: W + "px", margin: "0 auto", minHeight: "calc(100dvh - 90px)" } },
+        h("div.hud", h("div", { style: { display: "flex", alignItems: "center", gap: "8px" }, "aria-label": "Cats home" }, h("div", { html: catSVG(3, 36) }), countEl), starsEl),
+        h("div", { style: { flex: 1, display: "flex", alignItems: "center" } }, boardEl), footerEl);
       updateHud();
-      if (C.isFinished(e)) {
-        if (!endShown) { endShown = true; endCard(); }
-        return;
-      }
-      if (paused) {
-        pauseMenu(root, {
-          tint: "rgb(161,97,224)", summary: summary(e), rules: RULES,
-          onResume: () => { paused = false; render(); },
-          onRestart: () => { C.restart(engine); paused = false; persist(); render(); },
-        });
-        stop();
-        return;
-      }
-      run();
+      return el;
     }
-
-    function render() { endShown = false; if (engine) playing(); else setup(); }
-    render();
   },
 };

@@ -84,42 +84,58 @@ struct RushRescueTests {
     }
 
     @Test func restartDealsTheSameBoard() {
-        var e = Engine(difficulty: .medium, seed: 7)
+        var e = Engine(level: 12)
         let fresh = e
         e.tap(e.vehicles[0].id)
         e.settle()
-        e.restart()
-        #expect(e == fresh)
+        #expect(e.restarted() == fresh)
     }
 
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func dealtBoardsAreSolvable(difficulty: PuzzleDifficulty) {
-        let c = Engine.Config.of(difficulty)
-        for seed in UInt64(1)...20 {
-            let e = Engine(difficulty: difficulty, seed: seed)
-            #expect(e.size == c.size)
-            #expect(e.bays.count == c.bays)
-            #expect(e.vehicles.count >= c.vehicles * 7 / 10, "only \(e.vehicles.count) vehicles")
-            #expect(Set(e.vehicles.map(\.color)) == Set(0..<c.colors))
-            // Each color's Passengers exactly fill that color's seats.
-            for color in 0..<c.colors {
-                let seats = e.vehicles.filter { $0.color == color }.map(\.seats).reduce(0, +)
-                #expect(e.line.count { $0 == color } == seats)
-            }
-            // No overlaps, all on the board.
-            let cells = e.vehicles.flatMap { $0.cells.map { $0.row * e.size + $0.col } }
-            #expect(Set(cells).count == cells.count)
-            #expect(cells.allSatisfy { (0..<(e.size * e.size)).contains($0) })
-            #expect(Self.solve(e), "seed \(seed) has no winning order")
+    @Test func fillingTheBaysCostsStars() {
+        // One Bay: every parked car fills it until its Passengers board.
+        let cars = [car(0, 0, 0, .right), car(1, 1, 0, .right, color: 1)]
+        var clean = Engine(size: 4, bays: 1, vehicles: cars, line: [0, 0, 0, 0, 1, 1, 1, 1])
+        clean.tap(0); clean.settle(); clean.tap(1); clean.settle()
+        #expect(clean.isWon && clean.timesFull == 0 && clean.stars == 3)
+        var full = Engine(size: 4, bays: 2, vehicles: cars + [car(2, 2, 0, .right, color: 1)], line: [1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1])
+        full.tap(0); full.tap(1); full.settle(); full.tap(2); full.settle()
+        #expect(full.isWon && full.timesFull == 0)
+        var two = Engine(size: 4, bays: 2, vehicles: cars, line: [1, 1, 1, 0, 0, 0, 0, 1])
+        two.tap(0); two.tap(1); two.settle()
+        #expect(two.isWon && two.stars == 3, "a Bay that empties at once was never in the way")
+        var wait = Engine(size: 4, bays: 2, vehicles: cars + [car(2, 2, 0, .right, color: 2)], line: [1, 0, 2, 2, 2, 2, 1, 1, 1, 0, 0, 0])
+        wait.tap(0); wait.tap(1); wait.settle()
+        #expect(wait.timesFull == 1 && wait.isLost)
+    }
+
+    @Test(arguments: Array(1...30) + [35, 40, 47, 50, 59, 60, 75])
+    func levelsAreSolvable(level: Int) {
+        let c = Engine.Config.of(level: level)
+        let e = Engine(level: level)
+        #expect(e.size == c.size && e.bays.count == c.bays)
+        #expect(e.vehicles.count >= c.vehicles * 7 / 10, "only \(e.vehicles.count) vehicles")
+        #expect(Set(e.vehicles.map(\.color)) == Set(0..<c.colors))
+        // Each color's Passengers exactly fill that color's seats.
+        for color in 0..<c.colors {
+            let seats = e.vehicles.filter { $0.color == color }.map(\.seats).reduce(0, +)
+            #expect(e.line.count { $0 == color } == seats)
+        }
+        // No overlaps, all on the board.
+        let cells = e.vehicles.flatMap { $0.cells.map { $0.row * e.size + $0.col } }
+        #expect(Set(cells).count == cells.count)
+        #expect(cells.allSatisfy { (0..<(e.size * e.size)).contains($0) })
+        #expect(Self.solve(e), "level \(level) has no winning order")
+        #expect(Engine(level: level) == e)
+    }
+
+    @Test func aChallengeHasABayFewer() {
+        for level in stride(from: 5, through: 60, by: 5) {
+            #expect(Engine.Config.of(level: level).bays == Engine.Config.of(level: level - 1).bays - 1)
         }
     }
 
-    @Test func sameSeedSameBoard() {
-        #expect(Engine(difficulty: .hard, seed: 42) == Engine(difficulty: .hard, seed: 42))
-    }
-
     @Test func saveRoundTrips() throws {
-        var e = Engine(difficulty: .hard, seed: 3)
+        var e = Engine(level: 30)
         e.tap(e.vehicles[0].id)
         #expect(try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e)) == e)
     }

@@ -41,7 +41,7 @@ struct PaintSortTests {
         #expect(e.vials == start)
         #expect(!e.canUndo)
         try e.pour(from: 1, to: 2)
-        e.restart()
+        e = e.restarted()
         #expect(e.vials == start)
         #expect(!e.hasStarted)
     }
@@ -52,22 +52,43 @@ struct PaintSortTests {
         #expect(!e.isFinished)
     }
 
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func dealtBoardsAreSolvable(difficulty: PuzzleDifficulty) throws {
-        let c = Engine.Config.of(difficulty)
-        for seed in UInt64(1)...3 {
-            var e = Engine(difficulty: difficulty, seed: seed)
-            #expect(e.vials.count == c.colors + c.emptyVials)
-            #expect(e.colorCount == c.colors)
-            #expect(!e.isWon)
-            let steps = try #require(Engine.solution(for: e.vials))
-            for (f, t) in steps { try e.pour(from: f, to: t) }
-            #expect(e.isWon)
+    @Test func undonePoursStillCount() throws {
+        var e = Engine(vials: [[0, 0, 0, 1], [1, 1, 1, 0], []], par: 3)
+        #expect(e.stars == 3)
+        for _ in 0..<5 {
+            try e.pour(from: 0, to: 2)
+            e.undo()
         }
+        #expect(e.moveCount == 5)
+        #expect(e.stars == 2)
+    }
+
+    @Test func hiddenLayersShowAtTheTopAndStayShown() throws {
+        var e = Engine(vials: [[1, 0, 0, 1], [1, 1, 1], []], hidden: [3, 0, 0])
+        #expect(e.hidden[0] == 3)
+        try e.pour(from: 0, to: 1)
+        #expect(e.hidden[0] == 1, "both layers of the new top color show")
+        e.undo()
+        #expect(e.hidden[0] == 1)
+        #expect(e.restarted().hidden[0] == 3)
+    }
+
+    @Test(arguments: Array(1...30) + [35, 40, 47, 50, 59, 60, 75])
+    func levelsAreSolvable(level: Int) throws {
+        let c = Engine.Config.of(level: level)
+        var e = Engine(level: level)
+        #expect(e.vials.count == c.colors + c.emptyVials)
+        #expect(e.colorCount == c.colors)
+        #expect(e == Engine(level: level))
+        let steps = try #require(Engine.solution(for: e.vials))
+        #expect(steps.count == e.par)
+        for (f, t) in steps { try e.pour(from: f, to: t) }
+        #expect(e.isWon && e.stars == 3)
+        #expect(e.hidden.allSatisfy { $0 == 0 })
     }
 
     @Test func saveRoundTrips() throws {
-        var e = Engine(difficulty: .medium, seed: 5)
+        var e = Engine(level: 20)
         let move = try #require(e.vials.indices.flatMap { f in e.vials.indices.map { (f, $0) } }.first { e.canPour(from: $0.0, to: $0.1) })
         try e.pour(from: move.0, to: move.1)
         #expect(try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e)) == e)

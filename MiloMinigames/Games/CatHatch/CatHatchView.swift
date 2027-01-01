@@ -2,8 +2,6 @@ import SwiftUI
 
 struct CatHatchView: View {
     @State private var game = CatHatchGame()
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
 
     static let paints: [Color] = [
         Color(red: 0.93, green: 0.33, blue: 0.36),
@@ -11,144 +9,57 @@ struct CatHatchView: View {
         Color(red: 0.32, green: 0.74, blue: 0.36),
         Color(red: 0.98, green: 0.74, blue: 0.16),
         Color(red: 0.63, green: 0.38, blue: 0.88),
+        Color(red: 0.10, green: 0.68, blue: 0.68),
     ]
-    /// A mark per color, so colors can be told apart without relying on hue.
-    static let marks = ["heart.fill", "drop.fill", "leaf.fill", "star.fill", "moon.fill"]
+    static let tint = Color(red: 0.88, green: 0.52, blue: 0.26)
 
     static func paint(_ color: Int) -> Color { paints[color % paints.count] }
-    static func mark(_ color: Int) -> String { marks[color % marks.count] }
+    static func mark(_ color: Int) -> String { ColorMark.symbol(color) }
 
-    static let rules = "Drag a block to slide it around the board, one cell at a time. Each block is a hatch for cats of its color: slide it onto a cat of its color and the cat drops in. A cat of any other color is in the way. The number on a block is how many more cats it takes; once it's full, it's gone. Sometimes you have to move a block out of the way first. Drop every cat before time runs out. Undo takes back a whole drag."
+    static let rules = """
+        Drag a block to slide it around the room, one cell at a time. Each block is a hatch for cats of its color: slide it onto one and the cat drops in. A cat of any other color is in the way, and so is the furniture.
+
+        The number on a block is how many more cats it takes. Once it's full, it's gone. Sometimes you have to move a block out of the way first.
+
+        Send every cat home in few moves to earn more stars. Dragging one block counts as a single move, however far it goes and even if you let go on the way, until you move another. Undo takes back a whole drag, but the move still counts.
+
+        Every fifth level is a Challenge with more blocks shut in.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else if game.isDealing {
-                ProgressView("Rounding up the cats…")
-            } else {
-                PuzzleSetupView(
-                    gameID: CatHatchGame.gameID,
-                    rules: Self.rules,
-                    savedSummary: game.pendingSave.map { summary($0) },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Cat Hatch")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if game.engine != nil {
-                if game.canPause && !game.isPaused {
-                    Button("Pause", systemImage: "pause.fill") { withAnimation { game.pause() } }
-                }
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear {
-            game.loadSave()
-            game.isOnScreen = scenePhase == .active
-        }
-        .onDisappear {
-            game.isOnScreen = false
-            game.endDrag()
-            game.persist()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
-            if phase != .active {
-                game.pause()
-                game.persist()
-            }
-        }
-    }
-
-    private func summary(_ e: CatHatchEngine) -> String {
-        "\(e.difficulty.title) · \(e.dropped)/\(e.totalCats) cats · \(clockText(e.timeLeft)) left"
+        LevelScreen(session: game.session, title: "Cat Hatch", tint: Self.tint, rules: Self.rules,
+                    summary: { "\($0.dropped)/\($0.totalCats) cats · \($0.moves) move\($0.moves == 1 ? "" : "s")" },
+                    result: { ("All Cats Home!", "\($0.moves) moves\($0.stars == 3 ? "" : " · 3 stars takes \($0.starLimits.three)")") }) { playing($0) }
     }
 
     private func playing(_ engine: CatHatchEngine) -> some View {
         VStack(spacing: 16) {
             HStack {
-                VStack(alignment: .leading) {
-                    Text("Time").font(.caption).foregroundStyle(.secondary)
-                    Text(clockText(engine.timeLeft))
-                        .font(.title.bold().monospacedDigit())
-                        .foregroundStyle(engine.timeLeft < 20 ? .red : .primary)
-                        .contentTransition(.numericText(countsDown: true))
-                }
-                Spacer()
-                VStack(alignment: .trailing) {
-                    Text("Cats").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    CatFigure(color: 3).frame(width: 38, height: 38)
                     Text("\(engine.dropped)/\(engine.totalCats)")
-                        .font(.title.bold().monospacedDigit())
+                        .font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
                         .contentTransition(.numericText())
                 }
+                .accessibilityElement()
+                .accessibilityLabel("\(engine.dropped) of \(engine.totalCats) cats home")
+                Spacer()
+                MoveStars(label: "Moves", count: engine.moves, stars: engine.stars, limits: engine.starLimits)
             }
-            .accessibilityElement(children: .combine)
-
-            CatHatchBoard(game: game, engine: engine)
-
-            Button {
-                withAnimation(.spring(duration: 0.3)) { game.undo() }
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward").font(.headline).padding(.horizontal, 6)
-            }
-            .buttonStyle(.bordered)
-            .tint(.purple)
-            .disabled(!engine.canUndo)
             Spacer(minLength: 0)
+            CatHatchBoard(game: game, engine: engine)
+            Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                Button { withAnimation(.spring(duration: 0.3)) { game.undo() } } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                    .disabled(!engine.canUndo)
+                Button { withAnimation(.spring(duration: 0.3)) { game.session.restart() } } label: { Label("Restart", systemImage: "arrow.counterclockwise") }
+                    .disabled(!engine.hasStarted)
+            }
+            .buttonStyle(ToyButtonStyle(kind: .plain))
         }
         .padding()
-        .opacity(game.isPaused ? 0 : 1)
-        .allowsHitTesting(!game.isPaused && !engine.isFinished)
-        .accessibilityHidden(game.isPaused)
         .sensoryFeedback(.selection, trigger: game.drops)
         .sensoryFeedback(.success, trigger: game.emptied)
-        .overlay {
-            if game.isPaused && !engine.isFinished {
-                pauseCard(engine)
-            } else if engine.isFinished {
-                endCard(engine).transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(duration: 0.5, bounce: 0.4), value: engine.isFinished)
-    }
-
-    private func pauseCard(_ engine: CatHatchEngine) -> some View {
-        PauseMenu(tint: .purple, summary: summary(engine), rules: Self.rules,
-                  onResume: game.resume, onRestart: game.restart)
-    }
-
-    private func endCard(_ engine: CatHatchEngine) -> some View {
-        VStack(spacing: 12) {
-            if engine.isWon {
-                CatFigure(color: 3).frame(width: 64, height: 64)
-                Text("All Cats Home!").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(clockText(engine.timeLeft)) to spare").foregroundStyle(.secondary)
-            } else {
-                Text("Time's Up").font(.largeTitle.bold())
-                Text("\(engine.dropped)/\(engine.totalCats) cats dropped").font(.headline.monospacedDigit())
-                Button("Try This Board Again") { withAnimation { game.restart() } }
-                    .buttonStyle(.bordered)
-                    .tint(.purple)
-            }
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
-                .tint(.purple)
-            Button("Change Difficulty") { game.abandon() }
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
-        .padding()
     }
 }
 
@@ -164,23 +75,7 @@ struct CatHatchBoard: View {
             let side = min(geo.size.width, geo.size.height)
             let s = side / CGFloat(engine.size)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.98, green: 0.92, blue: 0.84))
-                Canvas { ctx, _ in
-                    // A soft checker, like floor tiles.
-                    for r in 0..<engine.size {
-                        for c in 0..<engine.size where (r + c) % 2 == 1 {
-                            ctx.fill(Path(CGRect(x: CGFloat(c) * s, y: CGFloat(r) * s, width: s, height: s)),
-                                     with: .color(Color(red: 0.93, green: 0.85, blue: 0.75).opacity(0.7)))
-                        }
-                    }
-                    for w in engine.walls {
-                        let rect = CGRect(x: CGFloat(w.col) * s, y: CGFloat(w.row) * s, width: s, height: s).insetBy(dx: s * 0.04, dy: s * 0.04)
-                        let p = Path(roundedRect: rect, cornerRadius: s * 0.16)
-                        ctx.fill(p, with: .linearGradient(Gradient(colors: [Color(white: 0.55), Color(white: 0.38)]),
-                                                          startPoint: rect.origin, endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
-                        ctx.stroke(p, with: .color(.black.opacity(0.3)), lineWidth: 1.5)
-                    }
-                }
+                RoomArt(size: engine.size, furniture: engine.walls)
                 .accessibilityHidden(true)
                 ForEach(engine.cats) { cat in
                     CatFigure(color: cat.color)
@@ -225,6 +120,89 @@ struct CatHatchBoard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// A wooden floor with sunlight falling across it, and furniture on the Walls.
+struct RoomArt: View {
+    let size: Int
+    let furniture: Set<CatHatchEngine.Cell>
+
+    var body: some View {
+        Canvas { ctx, canvas in
+            let s = canvas.width / CGFloat(size)
+            let wood = Color(red: 0.90, green: 0.74, blue: 0.55)
+            ctx.fill(Path(CGRect(origin: .zero, size: canvas)), with: .color(wood))
+            // Planks, each a cell high, with staggered joints.
+            for r in 0..<size {
+                let y = CGFloat(r) * s
+                if r % 2 == 1 { ctx.fill(Path(CGRect(x: 0, y: y, width: canvas.width, height: s)), with: .color(wood.darker(0.05))) }
+                ctx.fill(Path(CGRect(x: 0, y: y, width: canvas.width, height: 1)), with: .color(wood.darker(0.22)))
+                for c in stride(from: r * 2 % 3, to: size, by: 3) {
+                    ctx.fill(Path(CGRect(x: CGFloat(c) * s, y: y, width: 1, height: s)), with: .color(wood.darker(0.22)))
+                }
+            }
+            // Faint cell lines, so distances can be counted.
+            for c in 1..<size {
+                ctx.fill(Path(CGRect(x: CGFloat(c) * s - 0.5, y: 0, width: 1, height: canvas.height)), with: .color(.white.opacity(0.18)))
+            }
+            // Two panes of sunlight.
+            for x in [0.08, 0.42] {
+                var pane = Path()
+                pane.move(to: CGPoint(x: canvas.width * (x + 0.22), y: 0)); pane.addLine(to: CGPoint(x: canvas.width * (x + 0.5), y: 0))
+                pane.addLine(to: CGPoint(x: canvas.width * (x + 0.28), y: canvas.height)); pane.addLine(to: CGPoint(x: canvas.width * x, y: canvas.height))
+                pane.closeSubpath()
+                ctx.fill(pane, with: .color(Color(red: 1, green: 0.95, blue: 0.7).opacity(0.28)))
+            }
+            for w in furniture {
+                let rect = CGRect(x: CGFloat(w.col) * s, y: CGFloat(w.row) * s, width: s, height: s)
+                switch (w.row * 7 + w.col * 5) % 3 {
+                case 0: plant(ctx, rect)
+                case 1: books(ctx, rect)
+                default: stool(ctx, rect)
+                }
+            }
+        }
+    }
+
+    /// The dark mat under each piece, so it reads as a cell nothing can enter.
+    private func base(_ ctx: GraphicsContext, _ r: CGRect) {
+        let p = Path(roundedRect: r.insetBy(dx: r.width * 0.04, dy: r.width * 0.04), cornerRadius: r.width * 0.16)
+        ctx.fill(p, with: .color(Color(red: 0.36, green: 0.25, blue: 0.20)))
+        ctx.stroke(p, with: .color(.black.opacity(0.35)), lineWidth: 1.5)
+    }
+
+    private func plant(_ ctx: GraphicsContext, _ r: CGRect) {
+        base(ctx, r)
+        let s = r.width, c = CGPoint(x: r.midX, y: r.midY)
+        ctx.fill(Path(ellipseIn: CGRect(x: c.x - s * 0.3, y: c.y - s * 0.3, width: s * 0.6, height: s * 0.6)), with: .color(Color(red: 0.80, green: 0.45, blue: 0.32)))
+        for i in 0..<7 {
+            var leaf = ctx
+            leaf.translateBy(x: c.x, y: c.y)
+            leaf.rotate(by: .degrees(Double(i) * 360 / 7))
+            leaf.fill(Path(ellipseIn: CGRect(x: s * 0.02, y: -s * 0.09, width: s * 0.38, height: s * 0.18)),
+                      with: .color(Color(red: 0.25, green: i % 2 == 0 ? 0.56 : 0.66, blue: 0.32)))
+        }
+    }
+
+    private func books(_ ctx: GraphicsContext, _ r: CGRect) {
+        base(ctx, r)
+        let s = r.width
+        for (i, color) in [Color(red: 0.72, green: 0.26, blue: 0.25), Color(red: 0.93, green: 0.86, blue: 0.72), Color(red: 0.24, green: 0.40, blue: 0.55)].enumerated() {
+            let w = s * (0.7 - CGFloat(i) * 0.08)
+            let book = CGRect(x: r.midX - w / 2 + s * 0.03 * CGFloat(i % 2), y: r.minY + s * (0.66 - CGFloat(i) * 0.2), width: w, height: s * 0.18)
+            ctx.fill(Path(roundedRect: book, cornerRadius: s * 0.03), with: .color(color))
+            ctx.fill(Path(CGRect(x: book.minX + w * 0.12, y: book.minY, width: w * 0.06, height: book.height)), with: .color(.white.opacity(0.5)))
+        }
+    }
+
+    private func stool(_ ctx: GraphicsContext, _ r: CGRect) {
+        base(ctx, r)
+        let s = r.width
+        let seat = r.insetBy(dx: s * 0.15, dy: s * 0.15)
+        ctx.fill(Path(roundedRect: seat, cornerRadius: s * 0.2), with: .linearGradient(Gradient(colors: [Color(red: 0.56, green: 0.58, blue: 0.68), Color(red: 0.40, green: 0.42, blue: 0.54)]),
+                                                                                    startPoint: seat.origin, endPoint: CGPoint(x: seat.minX, y: seat.maxY)))
+        ctx.fill(Path(ellipseIn: CGRect(x: r.midX - s * 0.05, y: r.midY - s * 0.05, width: s * 0.1, height: s * 0.1)), with: .color(.black.opacity(0.35)))
     }
 }
 

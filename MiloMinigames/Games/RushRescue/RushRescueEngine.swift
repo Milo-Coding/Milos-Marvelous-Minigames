@@ -9,8 +9,8 @@ import Foundation
 /// when every Bay is full and none can take the front Passenger.
 ///
 /// Time is the UI's business: each `board()` lets one Passenger board.
-struct RushRescueEngine: Codable, Equatable, Sendable {
-    static let colorNames = ["red", "blue", "green", "yellow", "purple"]
+struct RushRescueEngine: LevelEngine, Equatable {
+    static let colorNames = ["red", "blue", "green", "yellow", "purple", "teal"]
 
     typealias Direction = JamBusterEngine.Direction
 
@@ -59,12 +59,17 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         /// How many Bays the generator's own play leaves free.
         let slack: Int
 
-        static func of(_ d: PuzzleDifficulty) -> Config {
-            switch d {
-            case .easy: Config(size: 6, bays: 5, colors: 3, vehicles: 10, mix: [0.8, 0.2, 0], slack: 2)
-            case .medium: Config(size: 7, bays: 5, colors: 4, vehicles: 13, mix: [0.45, 0.35, 0.2], slack: 1)
-            case .hard: Config(size: 8, bays: 4, colors: 5, vehicles: 16, mix: [0.3, 0.4, 0.3], slack: 0)
-            }
+        static func of(level: Int) -> Config {
+            let d = LevelCurve.difficulty(level), challenge = LevelCurve.isChallenge(level)
+            let size = LevelCurve.ramp(level, from: 5, to: 9)
+            // Cars only at first; vans come next, then buses.
+            let bus = d < 0.2 ? 0 : 0.35 * d, van = level < 4 ? 0 : 0.2 + 0.2 * d
+            return Config(size: size, bays: (level <= 20 ? 5 : 4) - (challenge ? 1 : 0),
+                          colors: LevelCurve.ramp(level, from: 3, to: 6),
+                          vehicles: Int((Double(size * size) * 0.25).rounded()),
+                          mix: [1 - van - bus, van, bus],
+                          // Outside Challenges, one Bay can always be kept free.
+                          slack: challenge ? 0 : d < 0.2 ? 2 : 1)
         }
     }
 
@@ -86,7 +91,7 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         let departed: Bool
     }
 
-    let difficulty: PuzzleDifficulty
+    let level: Int
     let size: Int
     private(set) var vehicles: [Vehicle]
     private(set) var bays: [Parked?]
@@ -95,6 +100,8 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
     private(set) var rescued = 0
     private(set) var taps = 0
     private var parkings = 0
+    /// How often every Bay was still full after everyone who could had boarded.
+    private(set) var timesFull = 0
     let totalVehicles: Int
     let totalPassengers: Int
     private let startVehicles: [Vehicle]
@@ -102,23 +109,48 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        let c = Config.of(difficulty)
-        var rng = SeededGenerator(seed: seed)
-        var dealt: (vehicles: [Vehicle], line: [Int])?
-        while dealt == nil {
+    init(level: Int) {
+        let c = Config.of(level: level)
+        var rng = SeededGenerator(seed: LevelCurve.seed(level, gameID: "rushRescue"))
+        // Deal a handful, rank them by how simple players fare, and take the
+        // one as far down the list as the level is hard.
+        var deals: [(game: RushRescueEngine, trickiness: Double)] = []
+        while deals.count < 16 {
             let vehicles = Self.generateBoard(c, rng: &rng)
             let order = Self.escapeOrder(vehicles, size: c.size, rng: &rng)
             let line = Self.makeLine(order: order, maxParked: c.bays - c.slack, rng: &rng)
-            let trial = RushRescueEngine(size: c.size, bays: c.bays, vehicles: vehicles, line: line)
-            if trial.plays(order.map(\.id)) { dealt = (vehicles, line) }
+            let game = RushRescueEngine(level: level, size: c.size, bays: c.bays, vehicles: vehicles, line: line)
+            if game.plays(order.map(\.id)) { deals.append((game, game.trickiness(rng: &rng))) }
         }
-        self.init(difficulty: difficulty, size: c.size, bays: c.bays, vehicles: dealt!.vehicles, line: dealt!.line)
+        let ranked = deals.enumerated().sorted { ($0.element.trickiness, $0.offset) < ($1.element.trickiness, $1.offset) }
+        self = ranked[Int(LevelCurve.difficulty(level) * Double(ranked.count - 1))].element.game
+    }
+
+    /// How badly simple play goes, 0 (can't go wrong) and up. One player
+    /// always taps the free Vehicle the line needs soonest; ten tap any free one.
+    private func trickiness(rng: inout SeededGenerator) -> Double {
+        func play(_ pick: ([Vehicle], RushRescueEngine) -> Vehicle) -> RushRescueEngine {
+            var e = self
+            e.settle()
+            while !e.isFinished, e.hasFreeBay {
+                let free = e.vehicles.filter { e.blocker(of: $0) == nil }
+                if free.isEmpty { break }
+                e.tap(pick(free, e).id)
+                e.settle()
+            }
+            return e
+        }
+        let matcher = play { free, e in
+            free.min { (e.line.firstIndex(of: $0.color) ?? 999, $0.id) < (e.line.firstIndex(of: $1.color) ?? 999, $1.id) }!
+        }
+        var wins = 0
+        for _ in 0..<10 where play({ free, _ in free.randomElement(using: &rng)! }).isWon { wins += 1 }
+        return (matcher.isWon ? Double(min(matcher.timesFull, 4)) : 5) + Double(10 - wins) / 10
     }
 
     /// A game on hand-placed Vehicles and a hand-made line (for tests).
-    init(difficulty: PuzzleDifficulty = .easy, size: Int, bays: Int, vehicles: [Vehicle], line: [Int]) {
-        self.difficulty = difficulty
+    init(level: Int = 1, size: Int, bays: Int, vehicles: [Vehicle], line: [Int]) {
+        self.level = level
         self.size = size
         self.vehicles = vehicles
         self.bays = Array(repeating: nil, count: bays)
@@ -170,7 +202,7 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         var line: [Int] = []
         while next < order.count || !parked.isEmpty {
             let canPark = next < order.count && parked.count < max(maxParked, 1)
-            if canPark && (parked.isEmpty || Bool.random(using: &rng)) {
+            if canPark && (parked.isEmpty || Int.random(in: 0..<3, using: &rng) > 0) {
                 parked.append((order[next].color, order[next].seats))
                 next += 1
                 continue
@@ -190,7 +222,9 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
     /// Every Bay is full and none can take the front Passenger.
     var isStuck: Bool { !line.isEmpty && bays.allSatisfy { $0 != nil } && boardingBay == nil }
     var isLost: Bool { !isWon && isStuck }
-    var isFinished: Bool { isWon || isLost }
+    /// 3 if the Bays never filled up, 2 if they did once or twice. Clearing a
+    /// Challenge, with its one Bay fewer, earns all 3.
+    var stars: Int { LevelCurve.isChallenge(level) || timesFull == 0 ? 3 : timesFull <= 2 ? 2 : 1 }
     var hasStarted: Bool { taps > 0 }
     var vehiclesCleared: Int { totalVehicles - vehicles.count }
     var hasFreeBay: Bool { bays.contains { $0 == nil } }
@@ -255,6 +289,9 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         vehicles.removeAll { $0.id == id }
         parkings += 1
         bays[bay] = Parked(vehicle: v, aboard: 0, order: parkings)
+        var later = self
+        later.settle()
+        if !later.hasFreeBay { timesFull += 1 }
         return .escaped(bay: bay)
     }
 
@@ -275,13 +312,8 @@ struct RushRescueEngine: Codable, Equatable, Sendable {
         while board() != nil {}
     }
 
-    /// Back to the board this game was dealt.
-    mutating func restart() {
-        vehicles = startVehicles
-        line = startLine
-        bays = Array(repeating: nil, count: bays.count)
-        rescued = 0
-        taps = 0
-        parkings = 0
+    /// The board as it was dealt.
+    func restarted() -> Self {
+        RushRescueEngine(level: level, size: size, bays: bays.count, vehicles: startVehicles, line: startLine)
     }
 }
