@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct GateRushDescriptor: MinigameDescriptor {
-    let id = GateRushGame.gameID
+    let id = "gateRush"
     let title = "Gate Rush"
     let tagline = "Grow the squad"
     var progress: String? { bestProgress() }

@@ -27,7 +27,7 @@ struct GateRushTests {
     }
 
     @Test func passingThroughAGateAppliesItOnce() {
-        var e = Engine(testing: .medium, squad: 10)
+        var e = Engine(testingSquad: 10)
         e.place(Self.gate(.multiply(2), x: 50, y: Engine.squadY - 10))
         Self.run(&e, for: 3)
         #expect(e.squad == 20)
@@ -35,7 +35,7 @@ struct GateRushTests {
     }
 
     @Test func aGateOffToTheSideIsMissed() {
-        var e = Engine(testing: .medium, squad: 10)
+        var e = Engine(testingSquad: 10)
         e.setSquadX(15)
         e.place(Self.gate(.add(10), x: 85, y: Engine.squadY - 10))
         Self.run(&e, for: 3)
@@ -43,7 +43,7 @@ struct GateRushTests {
     }
 
     @Test func badGatesCanEndTheRun() {
-        var e = Engine(testing: .medium, squad: 3)
+        var e = Engine(testingSquad: 3)
         e.place(Self.gate(.subtract(5), x: 50, y: Engine.squadY - 5))
         Self.run(&e, for: 2)
         #expect(e.squad == 0)
@@ -51,7 +51,7 @@ struct GateRushTests {
     }
 
     @Test func gatesSlideAndBounceAlongTheirTrack() {
-        var e = Engine(testing: .medium)
+        var e = Engine(testingSquad: 5)
         e.place(Engine.Gate(id: 1, op: .add(1), y: 0, x: 30, slide: 20, minX: 15, maxX: 35))
         // A quarter second to reach the end at 35, then back the other way.
         for _ in 0..<60 { e.tick(1.0 / 60) }
@@ -60,7 +60,7 @@ struct GateRushTests {
     }
 
     @Test func steeringIsLimitedBySpeedAndWalls() {
-        var e = Engine(testing: .medium)
+        var e = Engine(testingSquad: 5)
         e.steer(to: 500)
         e.tick(0.05)
         #expect(e.squadX == 50 + Engine.steerSpeed * 0.05)
@@ -69,7 +69,7 @@ struct GateRushTests {
     }
 
     @Test func theSquadShootsDownEnemiesAhead() {
-        var e = Engine(testing: .medium, squad: 10)
+        var e = Engine(testingSquad: 10)
         e.place(Engine.Enemy(id: 1, kind: .runner, x: 50, y: 40, hp: 3, maxHP: 3))
         Self.run(&e, for: 3) { $0.enemies.isEmpty }
         #expect(e.kills == 1)
@@ -78,7 +78,7 @@ struct GateRushTests {
     }
 
     @Test func anEnemyThatReachesTheSquadTakesShooters() {
-        var e = Engine(testing: .medium, squad: 20)
+        var e = Engine(testingSquad: 20)
         e.place(Engine.Enemy(id: 1, kind: .brute, x: 50, y: Engine.squadY - 2, hp: 9999, maxHP: 9999))
         e.tick(1.0 / 60)
         #expect(e.squad == 20 - Engine.EnemyKind.brute.bite)
@@ -86,7 +86,7 @@ struct GateRushTests {
     }
 
     @Test func aShieldBlocksOneHitButNotABoss() {
-        var e = Engine(testing: .medium, squad: 20)
+        var e = Engine(testingSquad: 20)
         e.place(Engine.Crate(id: 1, reward: .shield, x: 50, y: 60, hp: 1))
         Self.run(&e, for: 2) { $0.shields > 0 }
         #expect(e.shields == 1)
@@ -100,7 +100,7 @@ struct GateRushTests {
 
     @Test(arguments: [(100, 50), (75, 37), (30, 10), (20, 0)])
     func aBossTakesHalfTheSquadAndAtLeastTwenty(_ before: Int, _ after: Int) {
-        var e = Engine(testing: .medium, squad: before)
+        var e = Engine(testingSquad: before)
         e.place(Engine.Enemy(id: 1, kind: .boss, x: 50, y: Engine.squadY - 2, hp: 9999, maxHP: 9999))
         e.tick(1.0 / 60)
         #expect(e.squad == after)
@@ -110,7 +110,7 @@ struct GateRushTests {
 
     @Test(arguments: Engine.Reward.allCases)
     func shootingACrateGivesItsReward(_ reward: Engine.Reward) {
-        var e = Engine(testing: .medium, squad: 5)
+        var e = Engine(testingSquad: 5)
         e.place(Engine.Crate(id: 1, reward: reward, x: 50, y: 60, hp: 2))
         Self.run(&e, for: 3) { $0.crates.isEmpty }
         switch reward {
@@ -123,23 +123,61 @@ struct GateRushTests {
     }
 
     @Test func upgradesMakeTheSquadStronger() {
-        let e = Engine(testing: .medium, squad: 10)
+        let e = Engine(testingSquad: 10)
         var f = e
         f.place(Engine.Crate(id: 1, reward: .fireRate, x: 50, y: 60, hp: 1))
         Self.run(&f, for: 2) { $0.crates.isEmpty }
         #expect(f.fireInterval < e.fireInterval)
-        #expect(Engine(testing: .medium, squad: 40).volleyDamage > e.volleyDamage)
+        #expect(Engine(testingSquad: 40).volleyDamage > e.volleyDamage)
+    }
+
+    @Test func shootingAGateRaisesItsNumber() {
+        var e = Engine(testingSquad: 30)
+        e.place(Self.gate(.subtract(2), x: 50, y: 20))
+        Self.run(&e, for: 20) { $0.gates.first?.used ?? true }
+        // It passed zero on the way up, and stopped at the most it can gain.
+        #expect(e.squad == 30 + Engine.maxCharge - 1)
+    }
+
+    @Test func multiplyingGatesDontCharge() {
+        #expect(Engine.Op.multiply(2).raised == nil && Engine.Op.divide(2).raised == nil)
+        #expect(Engine.Op.subtract(1).raised == .add(1))
+    }
+
+    @Test func aPowerGateGivesItsUpgradeAndLeavesTheSquad() {
+        var e = Engine(testingSquad: 10)
+        var g = Self.gate(.add(0), x: 50, y: Engine.squadY - 10)
+        g.prize = .damage
+        e.place(g)
+        Self.run(&e, for: 2)
+        #expect(e.squad == 10 && e.damageLevel == 1)
+    }
+
+    @Test func beatingABossEarnsPowerGates() {
+        var e = Engine(testingSquad: 10)
+        e.place(Engine.Enemy(id: 1, kind: .boss, x: 50, y: 60, hp: 1, maxHP: 1))
+        Self.run(&e, for: 2) { $0.bosses > 0 }
+        #expect(e.prizesDue == 1)
+    }
+
+    @Test func aChargerRushesStraightDownItsLane() {
+        var e = Engine(testingSquad: 10)
+        e.setSquadX(90)
+        e.place(Engine.Enemy(id: 1, kind: .charger, x: 20, y: Engine.chargeLine, hp: 999, maxHP: 999))
+        Self.run(&e, for: 0.5)
+        #expect(e.enemies[0].x == 20)
+        #expect(e.enemies[0].y > Engine.chargeLine + 40)
     }
 
     @Test func aBossComesEveryFewSegments() {
-        var e = Engine(difficulty: .easy, seed: 5)
+        var e = Engine(seed: 5)
         Self.run(&e, for: 400) { $0.segments >= Engine.segmentsPerBoss }
         #expect(e.segments >= Engine.segmentsPerBoss)
         #expect(e.boss != nil || e.bosses > 0 || e.isOver)
     }
 
     @Test func resumesWithTheSameFuture() throws {
-        var a = Engine(difficulty: .hard, seed: 77)
+        var a = Engine(seed: 77)
         Self.run(&a, for: 6)
         var b = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(a))
         #expect(a == b)
@@ -152,12 +190,12 @@ struct GateRushTests {
 }
 
 /// A simple bot: steers through the best gate ahead, else toward crates,
-/// else away from brutes. Used to keep the difficulties in a sensible range.
+/// else to the middle. Used to keep a run's length in a sensible range.
 struct GateRushBalanceTests {
     typealias Engine = GateRushEngine
 
-    static func botRun(_ d: PuzzleDifficulty, seed: UInt64, limit: Double = 900) -> Engine {
-        var e = Engine(difficulty: d, seed: seed)
+    static func botRun(seed: UInt64, limit: Double = 1200) -> (engine: Engine, seconds: Double) {
+        var e = Engine(seed: seed)
         var t = 0.0
         while t < limit, !e.isOver {
             let ahead = e.gates.filter { !$0.used && $0.y < Engine.squadY && $0.y > Engine.squadY - 70 }
@@ -171,25 +209,18 @@ struct GateRushBalanceTests {
             e.tick(1.0 / 30)
             t += 1.0 / 30
         }
-        return e
+        return (e, t)
     }
 
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func squadsDontSnowball(_ d: PuzzleDifficulty) {
+    @Test func squadsDontSnowball() {
         // Taking every best gate, a squad is still well short of full after a minute and a half.
-        let squads = (1...9).map { Self.botRun(d, seed: UInt64($0), limit: 90).squad }.sorted()
+        let squads = (1...9).map { Self.botRun(seed: UInt64($0), limit: 90).engine.squad }.sorted()
         #expect(squads[4] < Engine.maxSquad / 2)
     }
 
-    @Test func harderDifficultiesEndSooner() {
-        var meters: [PuzzleDifficulty: Int] = [:]
-        for d in PuzzleDifficulty.allCases {
-            meters[d] = (1...3).map { Self.botRun(d, seed: UInt64($0)).meters }.reduce(0, +) / 3
-        }
-        // The bot is simple, so it should get somewhere but not forever:
-        // upgrades are capped and enemies keep toughening.
-        #expect(meters[.easy]! > 300)
-        #expect(meters[.easy]! < 2000)
-        #expect(meters[.easy]! >= meters[.hard]!)
+    @Test func aRunLastsSomeMinutesButNotForever() {
+        let runs = (1...9).map { Self.botRun(seed: UInt64($0)) }.sorted { $0.seconds < $1.seconds }
+        print("BOT", runs.map { "\(Int($0.seconds))s \($0.engine.meters)m b\($0.engine.bosses) q\($0.engine.squad)" })
+        #expect((120...900).contains(runs[4].seconds))
     }
 }

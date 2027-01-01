@@ -1,8 +1,9 @@
 // Arena Draft engine: draft cards into an army, then watch it fight the
-// Rival's on a 100 x 160 arena. Three hearts a side; a run of Matches.
-import { makeRng, rnext, rpick } from "../core/rng.js";
+// Rival's on a 100 x 160 arena. A climb past ten Rivals to the Champion, one
+// Match each; losing one ends it.
+import { makeRng, rnext, rpick, rshuffle } from "../core/rng.js";
 
-export const W = 100, H = 160, HEARTS = 3, ROUND_LIMIT = 45, STEP = 1 / 30, COUNTDOWN = 1.5, MAX_UPGRADE = 3;
+export const W = 100, H = 160, RULES_VERSION = 2, ROUND_LIMIT = 45, STEP = 1 / 30, COUNTDOWN = 1.5, MAX_UPGRADE = 3;
 export const KINDS = ["footman", "hound", "archer", "shieldbearer", "bomber", "rider", "healer", "giant"];
 const S = (hp, damage, interval, reach, speed, radius, perCard) => ({ hp, damage, interval, reach, speed, radius, perCard });
 export const STATS = {
@@ -20,12 +21,32 @@ const COUNTERS = {
 };
 const counters = (a, b) => COUNTERS[`${a}>${b}`] ?? 0;
 
+/** draft: loose takes any card, sensible keeps an army that works together, sharp also picks what beats yours. */
+const R = (name, style, favorites, draft) => ({ name, style, favorites, draft });
+export const RIVALS = [
+  R("Pip", "First day on the job", ["footman"], "loose"),
+  R("Bramble", "Lets the hounds out", ["hound"], "loose"),
+  R("Sir Tumble", "Hides behind shields", ["shieldbearer", "footman"], "loose"),
+  R("Fennel", "Makes it rain arrows", ["archer", "shieldbearer"], "sensible"),
+  R("Old Marrow", "Patches everyone up", ["healer", "footman"], "sensible"),
+  R("Sparks", "Short fuse", ["bomber", "hound"], "sensible"),
+  R("Lady Canter", "Always charges first", ["rider"], "sensible"),
+  R("Boulder", "Bigger is better", ["giant", "healer"], "sensible"),
+  R("The Magpie", "Takes what beats you", [], "sharp"),
+  R("Iron Wren", "Shields, arrows, no mistakes", ["shieldbearer", "archer", "giant"], "sharp"),
+  R("Queen Aurel", "The Champion", [], "sharp"),
+];
+export const rivalOn = (match) => RIVALS[(match - 1) % RIVALS.length];
+export const isChampion = (match) => match % RIVALS.length === 0;
+/** Most Matches are best of three Rounds; the Champion takes three wins. */
+export const heartsOn = (match) => (isChampion(match) ? 3 : 2);
+
 // Cards: { t: "units", k, n } | { t: "tougher", k } | { t: "stronger", k }
-const isUpgrade = (c) => c.t !== "units";
+export const isUpgrade = (c) => c.t !== "units";
 const sameCard = (a, b) => a.t === b.t && a.k === b.k && a.n === b.n;
 export function cardTitle(c) {
   if (c.t === "units") return `+${c.n} ${c.n === 1 && c.k === "giant" ? "Giant" : NAME[c.k]}`;
-  return `${NAME[c.k]}\n${c.t === "tougher" ? "Tougher" : "Stronger"}`;
+  return `${c.t === "tougher" ? "Tougher" : "Stronger"} ${NAME[c.k]}`;
 }
 
 const newArmy = () => ({ counts: {}, tough: {}, strong: {}, vigor: 1 });
@@ -41,18 +62,21 @@ const cards = (a, k) => count(a, k) / STATS[k].perCard;
 const totalCards = (a) => KINDS.reduce((s, k) => s + cards(a, k), 0);
 export const armyTotal = (a) => KINDS.reduce((s, k) => s + count(a, k), 0);
 
-export function create(difficulty, seed) {
-  const e = { difficulty, rng: makeRng(seed), matchesWon: 0, match: 1, round: 1, playerHearts: HEARTS, rivalHearts: HEARTS,
+export function create(seed = (Math.random() * 2 ** 32) >>> 0) {
+  const e = { rulesVersion: RULES_VERSION, rng: makeRng(seed), score: 0, match: 1, round: 1, playerHearts: heartsOn(1), rivalHearts: heartsOn(1), training: newArmy(),
     player: newArmy(), rival: newArmy(), rivalPicks: [], offer: [], picksLeft: 0, picksThisRound: 0, phase: "drafting", battle: null, lastResult: null, clock: 0 };
   startDraft(e);
   return e;
 }
-export const score = (e) => e.matchesWon;
-export const isOver = (e) => e.phase === "runOver";
+export const isFinished = (e) => e.phase === "runOver";
+export const restarted = () => create();
 export const hasStarted = (e) => e.match > 1 || e.round > 1 || e.picksLeft < e.picksThisRound;
+/** The Champion is beaten, and tougher versions of everyone come next. */
+export const hasWonTheClimb = (e) => e.score >= RIVALS.length;
 export const matchWon = (e) => e.phase === "roundOver" && e.rivalHearts === 0;
 const picksFor = (round, lostLast) => (round === 1 ? 3 : 2) + (lostLast ? 1 : 0);
-const rivalVigor = (e) => ({ easy: 0.4, medium: 0.48, hard: 0.55 }[e.difficulty]) * Math.pow(1.12, e.match - 1);
+/** Each Rival's units are hardier than the last's. */
+const rivalVigor = (e) => 0.34 * Math.pow(1.13, e.match - 1);
 
 function startDraft(e, last = null) {
   e.phase = "drafting";
@@ -63,13 +87,14 @@ function startDraft(e, last = null) {
   const planned = JSON.parse(JSON.stringify(e.rival));
   e.rivalPicks = [];
   for (let i = 0; i < picksFor(e.round, last === "won"); i++) {
-    const card = rivalChoice(e, makeOffer(e, planned), planned);
+    const card = rivalChoice(e, makeOffer(e, planned, rivalOn(e.match).favorites), planned);
     applyCard(planned, card);
     e.rivalPicks.push(card);
   }
   e.offer = makeOffer(e, e.player);
 }
-function makeOffer(e, army) {
+/** A Rival's favorites come up more often. */
+function makeOffer(e, army, favorites = []) {
   const out = [];
   while (out.length < 2) {
     const upgradable = KINDS.filter((k) => count(army, k) > 0 && ((army.tough[k] ?? 0) < MAX_UPGRADE || (army.strong[k] ?? 0) < MAX_UPGRADE));
@@ -80,7 +105,7 @@ function makeOffer(e, army) {
       else if ((army.strong[k] ?? 0) >= MAX_UPGRADE) card = { t: "tougher", k };
       else card = { t: rnext(e.rng) < 0.5 ? "tougher" : "stronger", k };
     } else {
-      const k = rpick(e.rng, KINDS);
+      const k = rpick(e.rng, favorites.length && rnext(e.rng) < 0.6 ? favorites : KINDS);
       card = { t: "units", k, n: STATS[k].perCard };
     }
     if (!out.some((c) => sameCard(c, card))) out.push(card);
@@ -88,10 +113,10 @@ function makeOffer(e, army) {
   return out;
 }
 function rivalChoice(e, offer, own) {
-  if (e.difficulty === "easy") return rpick(e.rng, offer);
-  return bestCard(offer, own, e.difficulty === "hard" ? e.player : null);
+  const { draft } = rivalOn(e.match);
+  return draft === "loose" ? rpick(e.rng, offer) : bestCard(offer, own, draft === "sharp" ? e.player : null);
 }
-function bestCard(offer, own, enemy) {
+export function bestCard(offer, own, enemy) {
   let best = offer[0], bv = -Infinity;
   for (const c of offer) { const v = value(c, own, enemy); if (v > bv) { bv = v; best = c; } }
   return best;
@@ -116,7 +141,8 @@ function value(c, own, enemy) {
 }
 
 export function pick(e, i) {
-  if (e.phase !== "drafting" || !e.offer[i]) return false;
+  if (!["drafting", "training"].includes(e.phase) || !e.offer[i]) return false;
+  if (e.phase === "training") { applyCard(e.training, e.offer[i]); startMatch(e); return true; }
   applyCard(e.player, e.offer[i]);
   e.picksLeft--;
   if (e.picksLeft > 0) e.offer = makeOffer(e, e.player);
@@ -134,21 +160,32 @@ function startBattle(e) {
   e.clock = 0;
   e.phase = "battle";
 }
+/** Moves on from a finished Round: the next Round's draft, or what to train before the next Rival when the Match was won. */
 export function proceed(e) {
   if (e.phase !== "roundOver") return;
-  if (e.rivalHearts === 0) {
-    e.match++; e.round = 1; e.playerHearts = HEARTS; e.rivalHearts = HEARTS; e.player = newArmy(); e.rival = newArmy(); e.lastResult = null;
-  } else e.round++;
   const last = e.lastResult;
   e.lastResult = null;
-  startDraft(e, last);
+  if (e.rivalHearts > 0) { e.round++; startDraft(e, last); return; }
+  e.match++;
+  e.battle = null;
+  e.player = copy(e.training);
+  e.rival = newArmy();
+  e.offer = trainingOffer(e);
+  if (e.offer.length) e.phase = "training"; else startMatch(e);
 }
-/** A battle saves as its start: resuming replays the Round from the top. */
-export function savable(e) {
-  if (e.phase !== "battle") return e;
-  const copy = JSON.parse(JSON.stringify(e));
-  startBattle(copy);
-  return copy;
+const copy = (x) => JSON.parse(JSON.stringify(x));
+/** Three upgrades for different kinds, out of those with room to grow. */
+function trainingOffer(e) {
+  const full = (k, t) => (e.training[t][k] ?? 0) >= MAX_UPGRADE;
+  return rshuffle(e.rng, KINDS.filter((k) => !full(k, "tough") || !full(k, "strong"))).slice(0, 3)
+    .map((k) => ({ t: full(k, "tough") ? "stronger" : full(k, "strong") || rnext(e.rng) < 0.5 ? "tougher" : "stronger", k }));
+}
+function startMatch(e) {
+  e.round = 1;
+  e.playerHearts = e.rivalHearts = heartsOn(e.match);
+  e.player = copy(e.training);
+  e.rival = newArmy();
+  startDraft(e);
 }
 
 export function formation(army, side, id = { n: 0 }) {
@@ -198,7 +235,7 @@ function stepBattle(e) {
     if (result === "won") e.rivalHearts--;
     else if (result === "lost") e.playerHearts--;
     if (e.playerHearts === 0) e.phase = "runOver";
-    else { if (e.rivalHearts === 0) e.matchesWon++; e.phase = "roundOver"; }
+    else { if (e.rivalHearts === 0) e.score++; e.phase = "roundOver"; }
   }
 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);

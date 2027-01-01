@@ -25,25 +25,25 @@ struct ArenaDraftTests {
     }
 
     @Test func aRunStartsWithThreePicksFromPairs() {
-        let e = Engine(difficulty: .medium, seed: 1)
+        let e = Engine(seed: 1)
         #expect(e.phase == .drafting)
         #expect(e.picksLeft == 3)
         #expect(e.offer.count == 2)
         #expect(e.offer[0] != e.offer[1])
         #expect(e.player.total == 0)
-        #expect(e.playerHearts == 3 && e.rivalHearts == 3)
+        #expect(e.playerHearts == 2 && e.rivalHearts == 2)
     }
 
     @Test func theFirstOfferHasNoUpgrades() {
         for seed in 0..<40 {
-            let e = Engine(difficulty: .easy, seed: UInt64(seed))
+            let e = Engine(seed: UInt64(seed))
             #expect(e.offer.allSatisfy { !$0.isUpgrade })
         }
     }
 
     @Test func upgradesOnlyComeForKindsYouHave() {
         for seed in 0..<30 {
-            var e = Engine(difficulty: .easy, seed: UInt64(seed))
+            var e = Engine(seed: UInt64(seed))
             while e.phase == .drafting {
                 for card in e.offer where card.isUpgrade { #expect(e.player.count(card.kind) > 0) }
                 try! e.pick(1)
@@ -52,7 +52,7 @@ struct ArenaDraftTests {
     }
 
     @Test func theRivalsPicksAreRevealedWhenTheBattleStarts() throws {
-        var e = Engine(difficulty: .hard, seed: 3)
+        var e = Engine(seed: 3)
         #expect(e.rival.total == 0)
         #expect(e.rivalPicks.count == 3)
         Self.draft(&e)
@@ -80,17 +80,17 @@ struct ArenaDraftTests {
     }
 
     @Test func theWipedOutSideLosesAHeart() {
-        var e = Engine(difficulty: .easy, seed: 4)
+        var e = Engine(seed: 4)
         e.setArmies(player: Self.army([(.footman, 12)]), rival: Self.army([(.hound, 2)]))
         Self.fight(&e)
         #expect(e.phase == .roundOver)
         #expect(e.lastResult == .won)
-        #expect(e.rivalHearts == 2)
-        #expect(e.playerHearts == 3)
+        #expect(e.rivalHearts == 1)
+        #expect(e.playerHearts == 2)
     }
 
     @Test func laterRoundsHaveTwoPicksAndArmiesCarryOver() {
-        var e = Engine(difficulty: .easy, seed: 5)
+        var e = Engine(seed: 5)
         Self.draft(&e)
         Self.fight(&e)
         let before = e.player
@@ -101,9 +101,9 @@ struct ArenaDraftTests {
     }
 
     @Test func shieldbearersShrugOffArrows() {
-        var a = Engine(difficulty: .easy, seed: 6)
+        var a = Engine(seed: 6)
         a.setArmies(player: Self.army([(.archer, 3)]), rival: Self.army([(.shieldbearer, 1)]))
-        var b = Engine(difficulty: .easy, seed: 6)
+        var b = Engine(seed: 6)
         var tough = Self.army([(.footman, 1)])
         for _ in 0..<3 { tough.apply(.tougher(.footman)) }
         b.setArmies(player: Self.army([(.archer, 3)]), rival: tough)
@@ -114,7 +114,7 @@ struct ArenaDraftTests {
     }
 
     @Test func aBomberHitsACrowd() {
-        var e = Engine(difficulty: .easy, seed: 7)
+        var e = Engine(seed: 7)
         e.setArmies(player: Self.army([(.bomber, 1)]), rival: Self.army([(.hound, 12)]))
         var t = 0.0
         while e.battle!.blasts.isEmpty, t < 20 { e.tick(0.05); t += 0.05 }
@@ -124,11 +124,11 @@ struct ArenaDraftTests {
     }
 
     @Test func healersMendTheirAllies() {
-        var e = Engine(difficulty: .easy, seed: 8)
+        var e = Engine(seed: 8)
         var mine = Self.army([(.shieldbearer, 1), (.healer, 2)])
         for _ in 0..<3 { mine.apply(.tougher(.shieldbearer)) }
         e.setArmies(player: mine, rival: Self.army([(.footman, 1)]))
-        var plain = Engine(difficulty: .easy, seed: 8)
+        var plain = Engine(seed: 8)
         var alone = Self.army([(.shieldbearer, 1)])
         for _ in 0..<3 { alone.apply(.tougher(.shieldbearer)) }
         plain.setArmies(player: alone, rival: Self.army([(.footman, 1)]))
@@ -139,48 +139,82 @@ struct ArenaDraftTests {
     }
 
     @Test func aGiantKnocksFoesBack() {
-        var e = Engine(difficulty: .easy, seed: 9)
+        var e = Engine(seed: 9)
         e.setArmies(player: Self.army([(.giant, 1)]), rival: Self.army([(.footman, 4)]))
         var t = 0.0
         while e.battle!.blasts.isEmpty, t < 20 { e.tick(0.05); t += 0.05 }
         #expect(!e.battle!.blasts.isEmpty)
     }
 
-    @Test func winningAMatchBringsAStrongerRival() {
-        var e = Engine(difficulty: .medium, seed: 10)
-        for _ in 0..<3 {
-            if e.phase == .drafting { Self.draft(&e) }
-            e.setArmies(player: Self.army([(.giant, 6)]), rival: Self.army([(.hound, 1)]))
-            Self.fight(&e)
+    /// Wins the Match being played.
+    static func win(_ e: inout Engine) {
+        while !e.matchWon {
+            if e.phase == .drafting { draft(&e) }
+            e.setArmies(player: army([(.giant, 6)]), rival: army([(.hound, 1)]))
+            fight(&e)
             if !e.matchWon { e.proceed() }
         }
-        #expect(e.matchWon)
-        #expect(e.matchesWon == 1)
-        #expect(e.score == 1)
-        e.proceed()
-        #expect(e.match == 2)
-        #expect(e.round == 1)
-        #expect(e.playerHearts == 3 && e.rivalHearts == 3)
-        #expect(e.player.total == 0)
-        // The new Rival's units are hardier.
-        #expect(e.rival.vigor > Engine(difficulty: .medium, seed: 10).rival.vigor)
     }
 
-    @Test func losingTheLastHeartEndsTheRun() {
-        var e = Engine(difficulty: .easy, seed: 11)
-        for _ in 0..<3 {
+    @Test func winningAMatchTrainsAKindForTheWholeClimb() throws {
+        var e = Engine(seed: 10)
+        Self.win(&e)
+        #expect(e.matchesWon == 1 && e.score == 1)
+        e.proceed()
+        #expect(e.phase == .training && e.match == 2)
+        #expect(e.offer.count == 3 && e.offer.allSatisfy(\.isUpgrade))
+        #expect(Set(e.offer.map(\.kind)).count == 3)
+        try e.pick(0)
+        #expect(e.phase == .drafting && e.round == 1)
+        #expect(e.playerHearts == 2 && e.rivalHearts == 2)
+        #expect(e.player == e.training && e.player.total == 0)
+        #expect((e.training.tough + e.training.strong).reduce(0, +) == 1)
+        // The new Rival's units are hardier.
+        #expect(e.rival.vigor > Engine(seed: 10).rival.vigor)
+        Self.win(&e)
+        e.proceed()
+        #expect((e.player.tough + e.player.strong).reduce(0, +) == 1)
+    }
+
+    @Test func theChampionStandsOnTheEleventhRungWithThreeHearts() throws {
+        var e = Engine(seed: 14)
+        for rung in 1...Engine.rivals.count {
+            #expect(e.match == rung && !e.hasWonTheClimb)
+            #expect(e.rivalHearts == (rung == 11 ? 3 : 2) && e.playerHearts == e.rivalHearts)
+            Self.win(&e)
+            if rung < Engine.rivals.count { e.proceed(); try e.pick(0) }
+        }
+        #expect(e.hasWonTheClimb && !e.isFinished)
+        let champion = e.rival.vigor
+        e.proceed()
+        try e.pick(0)
+        #expect(e.opponent == Engine.rivals[0] && e.rival.vigor > champion)
+    }
+
+    @Test func rivalsFavorTheirOwnUnits() {
+        #expect(Set(Engine.rivals.map(\.name)).count == Engine.rivals.count)
+        var own = 0, all = 0
+        for seed in 0..<60 {
+            let e = Engine(seed: UInt64(seed))
+            own += e.rivalPicks.count { $0.kind == .footman }
+            all += e.rivalPicks.count
+        }
+        #expect(Double(own) / Double(all) > 0.35)
+    }
+
+    @Test func losingTheLastHeartEndsTheClimb() {
+        var e = Engine(seed: 11)
+        while !e.isFinished {
             if e.phase == .drafting { Self.draft(&e) }
             e.setArmies(player: Self.army([(.hound, 1)]), rival: Self.army([(.giant, 6)]))
             Self.fight(&e)
-            if e.phase == .roundOver { e.proceed() }
+            e.proceed()
         }
-        #expect(e.isOver)
-        #expect(e.playerHearts == 0)
-        #expect(e.score == 0)
+        #expect(e.playerHearts == 0 && e.round == 2 && e.score == 0)
     }
 
     @Test func aBattleIsTheSameEveryTime() {
-        var a = Engine(difficulty: .hard, seed: 12)
+        var a = Engine(seed: 12)
         Self.draft(&a)
         var b = a
         Self.fight(&a)
@@ -189,50 +223,41 @@ struct ArenaDraftTests {
         #expect(a.battle?.fighters == b.battle?.fighters)
     }
 
-    @Test func aSaveMidBattleReplaysItFromTheStart() throws {
-        var e = Engine(difficulty: .hard, seed: 13)
+    @Test func aSaveMidBattleGoesOnTheSame() throws {
+        var e = Engine(seed: 13)
         Self.draft(&e)
-        let fresh = e
         for _ in 0..<40 { e.tick(0.1) }
-        let saved = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e.savable))
-        #expect(saved == fresh)
+        var copy = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e))
+        #expect(copy == e)
+        Self.fight(&e)
+        Self.fight(&copy)
+        #expect(copy.lastResult == e.lastResult)
     }
 }
 
-/// A sensible player against each difficulty's Rivals.
+/// Players of different sense, climbing.
 struct ArenaDraftBalanceTests {
     typealias Engine = ArenaDraftEngine
 
-    static func botRun(_ d: PuzzleDifficulty, seed: UInt64) -> Engine {
-        var e = Engine(difficulty: d, seed: seed)
-        var guardCount = 0
-        while !e.isOver, guardCount < 400 {
-            guardCount += 1
+    static func climb(seed: UInt64, sensibly: Bool) -> Int {
+        var e = Engine(seed: seed), g = SeededGenerator(seed: seed + 50)
+        while !e.isFinished, e.match < 30 {
             switch e.phase {
+            case .training: try! e.pick(0)
             case .drafting:
-                let card = Engine.bestCard(e.offer, own: e.player, against: e.rival)
+                let card = sensibly ? Engine.bestCard(e.offer, own: e.player, against: e.rival) : e.offer.randomElement(using: &g)!
                 try! e.pick(e.offer.firstIndex(of: card)!)
-            case .battle:
-                while e.phase == .battle { e.tick(0.5) }
-            case .roundOver:
-                e.proceed()
-            case .runOver:
-                break
+            case .battle: e.tick(0.5)
+            case .roundOver: e.proceed()
+            case .runOver: break
             }
         }
-        return e
+        return e.matchesWon
     }
 
-    @Test func harderRivalsEndRunsSooner() {
-        var avg: [PuzzleDifficulty: Double] = [:]
-        for d in PuzzleDifficulty.allCases {
-            let runs = (1...12).map { Self.botRun(d, seed: UInt64($0)).matchesWon }
-            avg[d] = Double(runs.reduce(0, +)) / Double(runs.count)
-        }
-        // About 8 Matches on Easy and 3 on Hard for a sensible drafter.
-        #expect(avg[.easy]! >= 6)
-        #expect(avg[.hard]! >= 2)
-        #expect(avg[.easy]! > avg[.medium]!)
-        #expect(avg[.medium]! >= avg[.hard]!)
+    @Test(arguments: [true, false]) func draftingWellClimbsHigher(sensibly: Bool) {
+        let climbs = (1...16).map { Self.climb(seed: $0, sensibly: sensibly) }
+        let mean = Double(climbs.reduce(0, +)) / 16
+        #expect((sensibly ? 6.5...11 : 2...6).contains(mean), "\(mean)")
     }
 }

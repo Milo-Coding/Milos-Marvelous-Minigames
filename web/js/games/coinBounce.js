@@ -1,48 +1,133 @@
 // Coin Bounce view: coins bounce in a steel drum and pay when they hit a Pad.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, overlayCard, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, cap, clockText } from "../core/store.js";
-import { randomSeed } from "../core/rng.js";
+import { h, makeCanvas, roundRect, haptic, reducedMotion } from "../core/ui.js";
+import { clockText, plural, times } from "../core/store.js";
+import { sound } from "../core/sound.js";
+import { runGame } from "../core/rungame.js";
 import { FX, lighten } from "./fx.js";
 import * as C from "./coinBounceEngine.js";
 
-const ID = "coinBounce", TINT = "#2f9e44";
-const RULES = "Coins drop off the belt into the drum. Every time one hits a striped pad it's thrown back up and pays you: copper $1, gold $3, emerald $9, sapphire $27, ruby $81, diamond $243. Spend the cash as you go. Add Coin drops in another copper coin, up to 12. Merge turns two coins of your lowest matching kind into one of the next, worth three times as much, and makes room for more. Add Pad puts a pad on another wall, up to 5. Everything costs more each time you buy it. Spending never sets you back: earn the goal in all, before time runs out. A coin that hops out rides the belt again.";
-const COLORS = ["#b5713a", "#ffc821", "#2fc46b", "#3d8bff", "#ef3f5b", "#a9ecff"];
+const TINT = "#f28019", ID = "coinBounce";
+const money = (n) => "$" + n.toLocaleString();
+/** Short enough for a button: $12.3K. */
+const short = (n) => (n < 1e4 ? money(n) : n < 1e6 ? `$${+(n / 1e3).toFixed(1)}K` : `$${+(n / 1e6).toFixed(1)}M`);
+const RULES = `Earn ${money(C.GOAL)} as fast as you can. Your Best is your fastest time.
+
+• Coins drop into the drum. Every time one hits a pad it's thrown back up and pays you. Each kind pays three times the one before: copper $1, gold $3, emerald $9, then sapphire, ruby, diamond, opal and sunstone.
+• Add Coin drops in another, up to ${C.MAX_COINS}. Every ${C.LUCKY_EVERY}th one is a lucky coin with a clover on it: it's always worth as much as your best coin.
+• Merge turns two coins of your lowest matching kind into one of the next.
+• Better Press makes every new coin one kind better, and brings old ones up to it.
+• Polish makes all your pads pay more.
+• Add Pad puts a pad on another wall, up to ${C.MAX_PADS}, and you choose its kind. Double pays twice. Spark lights the coin, so the next other pad it hits pays three times. Jackpot pays fifteen times on every tenth hit.
+
+Prices rise each time you buy, but spending never sets you back: everything you ever earned counts toward the goal.`;
+const COLORS = ["#b5713a", "#ffc821", "#2fc46b", "#3d8bff", "#ef3f5b", "#a9ecff", "#fab3f2", "#ff801a"];
+const STEPS = ["$10", "$100", "$1K", "$10K", "$100K", "$1M"];
+const PAD_NOTE = { double: "Pays ×2", spark: "Next ×3", jackpot: "10th ×15" };
+/** The steel cabinet around the game. */
+const CABINET = "repeating-linear-gradient(rgba(255,255,255,.035) 0 1px, transparent 1px 4px), linear-gradient(135deg, #33384d, #1c1f2e 50%, #2b2e40)";
+
+/** A coin centered on the origin, narrowed by w as it turns. Each kind has its own mark, so they can be told apart without the color. */
+function coinFace(g, tier, isLucky, w) {
+  const r = C.radiusOf(tier), color = COLORS[tier], rim = r * (1 - w) * 0.16;
+  g.lineWidth = 0.55; g.strokeStyle = "#1c1410";
+  g.beginPath(); g.ellipse(rim, 0, r * w, r, 0, 0, 7); g.fillStyle = lighten(color, -0.4); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(-rim, 0, r * w, r, 0, 0, 7); g.fillStyle = color; g.fill(); g.stroke();
+  g.save();
+  g.translate(-rim, 0); g.scale(w, 1);
+  g.beginPath(); g.arc(0, 0, r * 0.7, 0, 7); g.lineWidth = 0.5; g.strokeStyle = lighten(color, -0.3); g.stroke();
+  g.fillStyle = isLucky ? "#0d6b29" : lighten(color, 0.55);
+  g.beginPath();
+  if (isLucky) for (const x of [-1, 1]) for (const y of [-1, 1]) { g.moveTo(x * 0.24 * r, y * 0.24 * r); g.arc(x * 0.24 * r, y * 0.24 * r, r * 0.25, 0, 7); } // A four-leaf clover.
+  else if (tier === 0) g.arc(0, 0, r * 0.3, 0, 7);
+  else { // More points for a rarer coin.
+    const points = tier === 1 ? 4 : tier + 1;
+    for (let i = 0; i < points * 2; i++) { const a = (i * Math.PI) / points - Math.PI / 2, d = r * (i % 2 ? 0.21 : 0.48); g.lineTo(Math.cos(a) * d, Math.sin(a) * d); }
+    g.closePath();
+  }
+  g.fill();
+  g.restore();
+}
+
+/** A Pad seen from its front, centered on the origin. Each kind has its own mark as well as its color. */
+function padFace(g, pad, length, r, isHit) {
+  const box = () => roundRect(g, -length / 2, -r, length, 2 * r, r * 0.6);
+  const glow = (color) => {
+    g.globalAlpha = isHit ? 0.6 : 0.3; g.fillStyle = color; roundRect(g, -length / 2 - 1.2, -r - 1.2, length + 2.4, 2 * r + 2.4, r); g.fill(); g.globalAlpha = 1;
+    const c = isHit ? lighten(color, 0.6) : color, f = g.createLinearGradient(0, -r, 0, r);
+    f.addColorStop(0, lighten(c, 0.25)); f.addColorStop(1, lighten(c, -0.25));
+    box(); g.fillStyle = f; g.fill();
+  };
+  if (pad.kind === "double") {
+    glow("#2199f2");
+    g.fillStyle = "#fff"; g.font = `900 ${r * 1.7}px ui-rounded, system-ui`; g.textAlign = "center"; g.textBaseline = "middle";
+    for (const x of [-0.3, 0, 0.3]) g.fillText("×2", x * length, r * 0.1);
+  } else if (pad.kind === "spark") {
+    glow("#9e4df2");
+    g.fillStyle = "#ffd60a";
+    for (let x = -0.36; x < 0.37; x += 0.18) { g.beginPath(); for (const [bx, by] of [[0.35, -0.75], [-0.5, 0.15], [-0.05, 0.15], [-0.3, 0.8], [0.55, -0.15], [0.08, -0.15]]) g.lineTo(x * length + bx * r, by * r); g.fill(); }
+  } else if (pad.kind === "jackpot") {
+    glow("#d92433");
+    for (let k = 0; k < C.JACKPOT_HITS; k++) { // One light comes on with every hit.
+      g.beginPath(); g.arc(((k + 0.5) / C.JACKPOT_HITS - 0.5) * (length - r), 0, r * 0.45, 0, 7);
+      g.fillStyle = k < pad.hits || isHit ? "#ffe659" : "rgba(0,0,0,.45)"; g.fill();
+    }
+  } else {
+    box(); g.fillStyle = "#232323"; g.fill();
+    g.save(); g.clip();
+    g.fillStyle = isHit ? "#fff2a8" : "#ffc821";
+    const p = r * 4.3;
+    for (let x = -length / 2 - p; x < length / 2 + p; x += p) { g.beginPath(); g.moveTo(x, r); g.lineTo(x + p / 2, r); g.lineTo(x + p / 2 + r * 1.4, -r); g.lineTo(x + r * 1.4, -r); g.fill(); }
+    g.restore();
+  }
+  box(); g.lineWidth = r * 0.35; g.strokeStyle = "#111723"; g.stroke();
+}
+
+/** A small picture of its own, drawn around its center in units of `scale` pixels. */
+function picture(width, height, scale, paint) {
+  const c = makeCanvas(width, height);
+  c.ctx.translate(width / 2, height / 2); c.ctx.scale(scale, scale);
+  paint(c.ctx);
+  return c.canvas;
+}
+const coinPicture = (tier, size, isLucky = false) => picture(size, size, size / 2 / (C.radiusOf(tier) + 0.4), (g) => coinFace(g, tier, isLucky, 1));
+const padPicture = (kind) => picture(46, 16, 46 / 26, (g) => padFace(g, { kind, hits: 6 }, 22, 2.6, false));
 
 export default {
   mount(ctx) {
-    const root = ctx.root;
-    let engine = null, pending = saves.load(ID), paused = false, stop = null, cv, back, unit = 3, els = {};
-    let trails = new Map(), padHit = [];
+    let engine = null, cv, back, front, marquee, unit = 3, els = {}, shop, picksPad = false, trails = new Map(), padHit = [], sinceSound = 0, lights = -1;
     const fx = new FX();
-    const persist = () => { if (!engine) return; if (C.isOver(engine)) saves.delete(ID); else saves.save(ID, engine); };
-    const pause = () => { if (engine && !C.isOver(engine) && !paused) { paused = true; persist(); render(); } };
-    ctx.onHide(() => { pause(); persist(); });
-    ctx.onCleanup(() => { stop?.(); persist(); removeEventListener("resize", onResize); });
-    const onResize = () => { if (engine && !C.isOver(engine)) render(); };
+    const game = runGame(ctx, {
+      id: ID, tint: TINT, rules: RULES, E: C, scene: CABINET, isDarkScene: true, draw: playing, newRun: () => C.create(), canLoad: (e) => e.rulesVersion === C.RULES_VERSION,
+      summary: (e) => `${money(e.earned)} · ${clockText(e.seconds)}`,
+      result: (e) => ({ title: "You Made It!", detail: `${plural(e.coinsBought + C.START_COINS, "coin")} · ${plural(e.merges, "merge")}` }),
+      onTick: tick, onFrame: () => draw(),
+    });
+    const onResize = () => { if (engine && game.engine === engine && !game.paused) game.redraw(); };
     addEventListener("resize", onResize);
-    const summary = (e) => `${cap(e.difficulty)} · $${e.earned}/$${C.goal(e)} · ${clockText(e.timeLeft)} left`;
+    ctx.onCleanup(() => removeEventListener("resize", onResize));
 
-    function setup() {
-      ctx.setActions([]);
-      stop?.(); stop = null;
-      puzzleSetup(root, {
-        gameID: ID, rules: RULES, savedSummary: pending && summary(pending),
-        startNeedsConfirmation: !!pending && C.hasStarted(pending),
-        // Resume paused, so the player has a moment to get ready.
-        onResume: () => start(pending, true),
-        onStart: (d) => start(C.create(d, randomSeed())),
-      });
+    function tick(dt) {
+      sinceSound += dt;
+      for (const ev of C.tick(engine, Math.min(dt, 0.1))) {
+        padHit[ev.pad] = fx.time;
+        fx.popup("+" + money(ev.amount), ev.x, ev.y - 3, true, ev.isBig ? 1.3 : 0.9);
+        fx.burst(ev.x, ev.y, "#ffe27a", { count: ev.isBig ? 14 : 4, speed: [15, 35], size: [0.4, 0.7], life: [0.15, 0.3], look: "spark" });
+        const pad = engine.pads[ev.pad];
+        if (ev.isBig && pad.kind === "jackpot" && pad.hits === 0) { fx.ring(ev.x, ev.y, 18, "#ffd60a", 0.5); haptic([20, 30, 20]); sound.play("star"); }
+        else if (sinceSound > 0.16) { sinceSound = 0; sound.pop(ev.pad + 1); } // Many coins at once would only make noise.
+      }
+      fx.update(dt);
+      if (C.isFinished(engine)) game.commit();
+      hud();
     }
-    function start(e, asPaused = false) { pending = null; paused = asPaused; fx.reset(); trails = new Map(); padHit = []; engine = e; persist(); render(); }
 
     // --- Buying ---
 
-    function buy(kind) {
-      if (paused || C.isOver(engine)) return;
+    function buy(kind, padKind) {
+      if (game.paused || game.isOver()) return;
+      const e = engine;
       if (kind === "merge") {
-        const m = C.merge(engine);
+        const m = C.merge(e);
         if (!m) return;
         const color = COLORS[m.coin.tier];
         trails.delete(m.coin.id);
@@ -51,13 +136,24 @@ export default {
         fx.ring(m.coin.x, m.coin.y, 12, color, 0.45);
         fx.popup(C.NAMES[m.coin.tier] + "!", m.coin.x, m.coin.y - 4);
       } else if (kind === "pad") {
-        if (!C.buyPad(engine)) return;
-        padHit[engine.pads - 1] = fx.time;
-        const { a, b } = C.WALLS[C.PAD_WALLS[engine.pads - 1]].pad;
+        if (!padKind) { picksPad = true; drawShop(); return; }
+        if (!C.buyPad(e, padKind)) return;
+        padHit[e.pads.length - 1] = fx.time;
+        const { a, b } = C.WALLS[C.PAD_WALLS[e.pads.length - 1]].pad;
         fx.ring((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 14, "#ffc821", 0.45);
-      } else if (!C.buyCoin(engine)) return;
+        picksPad = false;
+        drawShop();
+      } else if (kind === "polish") {
+        if (!C.polishPads(e)) return;
+        e.pads.forEach((_, k) => { const { a, b } = C.WALLS[C.PAD_WALLS[k]].pad; fx.burst((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, "#fff", { count: 8, speed: [10, 30], size: [0.5, 0.9], life: [0.3, 0.6], look: "spark" }); });
+      } else if (kind === "press") {
+        if (!C.improvePress(e)) return;
+        fx.ring(10, 24, 16, COLORS[e.press], 0.5);
+        fx.popup(C.NAMES[e.press] + "!", 22, 16);
+      } else if (!C.buyCoin(e)) return;
       haptic(15);
-      persist();
+      sound.play("buy");
+      game.commit();
       hud();
     }
 
@@ -81,7 +177,6 @@ export default {
       return c.canvas;
     }
 
-    let front;
     function drawFront() {
       const c = makeCanvas(C.W * unit, C.H * unit), g = c.ctx;
       g.scale(unit, unit);
@@ -129,48 +224,26 @@ export default {
     }
 
     function drawPad(g, k, time) {
-      const { n, pad: { a, b } } = C.WALLS[C.PAD_WALLS[k]], since = time - (padHit[k] ?? -9);
-      const dip = since < 0.18 ? Math.sin((since / 0.18) * Math.PI) * 1.3 : 0, len = Math.hypot(b[0] - a[0], b[1] - a[1]), R = C.PAD_RADIUS;
+      const { n, pad: { a, b } } = C.WALLS[C.PAD_WALLS[k]], since = time - (padHit[k] ?? -9), R = C.PAD_RADIUS;
+      const dip = since < 0.18 ? Math.sin((since / 0.18) * Math.PI) * 1.3 : 0, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       g.save();
       g.translate((a[0] + b[0]) / 2 - n[0] * dip, (a[1] + b[1]) / 2 - n[1] * dip);
       g.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
       g.fillStyle = "#2b3546"; g.fillRect(-1.6, 0, 3.2, 2.6);
-      roundRect(g, -len / 2 - R, -R, len + 2 * R, 2 * R, 0.8);
-      g.fillStyle = "#232323"; g.fill();
-      g.save(); g.clip();
-      g.fillStyle = since < 0.18 ? "#fff2a8" : "#ffc821";
-      for (let x = -len / 2 - 4; x < len / 2 + 4; x += 6) { poly(g, [[x, R], [x + 3, R], [x + 5, -R], [x + 2, -R]]); g.closePath(); g.fill(); }
-      g.fillStyle = "rgba(255,255,255,.3)"; g.fillRect(-len / 2 - R, -R, len + 2 * R, 0.6);
-      g.restore();
-      roundRect(g, -len / 2 - R, -R, len + 2 * R, 2 * R, 0.8); g.lineWidth = 0.5; g.strokeStyle = "#111723"; g.stroke();
+      padFace(g, engine.pads[k], len + 2 * R, R, since < 0.18);
+      g.fillStyle = "rgba(255,255,255,.9)"; // A gem for every polish.
+      for (let i = 0; i < engine.polish; i++) { g.beginPath(); g.arc((i - (engine.polish - 1) / 2) * 1.9, R + 0.9, 0.5, 0, 7); g.fill(); }
       g.restore();
     }
 
-    /** A coin tumbling as it flies; each kind above gold has its own mark. */
+    /** A coin, tumbling once it's off the belt, and glowing when a Spark Pad lit it. */
     function drawCoin(g, c, time) {
-      const r = C.radiusOf(c.tier), flying = c.state !== "belt", color = COLORS[c.tier];
-      const turn = flying ? time * 7 + c.id * 1.7 : 0, face = flying ? Math.cos(turn) : 1, w = Math.max(0.28, Math.abs(face));
+      const flying = c.state !== "belt", squash = flying ? Math.max(0.28, Math.abs(Math.cos(time * 7 + c.id * 1.7))) : 1;
       g.save();
       g.translate(c.x, c.y); if (flying) g.rotate(time * 1.6 + c.id);
-      const rim = r * (1 - w) * 0.16;
-      g.lineWidth = 0.55; g.strokeStyle = "#1c1410";
-      g.beginPath(); g.ellipse(rim, 0, r * w, r, 0, 0, 7); g.fillStyle = lighten(color, -0.4); g.fill(); g.stroke();
-      g.beginPath(); g.ellipse(-rim, 0, r * w, r, 0, 0, 7); g.fillStyle = color; g.fill(); g.stroke();
-      g.scale(w, 1);
-      g.beginPath(); g.arc(-rim / w, 0, r * 0.7, 0, 7); g.lineWidth = 0.5; g.strokeStyle = lighten(color, -0.3); g.stroke();
-      g.fillStyle = lighten(color, 0.55);
-      coinMark(g, c.tier, -rim / w, r * 0.42);
+      if (c.litBy != null) { const glow = g.createRadialGradient(0, 0, 2, 0, 0, 8); glow.addColorStop(0, "#d999ff"); glow.addColorStop(1, "rgba(217,153,255,0)"); g.fillStyle = glow; g.fillRect(-8, -8, 16, 16); }
+      coinFace(g, C.tierOf(engine, c), c.isLucky, squash);
       g.restore();
-    }
-    function coinMark(g, tier, x, r) {
-      g.beginPath();
-      if (tier === 0) g.arc(x, 0, r * 0.7, 0, 7);
-      else { // 2 to 6 points: more for a rarer coin.
-        const points = tier === 1 ? 4 : tier + 1;
-        for (let i = 0; i < points * 2; i++) { const a = (i * Math.PI) / points - Math.PI / 2, d = i % 2 ? r * 0.5 : r * 1.15; g.lineTo(x + Math.cos(a) * d, Math.sin(a) * d); }
-        g.closePath();
-      }
-      g.fill();
     }
 
     function drawTrails(g) {
@@ -179,9 +252,9 @@ export default {
         if (c.state !== "drum") { trails.delete(c.id); continue; }
         live.add(c.id);
         const t = trails.get(c.id) ?? [];
-        if (!paused && !C.isOver(engine)) { t.push([c.x, c.y]); if (t.length > 14) t.shift(); }
+        if (!game.paused && !game.isOver()) { t.push([c.x, c.y]); if (t.length > 14) t.shift(); }
         trails.set(c.id, t);
-        g.strokeStyle = COLORS[c.tier]; g.lineCap = "round";
+        g.strokeStyle = COLORS[C.tierOf(engine, c)]; g.lineCap = "round";
         for (let i = 1; i < t.length; i++) {
           g.globalAlpha = (i / t.length) * 0.4; g.lineWidth = (i / t.length) * 2;
           g.beginPath(); g.moveTo(...t[i - 1]); g.lineTo(...t[i]); g.stroke();
@@ -193,127 +266,94 @@ export default {
 
     function draw() {
       const g = cv.ctx, time = fx.time, e = engine;
+      drawMarquee(time);
       g.drawImage(back, 0, 0, cv.width, cv.height);
       g.save(); g.scale(unit, unit);
       drawTrails(g);
       for (const c of e.coins) if (c.state === "belt" || c.state === "loose") drawCoin(g, c, time);
       drawBelt(g, time);
-      for (let k = 0; k < e.pads; k++) drawPad(g, k, time);
+      for (let k = 0; k < e.pads.length; k++) drawPad(g, k, time);
       for (const c of e.coins) if (c.state === "drum") drawCoin(g, c, time);
       g.restore();
       g.drawImage(front, 0, 0, cv.width, cv.height);
       fx.draw(g, unit);
     }
 
+    /** Light bulbs chasing one another around the drum's window. */
+    function drawMarquee(time) {
+      const now = reducedMotion() ? 0 : Math.floor(time * 7);
+      if (now === lights) return;
+      lights = now;
+      const g = marquee.ctx, w = marquee.width, hh = marquee.height, x0 = 4, y0 = 4, x1 = w - 4, y1 = hh - 4, around = 2 * (x1 - x0 + y1 - y0), count = Math.round(around / 66) * 3;
+      g.clearRect(0, 0, w, hh);
+      const f = g.createLinearGradient(0, 0, 0, hh); f.addColorStop(0, "#d94d29"); f.addColorStop(1, "#8c1a24");
+      roundRect(g, 0, 0, w, hh, 12); g.fillStyle = f; g.fill();
+      for (let k = 0; k < count; k++) {
+        let d = (k / count) * around, x = x0, y = y0;
+        if (d < x1 - x0) x += d; else if ((d -= x1 - x0) < y1 - y0) { x = x1; y += d; } else if ((d -= y1 - y0) < x1 - x0) { x = x1 - d; y = y1; } else y = y1 - (d - (x1 - x0));
+        const isOn = reducedMotion() || (k + 300 - (now % 3)) % 3 === 0;
+        if (isOn) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = "rgba(255,214,10,.25)"; g.fill(); }
+        g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fillStyle = isOn ? "#fff2a6" : "#9e5c1a"; g.fill();
+      }
+    }
+
     // --- Screen ---
 
-    const icon = (kind, tier = 0) => ({
-      pad: '<svg viewBox="0 0 48 26" width="48" height="26"><rect x="4" y="9" width="32" height="7" rx="2" fill="#232323" stroke="#111"/><path d="M8 16l4-7h5l-4 7zM18 16l4-7h5l-4 7zM28 16l4-7h3v2l-3 5z" fill="#ffc821"/><path d="M41 13v10M36 18h10" stroke="#fff" stroke-width="3"/></svg>',
-      coin: `<svg viewBox="0 0 48 26" width="48" height="26"><circle cx="20" cy="13" r="10" fill="${COLORS[0]}" stroke="#1c1410"/><circle cx="20" cy="13" r="5" fill="#e0a878"/><path d="M38 9v10M33 14h10" stroke="#fff" stroke-width="3"/></svg>`,
-      merge: `<svg viewBox="0 0 54 26" width="54" height="26"><circle cx="9" cy="13" r="7" fill="${COLORS[tier]}" stroke="#1c1410"/><circle cx="21" cy="13" r="7" fill="${COLORS[tier]}" stroke="#1c1410"/><path d="M30 13h6M33 9l4 4-4 4" stroke="#fff" stroke-width="2.5" fill="none"/><circle cx="46" cy="13" r="7" fill="${COLORS[tier + 1]}" stroke="#1c1410"/></svg>`,
-    })[kind];
-
-    function shopButton(kind, title) {
-      const price = h("div.mono", { style: { borderRadius: "7px", padding: "5px 0", fontWeight: 900, fontSize: "18px", color: "#fff" } });
-      const pic = h("div", { style: { height: "34px", display: "flex", alignItems: "center", justifyContent: "center" }, html: icon(kind) });
-      const btn = h("button", { style: { flex: 1, border: "2px solid #1b2433", borderRadius: "10px", padding: "0 6px 6px", overflow: "hidden", cursor: "pointer", color: "#fff", touchAction: "manipulation" }, on: { click: () => buy(kind) } },
-        h("div", { style: { fontSize: "13px", fontWeight: 800, padding: "4px 0", margin: "0 -6px", background: "rgba(20,28,60,.45)" } }, title),
-        pic, price);
-      els[kind] = { btn, price, title, pic, tier: 0 };
+    function shopButton(kind, title, pictures, onClick = () => buy(kind)) {
+      const price = h("b.mono"), pic = h("span.pic");
+      const btn = h("button.arcade", { on: { click: onClick } }, h("small", title), h("div", pic, price));
+      els[kind] = { btn, price, title, pic, pictures, shown: null };
       return btn;
     }
-
-    function set(el, text) { if (el.textContent !== text) el.textContent = text; }
-    function hud() {
-      const e = engine;
-      set(els.time, clockText(e.timeLeft)); els.time.style.color = e.timeLeft < 20 ? "var(--red)" : "";
-      set(els.goal, `$${Math.min(e.earned, C.goal(e))} / $${C.goal(e)}`);
-      els.bar.style.width = Math.min(100, (e.earned / C.goal(e)) * 100) + "%";
-      set(els.cash, "$" + e.cash);
-      const shop = (kind, can, price, full) => {
-        const { btn, price: p, title } = els[kind];
-        set(p, full ?? "$" + price);
-        if (btn.disabled === can || !btn.style.background) {
-          btn.disabled = !can;
-          btn.style.background = can ? "#7f9be0" : "#7d8593";
-          p.style.background = can ? "#2f9e44" : "#59616e";
-        }
-        const label = `${title}, ${full ?? "$" + price}`;
-        if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
-      };
-      shop("pad", C.canBuyPad(e), C.padPrice(e), C.padsFull(e) ? "Max" : null);
-      shop("coin", C.canBuyCoin(e), C.coinPrice(e), C.coinsFull(e) ? "Full" : null);
-      shop("merge", C.canMerge(e), C.mergePrice(e), C.mergeTier(e) < 0 ? "No pair" : null);
-      const tier = Math.max(0, C.mergeTier(e));
-      if (els.merge.tier !== tier) { els.merge.tier = tier; els.merge.pic.innerHTML = icon("merge", tier); }
-    }
-
-    function playing() {
-      const e = engine;
-      ctx.setActions([
-        !C.isOver(e) && !paused && { label: "❚❚", onClick: pause },
-        { label: "New Game", onClick: async () => {
-          pause();
-          if (C.hasStarted(engine) && !C.isOver(engine) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-          saves.delete(ID); engine = null; render();
-        } },
-      ].filter(Boolean));
-      unit = Math.max(1.5, Math.min(Math.min(window.innerWidth - 32, 480) / C.W, (window.innerHeight - 250) / C.H));
-      cv = makeCanvas(C.W * unit, C.H * unit);
-      cv.canvas.style.borderRadius = "12px";
-      back = drawBack(); front = drawFront();
-      const wide = { width: Math.max(cv.width, Math.min(320, window.innerWidth - 32)) + "px" };
-      const small = { fontSize: "11px", color: "var(--text2)" }, big = { fontSize: "20px", fontWeight: 800 };
-      els = { time: h("div.mono", { style: big }), goal: h("div.mono", { style: { fontSize: "13px", fontWeight: 800 } }),
-        bar: h("div", { style: { height: "100%", background: "#ffc821", borderRadius: "99px" } }), cash: h("div.mono", { style: { ...big, color: TINT } }) };
-      clear(root).append(h("div.noselect", { style: { display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" } },
-        h("div", { style: { ...wide, display: "flex", gap: "16px", alignItems: "center" } },
-          h("div", { style: { minWidth: "56px" } }, h("div", { style: small }, "Time"), els.time),
-          h("div", { style: { flex: 1, textAlign: "center" } }, h("div", { style: small }, "Goal"), els.goal,
-            h("div", { style: { height: "7px", background: "var(--fill2)", borderRadius: "99px", overflow: "hidden", marginTop: "2px" } }, els.bar)),
-          h("div", { style: { minWidth: "56px", textAlign: "right" } }, h("div", { style: small }, "Cash"), els.cash)),
-        cv.canvas,
-        h("div", { style: { ...wide, display: "flex", gap: "8px" } }, shopButton("pad", "Add Pad"), shopButton("coin", "Add Coin"), shopButton("merge", "Merge"))));
-      hud();
-      if (paused && !C.isOver(e)) {
-        pauseMenu(root, {
-          tint: TINT, summary: summary(e), rules: RULES,
-          onResume: () => { paused = false; render(); },
-          onRestart: () => { start(C.create(e.difficulty, randomSeed())); }, restartLosesRun: true,
-        });
+    function drawShop() {
+      if (picksPad) {
+        shop.replaceChildren(h("div.keys", { style: { alignItems: "center", height: "34px" } }, h("b", { style: { flex: 1 } }, `Pick a Pad · ${short(C.price.pad(engine))}`), h("button.linkbtn", { on: { click: () => { picksPad = false; drawShop(); } } }, "Cancel")),
+          h("div.keys", C.PAD_KINDS.map((k) => h("button.arcade", { on: { click: () => buy("pad", k) } }, h("small", k[0].toUpperCase() + k.slice(1)), padPicture(k), h("b", { style: { fontSize: "15px" } }, PAD_NOTE[k])))));
+        return;
       }
-      stop?.();
-      let sinceSave = 0, ended = false;
-      stop = loop((dt) => {
-        if (!paused && !C.isOver(engine)) {
-          for (const ev of C.tick(engine, dt)) {
-            padHit[ev.pad] = fx.time;
-            fx.popup("+$" + ev.amount, ev.x, ev.y - 3);
-            fx.burst(ev.x, ev.y, "#ffe27a", { count: 4, speed: [15, 35], size: [0.4, 0.7], life: [0.15, 0.3], look: "spark" });
-          }
-          sinceSave += dt;
-          if (sinceSave > 5 || C.isOver(engine)) { sinceSave = 0; persist(); }
-          hud();
-        }
-        if (!paused) fx.update(dt);
-        draw();
-        if (C.isOver(engine) && !ended) { ended = true; endCard(); }
-      });
+      shop.replaceChildren(
+        h("div.keys", shopButton("coin", "Add Coin", (e) => [`${e.press} ${C.luckyNext(e)}`, () => [coinPicture(e.press, 28, C.luckyNext(e))]]),
+          shopButton("merge", "Merge", (e) => { const t = C.mergeTier(e) < 0 ? e.press : C.mergeTier(e); return [t, () => [coinPicture(t, 22), coinPicture(t, 22), h("span", "→"), coinPicture(t + 1, 26)]]; })),
+        h("div.keys.small", shopButton("pad", "Add Pad", () => ["", () => [padPicture("plain")]]), shopButton("polish", "Polish", () => ["", () => ["✨"]]),
+          shopButton("press", "Better Press", (e) => [e.press, () => [coinPicture(e.press + 1, 24)]])));
+      hud();
     }
 
-    function endCard() {
-      const e = engine, won = C.isWon(e);
-      haptic(won ? [20, 40, 20] : 60);
-      ctx.setActions([{ label: "New Game", onClick: () => { engine = null; render(); } }]);
-      overlayCard(root,
-        h("div", { style: { fontSize: "48px" } }, won ? "🪙" : "⏱"),
-        h("h2", won ? "Goal Reached!" : "Time's Up"),
-        h("p", won ? `${cap(e.difficulty)} · ${clockText(e.timeLeft)} to spare` : `$${e.earned} of $${C.goal(e)} earned`),
-        h("button.btn.prominent", { style: { background: TINT }, on: { click: () => start(C.create(e.difficulty, randomSeed())) } }, "Play Again"),
-        h("button.btn", { on: { click: () => { engine = null; render(); } } }, "Change Difficulty")).classList.add("clear");
+    const set = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    function hud() {
+      const e = engine, FULL = { pad: "Max", coin: "Full", merge: "No Pair", polish: "Max", press: "Max" }, done = Math.log10(Math.max(1, e.earned));
+      set(els.cash, money(e.cash));
+      set(els.time, "⏱ " + clockText(e.seconds));
+      els.bars.forEach((b, k) => { const w = Math.min(1, Math.max(0, done - k)); b.style.width = w * 100 + "%"; b.parentNode.nextSibling.style.color = w >= 1 ? "#ffd60a" : ""; });
+      if (picksPad) return;
+      for (const kind of Object.keys(FULL)) {
+        const b = els[kind], cost = C.price[kind](e), text = cost == null ? FULL[kind] : short(cost), [key, paint] = b.pictures(e);
+        set(b.price, text);
+        b.btn.disabled = !C.canBuy(e, kind);
+        if (b.label !== text) b.btn.setAttribute("aria-label", `${b.title}, ${b.label = text}`);
+        if (b.shown !== key) { b.shown = key; b.pic.replaceChildren(...paint()); }
+      }
     }
 
-    function render() { if (engine) playing(); else setup(); }
-    render();
+    function playing(e) {
+      if (engine !== e) { engine = e; fx.reset(); trails = new Map(); padHit = []; picksPad = false; }
+      lights = -1;
+      unit = Math.max(1.5, Math.min(Math.min(innerWidth - 32, 520) / C.W, (innerHeight - 376) / C.H));
+      cv = makeCanvas(C.W * unit, C.H * unit);
+      cv.canvas.style.borderRadius = "8px";
+      marquee = makeCanvas(cv.width + 16, cv.height + 16);
+      cv.canvas.style.position = "absolute"; cv.canvas.style.left = cv.canvas.style.top = "8px";
+      back = drawBack(); front = drawFront();
+      els = { cash: h("div.mono", { style: { flex: 1, fontSize: "32px", fontWeight: 800, color: "#73f280" } }), time: h("div.mono", { style: { fontSize: "19px", fontWeight: 700 } }), bars: STEPS.map(() => h("i")) };
+      const best = times.fastest(ID);
+      shop = h("div.shop");
+      const el = h("div.coinbounce.noselect", { style: { width: Math.max(marquee.width, Math.min(343, innerWidth - 32)) + "px" } },
+        h("div", { style: { display: "flex", alignItems: "baseline", gap: "12px" } }, els.cash, els.time, best && h("div.mono", { style: { color: "#ff9f0a", fontWeight: 700 } }, `👑 ${clockText(best)}`)),
+        // Each light is ten times the one before, so the bar moves from the first dollar to the last.
+        h("div.goal", els.bars.map((b, k) => h("div", h("div", b), h("small", STEPS[k])))),
+        h("div", { style: { position: "relative", alignSelf: "center", width: marquee.width + "px", height: marquee.height + "px" } }, marquee.canvas, cv.canvas), shop);
+      drawShop();
+      return el;
+    }
   },
 };

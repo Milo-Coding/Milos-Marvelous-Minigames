@@ -36,6 +36,7 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
                 playing(engine)
             } else {
                 RunStartView(gameID: session.gameID, title: title, tint: tint, rules: rules, best: session.best(bestKey), unit: unit,
+                             bestText: session.fastest.map { "Best \(clockText($0))" },
                              saved: session.saved.map(summary), onResume: session.resumeSave, onPlay: onPlay) { options }
                     .background { scene }
             }
@@ -87,6 +88,7 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
                 } else if showsResult && isOver {
                     let text = result(engine)
                     RunResultCard(tint: tint, title: text.title, detail: text.detail, score: engine.score, best: session.shownBest, unit: unit,
+                                  time: Engine.isRace ? (engine.seconds, session.fastest ?? engine.seconds) : nil,
                                   isNewBest: session.isNewBest, onAgain: session.restart, onStart: session.showStart)
                 }
             }
@@ -117,6 +119,8 @@ struct RunStartView<Options: View>: View {
     let rules: String
     let best: Int
     var unit: String?
+    /// The Best in words, for a race.
+    var bestText: String?
     /// Where the saved run stands, if there is one.
     var saved: String?
     /// A lower picture, for a screen with many choices.
@@ -139,7 +143,7 @@ struct RunStartView<Options: View>: View {
                         .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
                         .accessibilityHidden(true)
                 }
-                BestBadge(best: best, unit: unit)
+                BestBadge(best: best, unit: unit, text: bestText)
                 options
             }
             .padding(20)
@@ -187,10 +191,11 @@ struct RunStartView<Options: View>: View {
 struct BestBadge: View {
     let best: Int
     var unit: String?
+    var text: String?
 
     var body: some View {
-        if best > 0 {
-            Label("Best \(unit.map { plural(best, $0) } ?? best.formatted())", systemImage: "crown.fill")
+        if best > 0 || text != nil {
+            Label(text ?? "Best \(unit.map { plural(best, $0) } ?? best.formatted())", systemImage: "crown.fill")
                 .font(.system(.title3, design: .rounded, weight: .heavy))
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.3), radius: 0, y: 1)
@@ -286,6 +291,8 @@ struct RunResultCard: View {
     let score: Int
     let best: Int
     var unit: String?
+    /// A race shows its time and the fastest one instead of a score.
+    var time: (now: Double, best: Double)?
     let isNewBest: Bool
     let onAgain: () -> Void
     let onStart: () -> Void
@@ -303,14 +310,14 @@ struct RunResultCard: View {
                     .padding(.horizontal, 14).padding(.vertical, 5)
                     .background(.orange.gradient, in: Capsule())
             }
-            Text(shown.formatted())
+            Text(time.map { clockText($0.now) } ?? shown.formatted())
                 .font(.system(size: 60, weight: .heavy, design: .rounded).monospacedDigit())
                 .minimumScaleFactor(0.5).lineLimit(1)
                 .foregroundStyle(tint)
                 .contentTransition(.numericText(value: Double(shown)))
-                .accessibilityLabel(unit.map { plural(score, $0) } ?? score.formatted())
+                .accessibilityLabel(time.map { clockText($0.now) } ?? unit.map { plural(score, $0) } ?? score.formatted())
             if let unit { Text(score == 1 ? unit : unit + "s").font(.system(.headline, design: .rounded)).foregroundStyle(.secondary).padding(.top, -14) }
-            Text((isNewBest ? "" : "Best \(best.formatted()) · ") + detail).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.bottom, 4)
+            Text((isNewBest ? "" : "Best \(time.map { clockText($0.best) } ?? best.formatted()) · ") + detail).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.bottom, 4)
             Button(action: onAgain) { Label("Play Again", systemImage: "arrow.counterclockwise") }.buttonStyle(ToyButtonStyle(tint: tint))
             Button(action: onStart) { Label("Done", systemImage: "house.fill") }.buttonStyle(ToyButtonStyle(kind: .plain))
         }
@@ -318,9 +325,9 @@ struct RunResultCard: View {
         .background { Color.black.opacity(0.35).ignoresSafeArea() }
         .transition(.opacity)
         .task {
-            (isNewBest ? Sound.win : .lose).play()
+            (isNewBest || time != nil ? Sound.win : .lose).play()
             // The score counts up in half a second.
-            if !reduceMotion {
+            if !reduceMotion, time == nil {
                 for i in 1...12 {
                     withAnimation(.snappy(duration: 0.1)) { shown = score * i / 12 }
                     try? await Task.sleep(for: .milliseconds(40))

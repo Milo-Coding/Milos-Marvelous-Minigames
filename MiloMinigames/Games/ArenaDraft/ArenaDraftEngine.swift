@@ -1,14 +1,15 @@
 import Foundation
 
-/// Arena Draft's rules: a gauntlet of Matches against computer Rivals. Each
-/// Round both sides draft cards (pick one of two), then the two Armies fight
-/// on their own. Losing a Round costs a heart; a Match ends when a side has
-/// no hearts left. Pure and seeded, so a battle plays out the same way every
-/// time it is replayed.
-struct ArenaDraftEngine: Codable, Equatable, Sendable {
+/// Arena Draft's rules: a climb past ten Rivals to the Champion, one Match
+/// each. Each Round both sides draft cards (pick one of two), then the two
+/// Armies fight on their own. Losing a Round costs a heart; a Match ends when
+/// a side has none left, and losing one ends the climb. Pure and seeded, so a
+/// battle plays out the same way every time.
+struct ArenaDraftEngine: RunEngine, Equatable {
+    /// Goes up when the rules change enough that old Bests no longer compare.
+    static let rules = 2
     static let width = 100.0
     static let height = 160.0
-    static let hearts = 3
     static let roundLimit = 45.0
     static let step = 1.0 / 30
     /// The pause before a battle starts, when "Round N" shows.
@@ -132,6 +133,43 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
         var totalCards: Double { UnitKind.allCases.map(cards).reduce(0, +) }
     }
 
+    // MARK: - Rivals
+
+    /// Someone to beat: a name, an army they're fond of, and how well they draft.
+    struct Rival: Equatable, Sendable {
+        enum Draft: Sendable {
+            /// Any card will do.
+            case loose
+            /// Keeps an army that works together.
+            case sensible
+            /// Also picks what beats yours.
+            case sharp
+        }
+        let name: String
+        let style: String
+        let favorites: [UnitKind]
+        let draft: Draft
+    }
+
+    static let rivals = [
+        Rival(name: "Pip", style: "First day on the job", favorites: [.footman], draft: .loose),
+        Rival(name: "Bramble", style: "Lets the hounds out", favorites: [.hound], draft: .loose),
+        Rival(name: "Sir Tumble", style: "Hides behind shields", favorites: [.shieldbearer, .footman], draft: .loose),
+        Rival(name: "Fennel", style: "Makes it rain arrows", favorites: [.archer, .shieldbearer], draft: .sensible),
+        Rival(name: "Old Marrow", style: "Patches everyone up", favorites: [.healer, .footman], draft: .sensible),
+        Rival(name: "Sparks", style: "Short fuse", favorites: [.bomber, .hound], draft: .sensible),
+        Rival(name: "Lady Canter", style: "Always charges first", favorites: [.rider], draft: .sensible),
+        Rival(name: "Boulder", style: "Bigger is better", favorites: [.giant, .healer], draft: .sensible),
+        Rival(name: "The Magpie", style: "Takes what beats you", favorites: [], draft: .sharp),
+        Rival(name: "Iron Wren", style: "Shields, arrows, no mistakes", favorites: [.shieldbearer, .archer, .giant], draft: .sharp),
+        Rival(name: "Queen Aurel", style: "The Champion", favorites: [], draft: .sharp),
+    ]
+
+    static func rival(_ match: Int) -> Rival { rivals[(match - 1) % rivals.count] }
+    static func isChampion(_ match: Int) -> Bool { match % rivals.count == 0 }
+    /// Most Matches are best of three Rounds; the Champion takes three wins.
+    static func hearts(_ match: Int) -> Int { isChampion(match) ? 3 : 2 }
+
     // MARK: - Battle
 
     enum Side: Int, Codable, Sendable {
@@ -185,16 +223,21 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
 
     // MARK: - State
 
-    enum Phase: String, Codable, Sendable { case drafting, battle, roundOver, runOver }
+    enum Phase: String, Codable, Sendable {
+        /// Picking what to train after beating a Rival.
+        case training
+        case drafting, battle, roundOver, runOver
+    }
 
-    let difficulty: PuzzleDifficulty
     private(set) var rng: SeededGenerator
     /// The score.
     private(set) var matchesWon = 0
     private(set) var match = 1
     private(set) var round = 1
-    private(set) var playerHearts = hearts
-    private(set) var rivalHearts = hearts
+    private(set) var playerHearts = hearts(1)
+    private(set) var rivalHearts = hearts(1)
+    /// Upgrades that stay for the whole climb: every Match starts with them.
+    private(set) var training = Army()
     private(set) var player = Army()
     /// The Rival's Army as the player can see it: this Round's picks join it
     /// when the battle starts.
@@ -208,15 +251,17 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
     private(set) var lastResult: RoundResult?
     private var clock = 0.0
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
+    init(seed: UInt64 = .random(in: .min ... .max)) {
         rng = SeededGenerator(seed: seed)
         startDraft()
     }
 
     var score: Int { matchesWon }
-    var isOver: Bool { phase == .runOver }
-    var isFinished: Bool { isOver }
+    var isFinished: Bool { phase == .runOver }
+    func restarted() -> Self { Self() }
+    var opponent: Rival { Self.rival(match) }
+    /// The Champion is beaten, and tougher versions of everyone come next.
+    var hasWonTheClimb: Bool { matchesWon >= Self.rivals.count }
     var hasStarted: Bool { match > 1 || round > 1 || picksLeft < picksThisRound }
     /// The Match just ended with the Rival out of hearts.
     var matchWon: Bool { phase == .roundOver && rivalHearts == 0 }
@@ -245,8 +290,8 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
     }
 
     /// Two different cards. About one in four is an upgrade for a kind the
-    /// army already has.
-    private mutating func makeOffer(for army: Army) -> [Card] {
+    /// army already has; a Rival's favorites come up more often.
+    private mutating func makeOffer(for army: Army, favorites: [UnitKind] = []) -> [Card] {
         var cards: [Card] = []
         while cards.count < 2 {
             let upgradable = UnitKind.allCases.filter {
@@ -263,7 +308,8 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
                     card = Bool.random(using: &rng) ? .tougher(k) : .stronger(k)
                 }
             } else {
-                let k = UnitKind.allCases.randomElement(using: &rng)!
+                let pool = !favorites.isEmpty && Double.random(in: 0..<1, using: &rng) < 0.6 ? favorites : UnitKind.allCases
+                let k = pool.randomElement(using: &rng)!
                 card = .units(k, k.stats.perCard)
             }
             if !cards.contains(card) { cards.append(card) }
@@ -271,26 +317,19 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
         return cards
     }
 
-    /// The health of the Rival's units against the player's: lower on
-    /// easier difficulties, and higher with each Match won.
-    var rivalVigor: Double {
-        let base = switch difficulty {
-        case .easy: 0.4
-        case .medium: 0.48
-        case .hard: 0.55
-        }
-        return base * pow(1.12, Double(match - 1))
-    }
+    /// The health of the Rival's units against the player's: each Rival's are
+    /// hardier than the last's.
+    var rivalVigor: Double { 0.34 * pow(1.13, Double(match - 1)) }
 
     private mutating func rivalOffer(_ army: Army) -> [Card] {
-        makeOffer(for: army)
+        makeOffer(for: army, favorites: opponent.favorites)
     }
 
     private mutating func rivalChoice(_ offer: [Card], own: Army) -> Card {
-        switch difficulty {
-        case .easy: return offer.randomElement(using: &rng)!
-        case .medium: return Self.bestCard(offer, own: own, against: nil)
-        case .hard: return Self.bestCard(offer, own: own, against: player)
+        switch opponent.draft {
+        case .loose: offer.randomElement(using: &rng)!
+        case .sensible: Self.bestCard(offer, own: own, against: nil)
+        case .sharp: Self.bestCard(offer, own: own, against: player)
         }
     }
 
@@ -323,8 +362,13 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
     enum DraftError: Error { case notDrafting, noSuchCard }
 
     mutating func pick(_ index: Int) throws {
-        guard phase == .drafting else { throw DraftError.notDrafting }
+        guard phase == .drafting || phase == .training else { throw DraftError.notDrafting }
         guard offer.indices.contains(index) else { throw DraftError.noSuchCard }
+        if phase == .training {
+            training.apply(offer[index])
+            startMatch()
+            return
+        }
         player.apply(offer[index])
         picksLeft -= 1
         if picksLeft > 0 {
@@ -345,33 +389,43 @@ struct ArenaDraftEngine: Codable, Equatable, Sendable {
         phase = .battle
     }
 
-    /// Moves on from a finished Round: the next Round's draft, or the next
-    /// Rival when the Match was won.
+    /// Moves on from a finished Round: the next Round's draft, or what to
+    /// train before the next Rival when the Match was won.
     mutating func proceed() {
         guard phase == .roundOver else { return }
-        if rivalHearts == 0 {
-            match += 1
-            round = 1
-            playerHearts = Self.hearts
-            rivalHearts = Self.hearts
-            player = Army()
-            rival = Army()
-            lastResult = nil
-        } else {
+        guard rivalHearts == 0 else {
             round += 1
+            let last = lastResult
+            lastResult = nil
+            startDraft(after: last)
+            return
         }
-        let last = lastResult
+        match += 1
+        battle = nil
+        player = training
+        rival = Army()
         lastResult = nil
-        startDraft(after: last)
+        offer = trainingOffer()
+        if offer.isEmpty { startMatch() } else { phase = .training }
     }
 
-    /// The engine to save: a battle in progress starts over from its
-    /// beginning, so it replays the same way.
-    var savable: Self {
-        guard phase == .battle else { return self }
-        var copy = self
-        copy.startBattle()
-        return copy
+    /// Three upgrades for different kinds, out of those with room to grow.
+    private mutating func trainingOffer() -> [Card] {
+        UnitKind.allCases.filter { training.tough[$0.rawValue] < Self.maxUpgrade || training.strong[$0.rawValue] < Self.maxUpgrade }
+            .shuffled(using: &rng).prefix(3).map { k in
+                if training.tough[k.rawValue] >= Self.maxUpgrade { return .stronger(k) }
+                if training.strong[k.rawValue] >= Self.maxUpgrade { return .tougher(k) }
+                return Bool.random(using: &rng) ? .tougher(k) : .stronger(k)
+            }
+    }
+
+    private mutating func startMatch() {
+        round = 1
+        playerHearts = Self.hearts(match)
+        rivalHearts = Self.hearts(match)
+        player = training
+        rival = Army()
+        startDraft()
     }
 
     // MARK: - Formation

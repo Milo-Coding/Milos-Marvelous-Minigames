@@ -259,7 +259,7 @@ The speed level, 1 to 10, a Stack Fall or Sand Fall Run begins at. A higher one 
 _Avoid_: Difficulty
 
 **Best**:
-The highest score reached in a Minigame played for score. Most keep one Best; Sand Fall keeps one per number of colors, and the games still on Easy, Medium and Hard one per difficulty. A finished game that beats it shows "New Best!".
+The highest score reached in a Minigame played for score. Most keep one Best; Sand Fall keeps one per number of colors, Arena Draft counts Rivals beaten, Coin Bounce keeps a fastest time instead, and the games still on Easy, Medium and Hard one per difficulty. A finished game that beats it shows "New Best!".
 _Avoid_: High score, record
 
 **Grid Blast**:
@@ -311,7 +311,7 @@ _Avoid_: Combo, Cascade (Match Three), Streak (Grid Blast)
 ### Gate Rush
 
 **Gate Rush**:
-Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. Harder difficulties scroll faster, and their enemies toughen and bite harder sooner; each keeps its own Best.
+Lead a Squad up an endless road, steering left and right while it fires on its own. Played for score: meters run plus points for what's shot down. There is one way to play: the road speeds up and the enemies toughen the farther the Squad gets, and the land around it changes after each Boss, from meadow to desert, snow and a city at night.
 
 **Squad**:
 The crowd of shooters the player steers in Gate Rush. More shooters means more firepower; the run ends when the Squad is down to nobody.
@@ -320,6 +320,18 @@ _Avoid_: Army, crowd, team
 **Gate**:
 A sliding sign in Gate Rush that adds to, takes from, multiplies or divides the Squad passing through it. Green Gates help, red ones hurt. Multiplying ones are rare. Each slides along its own half of the road.
 _Avoid_: Multiplier, door
+
+**Charge**:
+Shooting a Gate in Gate Rush to better its number before the Squad drives through: a red one shrinks and can turn green.
+_Avoid_: Energy (Rolling Fort), power-up
+
+**Power Gate**:
+One of the two Gates after a Boss in Gate Rush, each offering an upgrade. The Squad can only drive through one.
+_Avoid_: Gate (that one changes the Squad's size)
+
+**Charger**:
+An enemy in Gate Rush that stops, lights its lane red, then rushes straight down it.
+_Avoid_: Rider (Arena Draft), Brute (Rolling Fort)
 
 **Crate**:
 A box in Gate Rush with a number of hits on it. Shooting it open gives its upgrade for the rest of the run: Faster Fire, More Damage, Wider Spread, a Shield or 5 more shooters. Driving into one costs shooters. Upgrades are capped, and full ones stop showing up.
@@ -412,10 +424,10 @@ Rolling Fort's Hero stands on the top Floor and fires on its own; unlike a hero 
 ### Coin Bounce
 
 **Coin Bounce**:
-Coins bounce in an open-topped Drum and pay each time they hit a Pad; the player spends the cash on more Coins, Merges and Pads. Win by earning the Goal before 4 minutes run out. Easy, Medium and Hard ask for $2,500, $5,000 and $10,000.
+Coins bounce in an open-topped Drum and pay each time they hit a Pad; the player spends the cash on more Coins, Merges, Pads, Polish and a Better Press. The game ends when the Goal is earned. Nothing runs out: the clock counts up, and the fastest time is kept.
 
 **Goal**:
-How much to earn in all in Coin Bounce. It counts everything paid, so spending cash never lowers it.
+$1,000,000, earned in all, in Coin Bounce. It counts everything paid, so spending cash never lowers it.
 _Avoid_: Score, target
 
 **Drum**:
@@ -423,24 +435,47 @@ The steel tub the Coins bounce in, open at the top. A Coin that hops out falls p
 _Avoid_: Well, bucket, vessel
 
 **Coin**:
-One bouncing piece in Coin Bounce: Copper, Gold, Emerald, Sapphire, Ruby or Diamond, each paying three times the one before ($1 to $243). New ones are always Copper, and the Drum holds up to 12. Not Rolling Fort's coins, which are its money.
+One bouncing piece in Coin Bounce: Copper, Gold, Emerald, Sapphire, Ruby, Diamond, Opal or Sunstone, each with its own mark and paying three times the one before. New ones are the kind the Press makes, and the Drum holds up to 12. Not Rolling Fort's coins, which are its money.
 _Avoid_: Token, ball
+
+**Lucky Coin**:
+Every sixth Coin bought in Coin Bounce, marked with a clover. It pays as much as the best other Coin in the Drum, and never merges. The Drum holds 2.
+_Avoid_: Wild, joker
+
+**Press**:
+The machine that makes new Coins in Coin Bounce. A Better Press makes them one kind better, up to Diamond, and restamps the older ones to match.
+_Avoid_: Mint, factory
+
+**Polish**:
+An upgrade in Coin Bounce that makes every Coin pay half its first value more, up to 8 times.
 
 **Merge**:
 Turning two Coins of the lowest matching kind into one of the next.
 _Avoid_: Combine, fuse
 
 **Pad** (Coin Bounce):
-A striped bar on a wall of the Drum that throws Coins back and pays their value. A game starts with one at the bottom and holds up to 5. Not a hero defense Pad, which is a circle to stand on.
+A bar on a wall of the Drum that throws Coins back and pays their value. A game starts with one at the bottom and holds up to 5. The player picks each new one's kind: Plain; Double, which pays twice; Spark, which lights a Coin so the next other Pad pays it three times; or Jackpot, whose every tenth hit pays 15 times. Not a hero defense Pad, which is a circle to stand on.
 _Avoid_: Bumper, paddle
 
 ### Arena Draft
 
 **Arena Draft**:
-The Minigame where the player drafts an Army one Card at a time, then watches it fight a computer Rival's Army on its own. The score is Matches won in a row.
+The Minigame where the player drafts an Army one Card at a time, then watches it fight a computer Rival's Army on its own. It is one climb up the Ladder; losing a Match ends it. The score is Rivals beaten.
+
+**Ladder**:
+The order Rivals are met in Arena Draft: ten named ones, each on a rung, then the Champion. Beating the Champion wins the climb; the Ladder then starts over with everyone tougher.
+_Avoid_: Tournament, gauntlet, Level
+
+**Champion**:
+Queen Aurel, on the last rung of Arena Draft's Ladder. Both sides have three hearts against her, where other Matches have two.
+_Avoid_: Boss (Gate Rush)
+
+**Training**:
+The upgrade picked after beating a Rival in Arena Draft, one of three. It makes one unit kind Tougher or Stronger for the rest of the climb.
+_Avoid_: Permanent upgrade (those outlast a Run)
 
 **Army**:
-The units a side has drafted in Arena Draft, with its upgrades. It carries over and grows from Round to Round, and starts empty each Match.
+The units a side has drafted in Arena Draft, with its upgrades. It carries over and grows from Round to Round. Each Match starts with no units, only Training.
 _Avoid_: Squad (Gate Rush), deck
 
 **Card**:
@@ -448,8 +483,8 @@ One draft choice in Arena Draft, offered in pairs. It brings a band of one unit 
 _Avoid_: Pick (the act of choosing one)
 
 **Rival**:
-The computer side in Arena Draft. It drafts from its own pairs of Cards: at random on Easy, sensibly on Medium, and against the player's Army on Hard. Its units have less health than the player's, more so on easier difficulties, and each new Rival's units are hardier than the last's.
+The computer side in Arena Draft. Each has a name, a face and favorite unit kinds that turn up more often in their Cards. The first three pick at random, the next five pick sensibly, and the last three pick against the player's Army. Early Rivals' units have far less health than the player's, and each new Rival's are hardier than the last's.
 _Avoid_: Opponent, AI, enemy
 
 **Round** / **Match**:
-A Round is one draft followed by one battle; the side whose Army is wiped out loses a heart, and after 45 seconds the side with more health left wins. A Match lasts until one side has lost all three hearts. Three picks start a Match, two come before each later Round, and the side that lost the last Round gets one more.
+A Round is one draft followed by one battle; the side whose Army is wiped out loses a heart, and after 45 seconds the side with more health left wins. A Match lasts until one side has lost all its hearts: two each, or three against the Champion. Three picks start a Match, two come before each later Round, and the side that lost the last Round gets one more.

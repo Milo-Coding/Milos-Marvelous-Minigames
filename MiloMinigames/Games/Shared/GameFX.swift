@@ -153,7 +153,17 @@ final class GameFX {
 
     // MARK: - Making effects
 
+    /// Reduce Motion: no shaking, and only a few particles.
+    private static var isCalm: Bool {
+        #if canImport(UIKit)
+        UIAccessibility.isReduceMotionEnabled
+        #else
+        false
+        #endif
+    }
+
     func shake(_ power: Double, for seconds: Double = 0.25) {
+        guard !Self.isCalm else { return }
         if shakeLeft <= 0 || power >= shakePower { shakePower = power }
         shakeLeft = max(shakeLeft, seconds)
     }
@@ -176,7 +186,7 @@ final class GameFX {
     func burst(_ x: Double, _ y: Double, color: Color, count: Int, speed: ClosedRange<Double>,
                size: ClosedRange<Double>, life: ClosedRange<Double>, look: Particle.Look = .dot,
                gravity: Double = 0, drag: Double = 3, upward: Double = 0) {
-        for _ in 0..<count {
+        for _ in 0..<(Self.isCalm ? min(count, 3) : count) {
             let a = random(0...(2 * .pi)), v = random(speed)
             emit(Particle(look: look, x: x, y: y, vx: cos(a) * v, vy: sin(a) * v - upward,
                           gravity: gravity, drag: drag, life: random(life), size: random(size),
