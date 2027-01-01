@@ -1,11 +1,23 @@
 // Ant Art: the Picture starts complete. Tapping a Lane's front Stack moves it
 // to a free Waiting Area spot; each step its Ants carry off the nearest
 // exposed pixel of its color until its counter runs out.
-import { makeRng, rpick, rrange, rfloat } from "../core/rng.js";
+import { makeRng, rrange, rfloat } from "../core/rng.js";
+import { isChallenge, levelDifficulty, levelSeed, ramp } from "../core/levels.js";
 
-export const WAITING = 5, LANES = 4;
-const CONFIG = { easy: { size: 24, colors: 5, scramble: 1 }, medium: { size: 32, colors: 7, scramble: 2.5 }, hard: { size: 40, colors: 9, scramble: 4 } };
-const SUBJECTS = ["🍎", "🐸", "🐙", "🌻", "🍉", "🐞", "🦊", "🐳", "🍄", "🐢", "🍓", "🐥", "🚀", "🌵", "🐝", "🍒", "🐟", "🦋", "🌈", "🐧"];
+export const LANES = 4;
+export const canLose = true;
+export function config(level) {
+  const size = ramp(level, 16, 42);
+  // Bigger Stacks in bigger Pictures, so a level stays a sitting. scramble is
+  // how far Stacks may be dealt out of peel order, in pixel layers.
+  return { size, colors: ramp(level, 4, 10), scramble: 0.5 + 14 * levelDifficulty(level), spots: isChallenge(level) ? 4 : 5, stack: [Math.floor(size / 4), size + 4] };
+}
+const SUBJECTS = ["🍎", "🐸", "🍄", "🐞", "🍉", "🐥", "🌻", "🐳", "🍓", "🦊", "🌵", "🐙", "🍒", "🐢", "🚀", "🐝",
+  "🐟", "🦋", "🌈", "🐧", "🍩", "🐷", "🎈", "🐨", "🍍", "🦉", "🎃", "🐬", "🍕", "🦁", "🌷", "🐘",
+  "🧁", "🐼", "⛵️", "🦜", "🍔", "🐰", "🎁", "🐠", "🍭", "🦄", "🏰", "🐊", "🌮", "🐵", "🚂", "🦖",
+  "🍦", "🐻", "🎡", "🦀", "🍇", "🐯", "🛸", "🦚", "🎂", "🐲", "🏝️", "🤖"];
+/** What a level's Picture shows. Every subject comes up once before any comes back. */
+export const subjectOf = (level) => SUBJECTS[(level - 1) % SUBJECTS.length];
 const BASE = [
   [0.90, 0.20, 0.20], [0.98, 0.55, 0.10], [0.98, 0.85, 0.15], [0.30, 0.75, 0.25], [0.10, 0.45, 0.20],
   [0.25, 0.60, 0.95], [0.15, 0.25, 0.65], [0.60, 0.35, 0.85], [0.95, 0.55, 0.75], [0.55, 0.35, 0.20],
@@ -80,7 +92,7 @@ function peelDepth(target, size) {
   return depth.map((d) => (d === Infinity ? 0 : d));
 }
 
-function deal(target, size, scramble, rng) {
+function deal(target, { size, stack: [low, high] }, scramble, rng) {
   const depth = peelDepth(target, size);
   const stacks = [];
   const colors = [...new Set(target.filter((c) => c != null))].sort((a, b) => a - b);
@@ -89,8 +101,8 @@ function deal(target, size, scramble, rng) {
     let i = 0;
     while (i < pixels.length) {
       const left = pixels.length - i;
-      let n = left <= 30 ? left : rrange(rng, 8, 30);
-      if (left - n >= 1 && left - n < 8) n = left - 8;
+      let n = left <= high ? left : rrange(rng, low, high);
+      if (left - n >= 1 && left - n < low) n = left - low; // no tiny last Stack
       let key = 0;
       for (let k = i; k < i + n; k++) key += depth[pixels[k]];
       stacks.push([{ color: c, count: n }, key / n + rfloat(rng, 0, Math.max(scramble, 0.001))]);
@@ -103,29 +115,40 @@ function deal(target, size, scramble, rng) {
   return lanes;
 }
 
-export function create(difficulty, seed) {
-  const rng = makeRng(seed);
-  const c = CONFIG[difficulty];
-  const subject = rpick(rng, SUBJECTS);
-  const pic = picture(subject, c.size, c.colors);
-  const e = { difficulty, subject, size: c.size, palette: pic.palette, target: pic.target, removed: pic.target.map((t) => t == null), waiting: Array(WAITING).fill(null), taps: 0, lanes: [] };
-  let noise = c.scramble, tries = 0;
-  for (;;) {
-    e.lanes = deal(e.target, e.size, noise, rng);
-    if (solvedGreedily(e)) return e;
-    if (++tries % 4 === 0) noise /= 2;
-  }
+/** A game on hand-made Lanes. edge holds every exposed pixel. */
+export function fromLanes({ level = 1, subject = "🧪", size, target, palette = [], lanes, spots = 5 }) {
+  const removed = target.map((t) => t == null);
+  return {
+    level, subject, size, palette, target, removed, pixelsLeft: removed.filter((r) => !r).length,
+    edge: target.map((_, i) => i).filter((i) => isExposed({ removed, size }, i)),
+    lanes: lanes.map((l) => l.map((s) => ({ ...s }))), start: lanes, waiting: Array(spots).fill(null), taps: 0, spotsUsed: 0,
+  };
 }
 
-export const pixelsLeft = (e) => e.removed.reduce((n, r) => n + (r ? 0 : 1), 0);
-export const isWon = (e) => pixelsLeft(e) === 0;
+export function create(level) {
+  const rng = makeRng(levelSeed(level, "antArt")), c = config(level), subject = subjectOf(level);
+  const pic = picture(subject, c.size, c.colors);
+  let noise = c.scramble, tries = 0;
+  for (;;) {
+    const e = fromLanes({ level, subject, size: c.size, ...pic, lanes: deal(pic.target, c, noise, rng), spots: c.spots });
+    // Solved with two spots to spare, so three stars are always possible.
+    if (solvedGreedily(e, c.spots - 2)) return e;
+    if (++tries % 4 === 0) noise *= 0.85;
+  }
+}
+export const restarted = (e) => fromLanes({ ...e, lanes: e.start, spots: e.waiting.length });
+
+export const isWon = (e) => e.pixelsLeft === 0;
+export const hasStarted = (e) => e.taps > 0;
+/** Three for never using two of the spots, two for never using one. */
+export const starsOf = (e) => Math.min(3, Math.max(1, 1 + e.waiting.length - e.spotsUsed));
 export function isExposed(e, i) {
   if (e.removed[i]) return false;
   const s = e.size, r = Math.floor(i / s), c = i % s;
   if (r === 0 || c === 0 || r === s - 1 || c === s - 1) return true;
   return e.removed[i - 1] || e.removed[i + 1] || e.removed[i - s] || e.removed[i + s];
 }
-export const canWork = (e, color) => e.target.some((t, i) => t === color && isExposed(e, i));
+export const canWork = (e, color) => e.edge.some((i) => e.target[i] === color);
 export const isLost = (e) => !isWon(e) && e.waiting.every((w) => w != null) && e.waiting.every((w) => !canWork(e, w.color));
 export const isFinished = (e) => isWon(e) || isLost(e);
 export const hasFreeSpot = (e) => e.waiting.includes(null);
@@ -136,8 +159,16 @@ export function tap(e, lane) {
   if (!canTap(e, lane)) return null;
   const spot = e.waiting.indexOf(null);
   e.waiting[spot] = e.lanes[lane].shift();
+  e.spotsUsed = Math.max(e.spotsUsed, e.waiting.filter(Boolean).length);
   e.taps++;
   return spot;
+}
+
+function carryOff(e, pixel) {
+  e.removed[pixel] = true;
+  e.pixelsLeft--;
+  e.edge.splice(e.edge.indexOf(pixel), 1);
+  for (const n of neighbors(pixel, e.size)) if (!e.removed[n] && !e.edge.includes(n)) e.edge.push(n);
 }
 
 /** Every Stack in the Waiting Area sends one Ant; returns the takes. */
@@ -146,15 +177,15 @@ export function step(e) {
   const takes = [];
   e.waiting.forEach((stack, spot) => {
     if (!stack) return;
-    const ax = ((spot + 0.5) * e.size) / WAITING, ay = e.size + 2;
+    const ax = ((spot + 0.5) * e.size) / e.waiting.length, ay = e.size + 2;
     let best = -1, bd = Infinity;
-    for (let i = 0; i < e.target.length; i++) {
-      if (e.target[i] !== stack.color || !isExposed(e, i)) continue;
+    for (const i of e.edge) {
+      if (e.target[i] !== stack.color) continue;
       const d = ((i % e.size) + 0.5 - ax) ** 2 + (Math.floor(i / e.size) + 0.5 - ay) ** 2;
       if (d < bd) { bd = d; best = i; }
     }
     if (best < 0) return;
-    e.removed[best] = true;
+    carryOff(e, best);
     takes.push({ spot, pixel: best, color: stack.color });
     stack.count--;
     if (stack.count === 0) e.waiting[spot] = null;
@@ -165,7 +196,7 @@ export function step(e) {
 function greedyTap(e) {
   if (!hasFreeSpot(e)) return null;
   const exposed = new Map();
-  e.target.forEach((t, i) => { if (isExposed(e, i)) exposed.set(t, (exposed.get(t) || 0) + 1); });
+  for (const i of e.edge) exposed.set(e.target[i], (exposed.get(e.target[i]) || 0) + 1);
   const working = new Set(e.waiting.filter(Boolean).map((w) => w.color));
   const options = e.lanes.map((_, i) => i).filter((l) => canTap(e, l) && (exposed.get(e.lanes[l][0].color) || 0) > 0);
   const fresh = options.filter((l) => !working.has(e.lanes[l][0].color));
@@ -174,8 +205,9 @@ function greedyTap(e) {
   return pool.reduce((b, l) => ((exposed.get(e.lanes[l][0].color) > exposed.get(e.lanes[b][0].color)) ? l : b), pool[0]);
 }
 
-function solvedGreedily(src) {
-  const e = { ...src, removed: src.removed.slice(), waiting: src.waiting.map((w) => w && { ...w }), lanes: src.lanes.map((l) => l.map((s) => ({ ...s }))) };
+/** Plays it through with only some of the spots. */
+export function solvedGreedily(src, spots) {
+  const e = { ...src, removed: src.removed.slice(), edge: src.edge.slice(), waiting: Array(spots).fill(null), lanes: src.lanes.map((l) => l.map((s) => ({ ...s }))) };
   for (let g = 0; g < 100000 && !isFinished(e); g++) {
     const lane = greedyTap(e);
     if (lane != null) tap(e, lane);

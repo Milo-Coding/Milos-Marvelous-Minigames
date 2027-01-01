@@ -15,6 +15,12 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
     var isSettled = true
     /// Real-time games pause when the app is left.
     var pausesWhenLeft = false
+    /// One more button on the path, for what a game has beside its levels.
+    var extra: PathExtra?
+    /// The scene behind the board, instead of a wash of the tint.
+    var backdrop: AnyView?
+    /// The backdrop is dark even in light mode, so the title has to be light.
+    var isDarkScene = false
     @ViewBuilder let board: (Engine) -> Board
 
     @State private var showsResult = false
@@ -28,7 +34,7 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
                 DealingView(tint: tint)
             } else {
                 LevelPathView(tint: tint, progress: session.progress, rules: rules,
-                              saved: session.saved.map { ($0.level, summary($0)) }, canSkip: session.canSkip,
+                              saved: session.saved.map { ($0.level, summary($0)) }, canSkip: session.canSkip, extra: extra,
                               onResume: session.resumeSave, onPlay: session.play, onSkip: session.skip)
             }
         }
@@ -37,6 +43,7 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
         .toolbar {
             if session.canPause && !session.isPaused { PauseButton(action: session.pause) }
         }
+        .toolbarColorScheme(isDarkScene && session.engine != nil && !session.isPaused ? .dark : nil, for: .navigationBar)
         .onAppear { session.load() }
         .onDisappear { session.persist() }
         .onChange(of: scenePhase) { _, phase in
@@ -51,12 +58,17 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
         return board(engine)
             .id(session.boardID)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+            .background {
+                if let backdrop { backdrop.ignoresSafeArea() } else {
+                    LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.04)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                }
+            }
             .allowsHitTesting(!session.isPaused && !engine.isFinished)
             .accessibilityHidden(session.isPaused || showsResult)
             .overlay {
                 if session.isPaused {
                     PauseMenu(tint: tint, summary: summary(engine), rules: rules, onResume: { session.resume() }, onRestart: { session.restart() },
+                              restartLosesRun: engine.level == 0,
                               onLevels: { session.showPath() }, onSkip: session.canSkip ? { session.skip() } : nil)
                 } else if showsResult && isOver {
                     card(engine)
@@ -75,6 +87,19 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
         return LevelResultCard(tint: tint, level: engine.level, stars: engine.isWon ? engine.stars : 0, title: text.title, detail: text.detail,
                                canSkip: session.canSkip, onNext: { session.play(engine.level + 1) }, onReplay: session.restart,
                                onLevels: session.showPath, onSkip: session.skip)
+    }
+}
+
+/// What a game has beside its levels, opened from the path.
+struct PathExtra {
+    let title: String
+    let icon: String
+    let opens: Destination
+
+    enum Destination {
+        /// A level outside the path, such as Unlimited.
+        case level(Int)
+        case sheet(AnyView)
     }
 }
 

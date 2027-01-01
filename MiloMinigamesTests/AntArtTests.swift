@@ -72,27 +72,52 @@ struct AntArtTests {
         #expect(d[12] == 2)
     }
 
-    @Test(arguments: PuzzleDifficulty.allCases)
-    func dealtGamesAreSolvable(difficulty: PuzzleDifficulty) {
-        let c = Engine.Config.of(difficulty)
-        for seed in UInt64(1)...2 {
-            let e = Engine(difficulty: difficulty, seed: seed)
-            #expect(e.size == c.size)
-            #expect(e.palette.count <= c.colors)
-            #expect(e.lanes.count == Engine.laneCount)
-            // Each color's counters add up to its pixels.
-            for color in e.palette.indices {
-                let counted = e.lanes.joined().filter { $0.color == color }.reduce(0) { $0 + $1.count }
-                #expect(counted == e.target.count { $0 == color })
-            }
-            #expect(e.lanes.joined().allSatisfy { $0.count <= 30 })
-            #expect(e.pixelsLeft > c.size * c.size / 4, "picture of \(e.subject) is nearly empty")
-            #expect(e.solvedGreedily())
+    @Test func fewerHillsEarnMoreStars() {
+        let t: [Int?] = [0, 0, 0, 0]
+        var e = Engine(size: 2, target: t, lanes: Array(repeating: [Stack(color: 0, count: 1)], count: 4))
+        for _ in 0..<3 { e.tap(e.lanes.firstIndex { !$0.isEmpty }!) }
+        #expect(e.stars == 3)
+        e.tap(3)
+        #expect(e.stars == 2)
+        // A hill freed later doesn't win the star back.
+        e.step()
+        #expect(e.isWon)
+        #expect(e.stars == 2)
+        #expect(e.restarted().stars == 3)
+    }
+
+    @Test(arguments: [1, 2, 5, 9, 15, 24, 33, 45, 60, 61])
+    func levelsAreSolvable(level: Int) {
+        let c = Engine.Config.of(level)
+        let e = Engine(level: level)
+        #expect(e == Engine(level: level))
+        #expect(e.size == c.size)
+        #expect(e.waiting.count == (LevelCurve.isChallenge(level) ? 4 : 5))
+        #expect(e.palette.count <= c.colors)
+        // Each color's counters add up to its pixels.
+        for color in e.palette.indices {
+            let counted = e.lanes.joined().filter { $0.color == color }.reduce(0) { $0 + $1.count }
+            #expect(counted == e.target.count { $0 == color })
         }
+        #expect(e.lanes.joined().allSatisfy { $0.count <= c.stack.upperBound })
+        #expect(e.pixelsLeft > c.size * c.size / 5, "picture of \(e.subject) is nearly empty")
+        // Three stars are always possible.
+        #expect(e.solvedGreedily(spots: c.spots - 2))
+    }
+
+    /// Every subject turns into a Picture with something to peel.
+    @Test func everySubjectMakesAPicture() {
+        for (i, s) in EmojiPixelArt.subjects.enumerated() {
+            let p = EmojiPixelArt.picture(of: s, size: 30, maxColors: 8)
+            #expect(p.palette.count >= 2, "\(s) has one color")
+            #expect(p.target.count { $0 != nil } > 180, "\(s) is nearly empty")
+            #expect(Engine.subject(i + 1) == s)
+        }
+        #expect(Set(EmojiPixelArt.subjects).count == EmojiPixelArt.subjects.count)
     }
 
     @Test func saveRoundTrips() throws {
-        var e = Engine(difficulty: .easy, seed: 2)
+        var e = Engine(level: 2)
         e.tap(0)
         e.step()
         #expect(try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(e)) == e)

@@ -11,16 +11,16 @@ struct MatchThreeEngineTests {
 
     @Test(arguments: 0..<20)
     func newBoardIsStableAndPlayable(seed: Int) {
-        let e = Engine(difficulty: .medium, seed: UInt64(seed))
+        let e = Engine(level: 30, seed: UInt64(seed))
         #expect(e.board.count == 64)
         #expect(Engine.matches(in: e.board).isEmpty)
         #expect(!e.legalMoves().isEmpty)
         #expect(Set(e.board.map(\.id)).count == 64)
     }
 
-    @Test func sameSeedSameGame() throws {
-        var a = Engine(difficulty: .easy, seed: 11)
-        var b = Engine(difficulty: .easy, seed: 11)
+    @Test func aLevelIsAlwaysTheSameGame() throws {
+        var a = Engine(level: 1)
+        var b = Engine(level: 1)
         #expect(a == b)
         let m = try #require(a.legalMoves().first)
         try a.apply(m)
@@ -52,7 +52,7 @@ struct MatchThreeEngineTests {
     }
 
     @Test func rejectsIllegalSwaps() throws {
-        var e = Engine(difficulty: .easy, seed: 2)
+        var e = Engine(level: 2)
         #expect(throws: Engine.MoveError.notAdjacent) { try e.apply(.init(0, 2)) }
         #expect(throws: Engine.MoveError.outOfRange) { try e.apply(.init(63, 64)) }
         let legal = Set(e.legalMoves())
@@ -65,11 +65,11 @@ struct MatchThreeEngineTests {
     }
 
     @Test func legalMoveScoresAndUsesAMove() throws {
-        var e = Engine(difficulty: .easy, seed: 3)
+        var e = Engine(level: 4)
         let m = try #require(e.legalMoves().first)
         let steps = try e.applyRecordingSteps(m)
         #expect(e.score >= 30)
-        #expect(e.movesLeft == MatchThreeDifficulty.easy.moves - 1)
+        #expect(e.movesLeft == e.moves - 1)
         #expect(steps.first?.kind == .swap)
         #expect(steps.contains { $0.kind == .clear })
         #expect(Engine.matches(in: e.board).isEmpty)
@@ -77,7 +77,7 @@ struct MatchThreeEngineTests {
     }
 
     @Test func gameEndsWhenMovesRunOut() throws {
-        var e = Engine(difficulty: .hard, seed: 4)
+        var e = Engine(level: 59)
         var played = 0
         while !e.isFinished {
             let m = try #require(e.legalMoves().first)
@@ -85,8 +85,8 @@ struct MatchThreeEngineTests {
             played += 1
             #expect(!e.legalMoves().isEmpty || e.isFinished)
         }
-        #expect(played <= MatchThreeDifficulty.hard.moves)
-        #expect(e.didWin || e.movesLeft == 0)
+        #expect(played <= e.moves)
+        #expect(e.isWon || e.movesLeft == 0)
         #expect(e.legalMoves().isEmpty)
         #expect(throws: Engine.MoveError.gameFinished) { try e.apply(.init(0, 1)) }
     }

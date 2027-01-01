@@ -2,10 +2,10 @@ import Foundation
 
 /// Grill Sort: food sits on Grills of 3 Spots. Move one item at a time to an
 /// empty Spot on another Grill; three of the same item on one Grill clears
-/// them. A Grill left empty is refilled from its Plate Stack. Some Grills are
-/// locked until a given item has been cleared. Clear everything before the
+/// them. A Grill left empty is refilled from its Plate Stack. A Locked Grill
+/// opens once a given item has been cleared. Clear everything before the
 /// timer runs out.
-struct GrillSortEngine: Codable, Equatable, Sendable {
+struct GrillSortEngine: LevelEngine, Equatable {
     static let spotsPerGrill = 3
 
     struct Config: Equatable, Sendable {
@@ -14,16 +14,19 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         /// Plates under each Grill.
         let plateDepth: Int
         let lockedGrills: Int
-        let seconds: Int
         /// Empty Spots on the board at the start.
         let freeSpots: Int
+        /// Seconds allowed per move of a good solution.
+        let pace: Double
 
-        static func of(_ d: PuzzleDifficulty) -> Config {
-            switch d {
-            case .easy: Config(grills: 6, kinds: 6, plateDepth: 1, lockedGrills: 0, seconds: 300, freeSpots: 6)
-            case .medium: Config(grills: 9, kinds: 9, plateDepth: 2, lockedGrills: 1, seconds: 300, freeSpots: 6)
-            case .hard: Config(grills: 12, kinds: 12, plateDepth: 3, lockedGrills: 2, seconds: 240, freeSpots: 6)
-            }
+        static func of(_ level: Int) -> Config {
+            let challenge = LevelCurve.isChallenge(level)
+            return Config(grills: LevelCurve.ramp(level, from: 4, to: 12),
+                          kinds: LevelCurve.ramp(level, from: 4, to: 16),
+                          plateDepth: level < 3 ? 0 : LevelCurve.ramp(level, from: 1, to: 3),
+                          lockedGrills: level < 7 ? 0 : LevelCurve.ramp(level, from: 1, to: 3),
+                          freeSpots: 6,
+                          pace: 6 - 3.2 * LevelCurve.difficulty(level) - (challenge ? 0.2 : 0))
         }
     }
 
@@ -52,55 +55,57 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         var cleared: Int
     }
 
-    let difficulty: PuzzleDifficulty
+    let level: Int
     private(set) var grills: [Grill]
     /// Sets of three cleared so far.
     private(set) var cleared = 0
     let totalTriples: Int
+    /// The time the level starts with.
+    let seconds: Double
     private(set) var timeLeft: Double
-    private(set) var undosLeft = 1
     private(set) var shufflesLeft = 1
     private(set) var moveCount = 0
     private var rng: SeededGenerator
-    private var undoSnapshot: Snapshot?
+    private var history: [Snapshot] = []
     /// The last Grill that cleared a set, for the UI to celebrate.
     private(set) var lastClear: Int?
-    /// The board and time it started with, for Restart. Optional so older
-    /// saves still load (they can't be restarted).
-    private var start: Snapshot?
-    private var startSeconds: Double?
+    private(set) var lastClearKind: Int?
+    /// The board it was dealt.
+    private let start: [Grill]
+
+    /// A Challenge covers the plates: the next one can't be seen.
+    var coversPlates: Bool { LevelCurve.isChallenge(level) }
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
-        var rng = SeededGenerator(seed: seed)
-        let config = Config.of(difficulty)
+    init(level: Int) {
+        var rng = SeededGenerator(seed: LevelCurve.seed(level, gameID: "grillSort"))
+        let config = Config.of(level)
         while true {
             let grills = Self.deal(config, rng: &rng)
-            if Self.isSolvable(grills, attempts: 12, rng: &rng) {
-                self.grills = grills
-                break
+            if let moves = Self.solutionLength(grills, attempts: 12, rng: &rng) {
+                // To the next 5 seconds.
+                let seconds = ((Double(moves) * config.pace + 10) / 5).rounded(.up) * 5
+                self.init(grills: grills, seconds: seconds, level: level, rng: rng)
+                return
             }
         }
-        totalTriples = (config.grills * Self.spotsPerGrill * (1 + config.plateDepth) - config.freeSpots) / 3
-        timeLeft = Double(config.seconds)
-        self.rng = rng
-        start = Snapshot(grills: grills, cleared: 0)
-        startSeconds = timeLeft
     }
 
-    /// A game on hand-made Grills (for tests).
-    init(grills: [Grill], seconds: Double = 300, seed: UInt64 = 1) {
-        difficulty = .easy
+    /// A game on hand-made Grills (for tests and the solver).
+    init(grills: [Grill], seconds: Double = 300, level: Int = 1, rng: SeededGenerator = SeededGenerator(seed: 1)) {
+        self.level = level
         self.grills = grills
+        start = grills
         let items = grills.reduce(0) { $0 + $1.spots.count { $0 != nil } + $1.plates.reduce(0) { $0 + $1.count } }
         totalTriples = items / 3
+        self.seconds = seconds
         timeLeft = seconds
-        rng = SeededGenerator(seed: seed)
-        start = Snapshot(grills: grills, cleared: 0)
-        startSeconds = seconds
+        self.rng = rng
     }
+
+    /// The same board, with full time and a fresh Booster.
+    func restarted() -> Self { Self(grills: start, seconds: seconds, level: level, rng: rng) }
 
     /// Deals shuffled triples onto Grills and Plates, leaving `freeSpots`
     /// empty on top, with no ready-made triple anywhere.
@@ -123,7 +128,7 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
             let layers = grills.flatMap { [$0.spots.compactMap { $0 }] + $0.plates }
             guard !layers.contains(where: { $0.count == 3 && Set($0).count == 1 }) else { continue }
             // Each lock opens on a kind that also appears outside locked Grills.
-            for g in lockedIDs {
+            for g in lockedIDs.sorted() {
                 let outside = grills.indices.filter { !lockedIDs.contains($0) }.flatMap { grills[$0].spots.compactMap { $0 } }
                 grills[g].lockKey = outside.randomElement(using: &rng)
             }
@@ -134,13 +139,17 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
     // MARK: - State
 
     var isWon: Bool { cleared == totalTriples }
-    var isOutOfTime: Bool { timeLeft <= 0 }
-    /// No move left, and no booster that could help.
-    var isStuck: Bool { !isWon && !hasMove && shufflesLeft == 0 }
-    var isFinished: Bool { isWon || isOutOfTime || isStuck }
+    var isLost: Bool { !isWon && timeLeft <= 0 }
     var hasStarted: Bool { moveCount > 0 }
-    var canUndo: Bool { undosLeft > 0 && undoSnapshot != nil && !isFinished }
+    var canUndo: Bool { !history.isEmpty && !isFinished }
     var canShuffle: Bool { shufflesLeft > 0 && !isFinished }
+
+    /// The share of the time that must be left for 3 and 2 stars.
+    static let starShares = (three: 0.35, two: 0.15)
+    var stars: Int {
+        let share = timeLeft / seconds
+        return share >= Self.starShares.three ? 3 : share >= Self.starShares.two ? 2 : 1
+    }
 
     func item(at s: Spot) -> Int? { grills[s.grill].spots[s.index] }
 
@@ -166,7 +175,8 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
     mutating func move(from: Spot, toGrill to: Int, index: Int? = nil) throws {
         guard canMove(from: from, toGrill: to) else { throw isFinished ? MoveError.finished : MoveError.illegal }
         let target = index.flatMap { grills[to].spots[$0] == nil ? $0 : nil } ?? grills[to].spots.firstIndex(of: nil)!
-        undoSnapshot = Snapshot(grills: grills, cleared: cleared)
+        history.append(Snapshot(grills: grills, cleared: cleared))
+        if history.count > 30 { history.removeFirst() }
         let kind = grills[from.grill].spots[from.index]!
         grills[from.grill].spots[from.index] = nil
         grills[to].spots[target] = kind
@@ -184,6 +194,7 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
                 grills[g].spots = Array(repeating: nil, count: Self.spotsPerGrill)
                 cleared += 1
                 lastClear = g
+                lastClearKind = k
                 for i in grills.indices where grills[i].lockKey == k {
                     grills[i].lockKey = nil
                     queue.append(i)
@@ -196,12 +207,11 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         }
     }
 
+    /// Takes back the last move. Free, but the time it took is gone.
     mutating func undo() {
-        guard canUndo, let s = undoSnapshot else { return }
+        guard canUndo, let s = history.popLast() else { return }
         grills = s.grills
         cleared = s.cleared
-        undoSnapshot = nil
-        undosLeft -= 1
         lastClear = nil
     }
 
@@ -215,24 +225,9 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
         items.shuffle(using: &rng)
         for (s, k) in zip(spots, items) { grills[s.grill].spots[s.index] = k }
         shufflesLeft -= 1
-        undoSnapshot = nil
+        history = []
         lastClear = nil
-        settle(Array(Set(spots.map(\.grill))))
-    }
-
-    var canRestart: Bool { start != nil }
-
-    /// Back to the board this game was dealt, with full time and Boosters.
-    mutating func restart() {
-        guard let start, let startSeconds else { return }
-        grills = start.grills
-        cleared = 0
-        timeLeft = startSeconds
-        undosLeft = 1
-        shufflesLeft = 1
-        moveCount = 0
-        undoSnapshot = nil
-        lastClear = nil
+        settle(Set(spots.map(\.grill)).sorted())
     }
 
     mutating func tick(_ seconds: Double) {
@@ -256,20 +251,20 @@ struct GrillSortEngine: Codable, Equatable, Sendable {
     }
 
     /// Plays greedily (finish sets, build pairs, empty Grills) with random
-    /// tie-breaks; a deal any attempt clears is solvable.
-    static func isSolvable(_ grills: [Grill], attempts: Int, rng: inout SeededGenerator) -> Bool {
+    /// tie-breaks, and returns the moves of the shortest attempt that clears
+    /// the deal, or nil if none does.
+    static func solutionLength(_ grills: [Grill], attempts: Int, rng: inout SeededGenerator) -> Int? {
+        var best: Int?
         for _ in 0..<attempts {
             var e = GrillSortEngine(grills: grills, seconds: .infinity)
-            var steps = 0
-            while !e.isWon, steps < 600 {
+            while !e.isWon, e.moveCount < min(600, best ?? 600) {
                 guard let m = e.greedyMove(rng: &rng) else { break }
                 try? e.move(from: m.0, toGrill: m.1)
-                e.undosLeft = 1
-                steps += 1
+                e.history = []
             }
-            if e.isWon { return true }
+            if e.isWon { best = min(best ?? .max, e.moveCount) }
         }
-        return false
+        return best
     }
 
     /// A sensible move for the solver (and a hint, if one is ever wanted).

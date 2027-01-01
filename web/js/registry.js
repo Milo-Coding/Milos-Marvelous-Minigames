@@ -15,13 +15,13 @@ const levelsDone = (id) => {
 
 export const GAMES = [
   { id: "sudoku", title: "Sudoku", tagline: "Nine of everything", load: () => import("./games/sudoku.js") },
-  { id: "matchThree", title: "Match Three", tagline: "Swap, match, cascade", load: () => import("./games/matchThree.js") },
+  { id: "matchThree", title: "Match Three", tagline: "Swap, match, cascade", progress: levelsDone, load: () => import("./games/matchThree.js") },
   { id: "dotsAndBoxes", title: "Dots and Boxes", tagline: "Close boxes, go again", load: () => import("./games/dotsAndBoxes.js") },
   { id: "ticTacToe", title: "Tic Tac Toe", tagline: "Three in a row", load: () => import("./games/ticTacToe.js") },
   { id: "fourInARow", title: "Four in a Row", tagline: "Drop four in a line", load: () => import("./games/fourInARow.js") },
   { id: "mills", title: "Mills", tagline: "Line up, take a piece", load: () => import("./games/mills.js") },
-  { id: "grillSort", title: "Grill Sort", tagline: "Sort dinner in time", load: () => import("./games/grillSort.js") },
-  { id: "antArt", title: "Ant Art", tagline: "Peel pictures, ant by ant", load: () => import("./games/antArt.js") },
+  { id: "grillSort", title: "Grill Sort", tagline: "Sort dinner in time", progress: levelsDone, load: () => import("./games/grillSort.js") },
+  { id: "antArt", title: "Ant Art", tagline: "Peel pictures, ant by ant", progress: levelsDone, load: () => import("./games/antArt.js") },
   { id: "jamBuster", title: "Jam Buster", tagline: "Unjam the lot", progress: levelsDone, load: () => import("./games/jamBuster.js") },
   { id: "paintSort", title: "Paint Sort", tagline: "One color per vial", progress: levelsDone, load: () => import("./games/paintSort.js") },
   { id: "gridBlast", title: "Grid Blast", tagline: "Fit pieces, clear lines", progress: best(), load: () => import("./games/gridBlast.js") },

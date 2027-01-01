@@ -6,6 +6,8 @@ struct MatchThreePowerupTests {
     typealias Engine = MatchThreeEngine
     typealias Gem = MatchThreeEngine.Gem
 
+    private let config = Engine.Config(kinds: 6, goals: [.score(100_000)], moves: 30)
+
     /// A full board with no matches; tests overwrite cells to set up a case.
     private func baseBoard() -> [Gem] {
         (0..<64).map { i in
@@ -73,7 +75,7 @@ struct MatchThreePowerupTests {
 
     @Test func colorClearerSwapClearsThatKind() throws {
         let board = with([0: (0, .colorClearer)])
-        var e = Engine(difficulty: .easy, seed: 1, board: board)
+        var e = Engine(config: config, board: board)
         #expect(e.legalMoves().contains(.init(0, 1)))
         #expect(e.legalMoves().contains(.init(0, 8)))
         let targetKind = board[1].kind
@@ -87,7 +89,7 @@ struct MatchThreePowerupTests {
 
     @Test func swappingTwoPowerupsFiresBoth() throws {
         let board = with([0: (0, .rowClearer), 1: (1, .columnClearer)])
-        var e = Engine(difficulty: .easy, seed: 1, board: board)
+        var e = Engine(config: config, board: board)
         #expect(e.legalMoves().contains(.init(0, 1)))
         let steps = try e.applyRecordingSteps(.init(0, 1))
         let firstClear = try #require(steps.first { $0.kind == .clear })
@@ -98,13 +100,13 @@ struct MatchThreePowerupTests {
     }
 
     @Test func plainSwapNextToNothingIsStillRejected() {
-        var e = Engine(difficulty: .easy, seed: 1, board: baseBoard())
+        var e = Engine(config: config, board: baseBoard())
         #expect(throws: Engine.MoveError.noMatch) { try e.apply(.init(0, 1)) }
     }
 
     @Test func cascadeNumbersCountUp() throws {
         for seed in 0..<30 {
-            var e = Engine(difficulty: .easy, seed: UInt64(seed))
+            var e = Engine(level: 0, seed: UInt64(seed))
             let steps = try e.applyRecordingSteps(try #require(e.legalMoves().first))
             let clears = steps.filter { $0.kind == .clear }.map(\.cascade)
             #expect(clears == Array(1...clears.count))
@@ -119,7 +121,7 @@ struct MatchThreePowerupTests {
 
     @Test(arguments: 0..<10)
     func powerupGamesStayPlayable(seed: Int) throws {
-        var e = Engine(difficulty: .hard, seed: UInt64(seed))
+        var e = Engine(level: 59, seed: UInt64(seed))
         while !e.isFinished {
             // Prefer powerup swaps so specials actually get exercised.
             let moves = e.legalMoves()

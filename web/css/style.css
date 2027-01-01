@@ -251,3 +251,13 @@ canvas.game { display: block; touch-action: none; user-select: none; -webkit-use
   animation: fade .2s; pointer-events: none;
 }
 .noselect { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* A game whose scene is dark even in light mode: the title bar sits on it. */
+body.darkscene .topbar { background: rgba(18, 15, 46, .8); color: #fff; }
+body.darkscene .topbar * { color: #fff; }
+
+/* Match Three: a move to try, after a while without one. */
+.hinted { outline: 2px solid rgba(255,255,255,.8); outline-offset: -2px; }
+.hinted > * { animation: nudge .9s ease-in-out infinite alternate; }
+@keyframes nudge { to { scale: 1.14; } }
+@media (prefers-reduced-motion: reduce) { .hinted > * { animation: none; } }

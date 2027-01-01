@@ -8,7 +8,7 @@ Every game exists twice: Swift in `MiloMinigames/`, plain JavaScript in `web/`. 
 ## Checking work
 
 - Engines are pure Swift. Test them on macOS with `tools/test_engines.sh [filter]`. Don't run `xcodebuild test`: it boots clone simulators that crash.
-- Run the app only on the iPhone 15 Pro Max simulator.
+- Run the app only on the iPhone 15 Pro Max simulator. Debug builds open one game directly with the launch argument `-open <gameID>`.
 - The web app is static: serve `web/` (`.claude/launch.json` has the server).
 
 ## Generated files
