@@ -30,7 +30,7 @@ struct WordList: Sendable {
 
 /// Word Guess: find the hidden word in 6 tries. Each guess must be a real
 /// word; its letters are marked in the right spot, in the word but elsewhere,
-/// or not in the word. Easy, Medium and Hard use 4, 5 and 6 letters.
+/// or not in the word. The player picks a word of 4, 5 or 6 letters.
 struct WordGuessEngine: Codable, Equatable, Sendable {
     static let maxGuesses = 6
 
@@ -52,15 +52,9 @@ struct WordGuessEngine: Codable, Equatable, Sendable {
         case notAWord
     }
 
-    static func length(_ d: PuzzleDifficulty) -> Int {
-        switch d {
-        case .easy: 4
-        case .medium: 5
-        case .hard: 6
-        }
-    }
+    /// The word lengths to pick from.
+    static let lengths = [4, 5, 6]
 
-    let difficulty: PuzzleDifficulty
     let answer: String
     private(set) var guesses: [String] = []
     /// The guess being typed.
@@ -74,15 +68,13 @@ struct WordGuessEngine: Codable, Equatable, Sendable {
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64, words: WordList = .bundled) {
+    init(length: Int, seed: UInt64, words: WordList = .bundled) {
         var rng = SeededGenerator(seed: seed)
-        let pool = words.answers[Self.length(difficulty)] ?? []
-        self.init(difficulty: difficulty, answer: pool.randomElement(using: &rng) ?? "word")
+        self.init(answer: words.answers[length]?.randomElement(using: &rng) ?? "word")
     }
 
     /// A game with a chosen hidden word (for tests).
-    init(difficulty: PuzzleDifficulty = .medium, answer: String) {
-        self.difficulty = difficulty
+    init(answer: String) {
         self.answer = answer.lowercased()
     }
 

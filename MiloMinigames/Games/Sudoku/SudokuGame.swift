@@ -22,6 +22,7 @@ final class SudokuGame {
     }
 
     private let store: SaveStore
+    private let best: BestScores
     private let now: () -> Date
 
     private(set) var engine: SudokuEngine?
@@ -35,9 +36,13 @@ final class SudokuGame {
 
     var selectedCell: Int?
     var isNotesMode = false
+    /// A row, column or box just filled in, to light up.
+    private(set) var completed: (id: Int, cells: Set<Int>)?
+    private(set) var isNewBest = false
 
-    init(store: SaveStore = .shared, now: @escaping () -> Date = { Date() }) {
+    init(store: SaveStore = .shared, best: BestScores = .shared, now: @escaping () -> Date = { Date() }) {
         self.store = store
+        self.best = best
         self.now = now
     }
 
@@ -72,6 +77,15 @@ final class SudokuGame {
         start(save.engine, elapsed: save.elapsed, paused: save.pausedByUser)
     }
 
+    /// Back to the start screen, after a game.
+    func showStart() {
+        engine = nil
+        loadSave()
+    }
+
+    /// The fastest time on a difficulty, in seconds.
+    func bestTime(_ d: SudokuDifficulty) -> Double? { best.fastest(for: Self.gameID, d.rawValue) }
+
     /// The same puzzle from the beginning, clock included.
     func restart() {
         guard let engine else { return }
@@ -83,6 +97,8 @@ final class SudokuGame {
         self.engine = engine
         selectedCell = engine.values.firstIndex(of: 0)
         isNotesMode = false
+        completed = nil
+        isNewBest = false
         accumulated = elapsed
         isPaused = paused
         pausedByUser = paused
@@ -147,12 +163,34 @@ final class SudokuGame {
         apply(.clear(cell: cell))
     }
 
+    func undo() {
+        guard !isPaused, engine?.canUndo == true else { return }
+        engine?.undo()
+        Sound.whoosh.play()
+        persist()
+    }
+
     private func apply(_ move: SudokuEngine.Move) {
         guard var engine else { return }
         do {
+            let mistakes = engine.mistakes
             try engine.apply(move)
             self.engine = engine
-            if engine.isFinished { stopClock() }
+            var sound = Sound.tap
+            if engine.mistakes > mistakes {
+                sound = .bump
+            } else if case let .place(cell, _) = move {
+                let groups = engine.completedGroups(through: cell)
+                if !groups.isEmpty {
+                    completed = ((completed?.id ?? 0) + 1, Set(groups.joined()))
+                    sound = .pop(groups.count + 2)
+                }
+            }
+            sound.play()
+            if engine.isFinished {
+                stopClock()
+                isNewBest = best.recordTime(accumulated.rounded(.down), for: Self.gameID, engine.difficulty.rawValue)
+            }
             persist()
         } catch {
             // Illegal move (given cell, notes on filled cell): ignore.

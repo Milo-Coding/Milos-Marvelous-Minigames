@@ -1,22 +1,36 @@
-// The screens and session every two-player board game shares: a setup form
-// (resume, opponent, first move, start), the player chips and turn status
-// above the board, the computer's turns, the save, and the end card.
+// The screens and session every two-player board game shares: the start
+// screen, the player chips and turn status above the board, the computer's
+// turns, the save, the record against the computer, and the end card.
 //
 // An engine is a set of pure functions over a JSON-serializable state:
 //   create(), apply(state, move) -> new state (or null if illegal),
 //   currentPlayer(s), isFinished(s), winner(s) (seat or null),
-//   hasStarted(s), isAwaitingDecision?(s), ai(state, level, rng) -> move.
+//   hasStarted(s), isAwaitingDecision?(s), ai(state, level, rng) -> move,
+//   moveSound?(old, new) -> a sound's name.
 // Seat 0 always moves first; who sits in which seat is the session's business.
-import { pauseAction } from "./menus.js";
-import { h, clear, section, segmented, toggle, confirmDestructive, overlayCard } from "./ui.js";
-import { saves, prefs, cap } from "./store.js";
+import { pauseAction, toyButton } from "./menus.js";
+import { h, clear, toggle } from "./ui.js";
+import { saves, prefs, records, cap } from "./store.js";
+import { optionCard, sceneView, startView, toyPicker } from "./rungame.js";
+import { paperScene, woodScene } from "./themes.js";
+import { sound } from "./sound.js";
 import { makeRng } from "./rng.js";
 
 export const PLAYER_COLORS = ["var(--p1)", "var(--p2)"];
 export const PLAYER_HEX = ["#0a84ff", "#ff9500"];
 
-export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, marker, renderBoard, flipsBoard = true, aiDelay = 450,
-  makeEngine = () => E.create(), setupExtra, chipContent, endExtra, drawTitle = "It's a Draw", abandonMessage = "This game will be lost." }) {
+/** What a two-player game is played on. */
+export const LOOKS = { wood: { tint: "#9e5724", scene: woodScene }, paper: { tint: "#525ccc", scene: paperScene } };
+
+/**
+ * marker(seat, player) draws the piece a seat plays with, in that player's
+ * color. score(state, seat) puts points on the chips, in games that keep
+ * score. options(redraw) returns choices of the game's own. remake(state)
+ * deals a board like the one just played.
+ */
+export function twoPlayerGame(ctx, { id, look, rules, engine: E, progress, marker, renderBoard, flipsBoard = true, aiDelay = 450,
+  makeEngine = () => E.create(), remake = makeEngine, options, score }) {
+  const { tint, scene } = look;
   const root = ctx.root;
   const session = {
     state: null,
@@ -47,6 +61,7 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
       if (!this.canHumanMove) return false;
       const next = E.apply(this.state, move);
       if (!next) return false;
+      sound.play(E.moveSound?.(this.state, next) ?? "bump");
       this.state = next;
       persist();
       render();
@@ -64,17 +79,19 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
     rerender: () => render(),
   };
 
-  let pending = saves.load(id);
-  let vsComputer = prefs.get(id + ".vsComputer", true);
-  let level = prefs.get(id + ".aiLevel", "medium");
-  let firstMove = prefs.get(id + ".firstMove", "first");
+  let isRecorded = false, resultTimer = 0;
   let flipEachTurn = prefs.get(id + ".flipBoard", false);
 
   function persist() {
     const s = session.state;
     if (!s) return;
-    if (E.isFinished(s)) saves.delete(id);
-    else saves.save(id, { engine: s, opponent: session.opponent, player1Seat: session.player1Seat, firstMove: session.firstMove });
+    if (E.isFinished(s)) {
+      saves.delete(id);
+      if (isRecorded) return;
+      isRecorded = true;
+      const w = E.winner(s);
+      if (session.vsComputer) records.add(id, session.opponent.computer, w == null ? "drawn" : session.playerOfSeat(w) === 0 ? "won" : "lost");
+    } else saves.save(id, { engine: s, opponent: session.opponent, player1Seat: session.player1Seat, firstMove: session.firstMove });
   }
 
   function stopAI() {
@@ -93,95 +110,55 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
       if (gen !== session.generation) return;
       session.thinking = false;
       const next = E.apply(session.state, move);
-      if (next) session.state = next;
+      if (next) {
+        sound.play(E.moveSound?.(session.state, next) ?? "bump");
+        session.state = next;
+      }
       persist();
       render();
       startAI();
     }, aiDelay);
   }
 
-  function newGame(opponent, fm, seat) {
+  function begin(state, opponent, firstMove, seat) {
     stopAI();
-    pending = null;
-    session.opponent = opponent;
-    session.firstMove = fm;
-    session.player1Seat = seat ?? (fm === "first" ? 0 : fm === "second" ? 1 : (Math.random() < 0.5 ? 0 : 1));
-    session.state = session.makeNext ? session.makeNext() : makeEngine();
-    session.makeNext = null;
+    clearTimeout(resultTimer);
+    playView = null;
+    isRecorded = false;
+    Object.assign(session, { state, opponent, firstMove, player1Seat: seat });
     persist();
     render();
     startAI();
   }
+  const newGame = (state, opponent, fm) => begin(state, opponent, fm, fm === "first" ? 0 : fm === "second" ? 1 : Math.random() < 0.5 ? 0 : 1);
+  /** A new game with the same settings. */
+  const restart = () => newGame(remake(session.state), session.opponent, session.firstMove);
 
-  function abandon() {
+  function showStart() {
     stopAI();
+    clearTimeout(resultTimer);
     session.state = null;
-    pending = null;
-    saves.delete(id);
     render();
   }
 
-  const needsConfirmation = () => {
-    const s = session.state ?? pending?.engine;
-    return !!s && E.hasStarted(s) && !E.isFinished(s);
-  };
-
-  function summary(save) {
-    const who = save.opponent.computer ? `vs Computer (${cap(save.opponent.computer)})` : "2 Players";
-    return `${who} · ${progress(save.engine)}`;
-  }
+  const levelText = (level) => { const r = records.text(id, level); return r && `On ${cap(level)}: ${r}`; };
 
   function setup() {
     ctx.setActions([]);
-    const opponentRow = h("div");
-    const drawOpponent = () => {
-      clear(opponentRow);
-      if (vsComputer) {
-        opponentRow.append(h("div.row", segmented(["easy", "medium", "hard"].map((v) => ({ value: v, label: cap(v) })), level,
-          (v) => { level = v; prefs.set(id + ".aiLevel", v); })));
-      } else {
-        opponentRow.append(h("div.row", h("span.grow", "Flip board each turn"),
-          toggle(flipEachTurn, (v) => { flipEachTurn = v; prefs.set(id + ".flipBoard", v); drawOpponent(); })));
-        if (flipEachTurn) {
-          opponentRow.append(h("div.row", h("span.sub", flipsBoard
-            ? "The board turns to face whoever's turn it is."
-            : "The names and turn label turn to face whoever's turn it is.")));
-        }
-      }
-    };
-    drawOpponent();
-    const fmFooter = h("div.footer");
-    const drawFM = () => {
-      fmFooter.textContent = firstMove === "first" ? (vsComputer ? "You go first." : "Player 1 goes first.")
-        : firstMove === "second" ? (vsComputer ? "The computer goes first." : "Player 2 goes first.")
-          : "A coin flip decides, every game.";
-    };
-    drawFM();
-    const start = async () => {
-      if (needsConfirmation() && !(await confirmDestructive("Abandon saved game?", "Start New Game"))) return;
-      abandon();
-      newGame(vsComputer ? { computer: level } : { friend: true }, firstMove);
-    };
-    clear(root).append(h("div.form",
-      pending && section(null, h("button.row.button", {
-        on: { click: () => {
-          const s = pending;
-          pending = null;
-          session.opponent = s.opponent; session.player1Seat = s.player1Seat; session.firstMove = s.firstMove;
-          session.state = s.engine;
-          render();
-          startAI();
-        } },
-      }, h("div", h("div", { style: { fontWeight: 600 } }, "▶︎ Resume"), h("div.sub", summary(pending))))),
-      h("div.section", h("div.header", "Opponent"), h("div.body",
-        h("div.row", segmented([{ value: true, label: "Computer" }, { value: false, label: "2 Players" }], vsComputer,
-          (v) => { vsComputer = v; prefs.set(id + ".vsComputer", v); drawOpponent(); drawFM(); })),
-        opponentRow)),
-      h("div.section", h("div.header", "First Move"), h("div.body",
-        h("div.row", segmented(["first", "second", "random"].map((v) => ({ value: v, label: cap(v) })), firstMove,
-          (v) => { firstMove = v; prefs.set(id + ".firstMove", v); drawFM(); }))), fmFooter),
-      setupExtra?.(),
-      section(null, h("button.row.button.center", { on: { click: start } }, pending ? "Start New Game" : "Start"), rules)));
+    const saved = saves.load(id);
+    const vsComputer = prefs.get(id + ".vsComputer", true), level = prefs.get(id + ".aiLevel", "medium");
+    const who = saved && (saved.opponent.computer ? `vs Computer (${cap(saved.opponent.computer)})` : "2 Players");
+    startView(root, { id, tint, rules, scene: sceneView(scene, tint), isCompact: true, saved: saved && `${who} · ${progress(saved.engine)}`,
+      onResume: () => begin(saved.engine, saved.opponent, saved.firstMove, saved.player1Seat),
+      onPlay: () => newGame(makeEngine(), vsComputer ? { computer: level } : { friend: true }, prefs.get(id + ".firstMove", "first")),
+      options: [
+        optionCard("Opponent", vsComputer && levelText(level),
+          toyPicker(id + ".vsComputer", [{ value: true, label: "Computer" }, { value: false, label: "2 Players" }], true, tint, setup),
+          vsComputer ? toyPicker(id + ".aiLevel", ["easy", "medium", "hard"].map((v) => ({ value: v, label: cap(v) })), "medium", tint, setup)
+            : h("div", { style: { display: "flex", alignItems: "center", gap: "12px" } }, h("span", { style: { flex: 1 } }, flipsBoard ? "Turn the board to face each player" : "Turn the names to face each player"),
+              toggle(flipEachTurn, (v) => { flipEachTurn = v; prefs.set(id + ".flipBoard", v); }))),
+        optionCard("Goes First", null, toyPicker(id + ".firstMove", [{ value: "first", label: vsComputer ? "You" : "Player 1" }, { value: "second", label: vsComputer ? "Computer" : "Player 2" }, { value: "random", label: "Coin Flip" }], "first", tint, setup)),
+        options?.(setup)] });
   }
 
   const status = () => {
@@ -194,7 +171,7 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
 
   const resultTitle = () => {
     const w = E.winner(session.state);
-    if (w == null) return drawTitle;
+    if (w == null) return "It's a Draw";
     if (session.vsComputer) return session.playerOfSeat(w) === 0 ? "You Win!" : "Computer Wins";
     return `${session.nameOfSeat(w)} Wins!`;
   };
@@ -203,53 +180,46 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
   let playView = null;
 
   function chip(seat, s) {
-    const color = session.colorOfSeat(seat);
     const active = !E.isFinished(s) && E.currentPlayer(s) === seat;
-    return h("div.chip", {
-      style: {
-        background: `color-mix(in srgb, ${color} ${active ? 25 : 8}%, transparent)`,
-        borderColor: active ? color : "transparent",
-      },
-    }, chipContent ? chipContent(seat, s) : [h("span.marker", marker(seat, color)), session.nameOfSeat(seat)]);
+    return h("div.chip" + (active ? ".on" : ""), { style: { "--c": session.colorOfSeat(seat) } },
+      h("span.marker", marker(seat, session.playerOfSeat(seat))), h("span", session.nameOfSeat(seat)), score && h("b.mono", String(score(s, seat))));
   }
 
   function playing() {
     const s = session.state;
-    const again = () => { const now = session.state; session.makeNext = session.again?.(now); newGame(session.opponent, session.firstMove); };
-    ctx.setActions([
-      !E.isFinished(s) && pauseAction({ canPause: () => !!session.state && !E.isFinished(session.state), summary: () => progress(session.state), rules, onRestart: again, restartLosesRun: true }),
-      { label: "New Game", onClick: async () => {
-        if (needsConfirmation() && !(await confirmDestructive("Abandon current game?", "Abandon Game", abandonMessage))) return;
-        abandon();
-      } },
-    ].filter(Boolean));
+    ctx.setActions(E.isFinished(s) ? [] : [pauseAction({ tint, canPause: () => !!session.state && !E.isFinished(session.state), summary: () => progress(session.state), rules,
+      onRestart: restart, restartLosesRun: E.hasStarted(s) })]);
     if (!playView) {
-      const chips = h("div.chips");
-      const statusEl = h("div.status");
-      const head = h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", transition: "transform .4s" } }, chips, statusEl);
-      const board = h("div.boardwrap");
-      const wrap = h("div.tp", head, board);
-      playView = { chips, statusEl, head, board, wrap, endCard: null };
-      clear(root).append(wrap);
+      const chips = h("div.chips"), statusEl = h("div.status");
+      const head = h("div.tphead", chips, statusEl), board = h("div.boardwrap"), wrap = h("div.tp", head, board);
+      playView = { chips, statusEl, head, board, wrap };
+      clear(root).append(sceneView(scene, tint), wrap);
     }
     const v = playView;
     clear(v.chips).append(chip(session.player1Seat, s), chip(1 - session.player1Seat, s));
     v.statusEl.textContent = status();
-    v.statusEl.style.color = E.isFinished(s) ? "" : session.colorOfSeat(E.currentPlayer(s));
     const flipped = flipEachTurn && !session.vsComputer && session.playerOfSeat(E.currentPlayer(s)) === 1 && !E.isFinished(s);
     v.wrap.classList.toggle("flipped", flipsBoard && flipped);
     v.head.classList.toggle("flipped", !flipsBoard && flipped);
     renderBoard(v.board, session, s);
-    v.endCard?.remove();
-    v.endCard = null;
-    if (E.isFinished(s)) {
-      v.endCard = overlayCard(root,
-        h("h2", resultTitle()),
-        endExtra?.(s),
-        h("button.btn.prominent", { on: { click: again } }, "Play Again"),
-        h("button.btn", { on: { click: abandon } }, "Change Settings"));
-      v.endCard.classList.add("clear");
+    if (E.isFinished(s) && !v.isDone) {
+      v.isDone = true;
+      resultTimer = setTimeout(endCard, 1100);
     }
+  }
+
+  function endCard() {
+    const s = session.state, w = E.winner(s);
+    if (!s || !root.isConnected) return;
+    const close = () => { removeEventListener("hashchange", close); ov.remove(); };
+    const go = (fn) => () => { close(); fn(); };
+    const ov = h("div.overlay", h("div.toycard", h("h2", resultTitle()),
+      score && h("div.bigscore.mono", { style: { color: tint, fontSize: "44px" } }, `${score(s, session.player1Seat)} – ${score(s, 1 - session.player1Seat)}`),
+      session.vsComputer && h("p", levelText(session.opponent.computer)),
+      toyButton("↺ Play Again", go(restart), { kind: "main", tint }), toyButton("⌂ Done", go(showStart))));
+    addEventListener("hashchange", close);
+    root.append(ov);
+    sound.play(w == null ? "tap" : session.vsComputer && session.playerOfSeat(w) === 1 ? "lose" : "win");
   }
 
   function render() {
@@ -260,7 +230,7 @@ export function twoPlayerGame(ctx, { id, title, rules, engine: E, progress, mark
     }
   }
 
-  ctx.onCleanup(() => { persist(); stopAI(); });
+  ctx.onCleanup(() => { persist(); stopAI(); clearTimeout(resultTimer); });
   render();
   return session;
 }

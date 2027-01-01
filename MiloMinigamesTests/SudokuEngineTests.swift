@@ -64,4 +64,37 @@ struct SudokuEngineTests {
         #expect(e.legalMoves().isEmpty)
         #expect(throws: SudokuEngine.MoveError.gameFinished) { try e.apply(.clear(cell: 0)) }
     }
+
+    @Test func undoRestoresTheCellAndItsNotesButNotTheMistake() throws {
+        var e = SudokuEngine.generate(difficulty: .easy, seed: 1)
+        let cell = try #require(e.givens.firstIndex(of: 0))
+        let right = e.solution[cell], wrong = right % 9 + 1
+        let peer = try #require(SudokuEngine.peers[cell].first { e.givens[$0] == 0 })
+        #expect(!e.canUndo)
+        try e.apply(.toggleNote(cell: peer, digit: right))
+        try e.apply(.place(cell: cell, digit: wrong))
+        try e.apply(.place(cell: cell, digit: right))
+        #expect(e.notes[peer].isEmpty)
+        e.undo()
+        #expect(e.values[cell] == wrong && e.notes[peer] == [right])
+        e.undo()
+        e.undo()
+        #expect(e.values == e.givens && e.notes[peer].isEmpty && e.mistakes == 1 && !e.canUndo)
+    }
+
+    @Test(arguments: 1...8)
+    func expertNeedsMoreThanSingles(seed: UInt64) {
+        #expect(!SudokuSolver.yieldsToSingles(SudokuEngine.generate(difficulty: .expert, seed: seed).givens))
+        #expect(SudokuSolver.yieldsToSingles(SudokuEngine.generate(difficulty: .easy, seed: seed).givens))
+    }
+
+    @Test func fillingARowCompletesIt() throws {
+        var e = SudokuEngine.generate(difficulty: .easy, seed: 2)
+        let open = (0..<9).filter { e.givens[$0] == 0 }
+        for cell in open.dropLast() { try e.apply(.place(cell: cell, digit: e.solution[cell])) }
+        let last = try #require(open.last)
+        #expect(!e.completedGroups(through: last).contains(Array(0..<9)))
+        try e.apply(.place(cell: last, digit: e.solution[last]))
+        #expect(e.completedGroups(through: last).contains(Array(0..<9)))
+    }
 }

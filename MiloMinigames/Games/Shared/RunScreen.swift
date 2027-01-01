@@ -119,6 +119,8 @@ struct RunStartView<Options: View>: View {
     var unit: String?
     /// Where the saved run stands, if there is one.
     var saved: String?
+    /// A lower picture, for a screen with many choices.
+    var isCompact = false
     let onResume: () -> Void
     let onPlay: () -> Void
     @ViewBuilder let options: Options
@@ -130,7 +132,8 @@ struct RunStartView<Options: View>: View {
         ScrollView {
             VStack(spacing: 18) {
                 if let art = UIImage(named: "card-\(gameID).jpg") {
-                    Image(uiImage: art).resizable().scaledToFit()
+                    Color.clear.aspectRatio(isCompact ? 2.4 : 4 / 3, contentMode: .fit)
+                        .overlay { Image(uiImage: art).resizable().scaledToFill() }
                         .clipShape(RoundedRectangle(cornerRadius: 24))
                         .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.35), lineWidth: 3) }
                         .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
@@ -220,13 +223,15 @@ struct ToyPicker<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
     let tint: Color
+    /// For four or more choices side by side.
+    var isTight = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: isTight ? 6 : 8) {
             ForEach(options, id: \.value) { option in
                 let isOn = option.value == selection
                 Button { selection = option.value } label: { Text(option.label).lineLimit(1).minimumScaleFactor(0.6) }
-                    .buttonStyle(ToyButtonStyle(tint: tint, kind: isOn ? .main : .plain))
+                    .buttonStyle(ToyButtonStyle(tint: tint, kind: isOn ? .main : .plain, inset: isTight ? 4 : 10))
                     .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }

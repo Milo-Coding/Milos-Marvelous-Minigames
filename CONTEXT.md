@@ -55,12 +55,16 @@ _Avoid_: Perk, unlock
 How strong the computer opponent plays: Easy, Medium or Hard. Hard Tic Tac Toe never loses.
 _Avoid_: Bot difficulty, skill
 
+**Record**:
+Games won, lost and drawn against the computer, kept separately for each AI Level of each two-player Minigame. Games between 2 Players aren't counted.
+_Avoid_: Stats, Best (that's a score)
+
 **2 Players**:
 Two people taking turns on one device instead of playing the AI.
 _Avoid_: Local multiplayer, PvP, hotseat
 
 **First Move**:
-Who starts a two-player game: First, Second or Random. Offered in every two-player Minigame.
+Who starts a two-player game: the player (or Player 1), the computer (or Player 2), or a Coin Flip. Shown as "Goes First".
 _Avoid_: Turn order, starter
 
 **Tic Tac Toe**:
@@ -68,11 +72,11 @@ Three in a row on a 3×3 grid.
 _Avoid_: Noughts and crosses
 
 **Four in a Row**:
-Drop discs into a 7-column, 6-row grid; four in a line wins.
+Drop stones into a 7-column, 6-row grid; four in a line wins.
 _Avoid_: Connect Four (trademark)
 
 **Flip Board**:
-A 2 Players option that turns the board to face whoever's turn it is, for playing across a table. In Four in a Row only the names and turn label turn, so discs never fall upward.
+A 2 Players option that turns the board to face whoever's turn it is, for playing across a table. In Four in a Row only the names and turn label turn, so stones never fall upward.
 _Avoid_: Rotate, table mode
 
 **Mills**:
@@ -217,7 +221,7 @@ _Avoid_: Rock, obstacle
 ### Word Guess
 
 **Word Guess**:
-Find the hidden word in 6 tries. Every guess must be a real word, and each letter is marked green (right spot), yellow (in the word, another spot) or gray (not in the word). A letter is only marked as many times as the hidden word holds it. Easy, Medium and Hard use 4, 5 and 6 letters. Every game is a new word; nothing is tied to the date.
+Find the hidden word in 6 tries. Every guess must be a real word, and each letter is marked green (right spot), yellow (in the word, another spot) or gray (not in the word). Shapes say the same as the colors: a square, a circle, and a letter crossed out. A letter is only marked as many times as the hidden word holds it. The player picks words of 4, 5 or 6 letters. Every game is a new word; nothing is tied to the date.
 _Avoid_: Wordle (trademark)
 
 **Answer List**:
@@ -227,8 +231,20 @@ The common words Word Guess picks the hidden word from. A guess is checked again
 Every word a guess may be: Webster's Second International (public domain) plus its -s/-ed/-ing forms, built by `tools/make_word_lists.swift`.
 
 **Win Run**:
-Word Guess games won in a row on one difficulty; a loss resets it. Shown with Played, Win % and the longest Win Run when a game ends.
+Word Guess games won in a row with words of one length; a loss resets it. Shown with Played, Win % and the longest Win Run when a game ends.
 _Avoid_: Streak (that's Grid Blast)
+
+### Sudoku
+
+**Sudoku**:
+Fill a 9×9 grid so every row, column and box holds 1 to 9 once. Every puzzle has exactly one solution. Comes in Easy, Medium, Hard and Expert; an Expert puzzle can't be solved just by finding cells or digits with a single possibility. The clock counts up, and each difficulty keeps its Fastest Time.
+
+**Fastest Time**:
+The shortest time a game played against the clock was finished in.
+_Avoid_: Best (that's a score), record
+
+**Undo**:
+Takes back the last move. In Sudoku a mistake taken back still counts.
 
 ### Run games
 

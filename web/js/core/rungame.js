@@ -50,9 +50,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
   };
   const backdrop = () => {
     document.body.classList.toggle("darkscene", isDarkScene);
-    return h("div", { "aria-hidden": true, style: { position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", overflow: "hidden",
-      background: typeof scene === "string" ? scene : `linear-gradient(color-mix(in srgb, ${tint} 30%, transparent), color-mix(in srgb, ${tint} 6%, transparent))` } },
-    typeof scene === "function" && scene());
+    return sceneView(scene, tint);
   };
 
   function startScreen() {
@@ -61,18 +59,8 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     if (saved && !canLoad(saved)) { saves.delete(id); saved = null; }
     ctx.setActions([]);
     const best = bests.best(id, bestKey());
-    const play = async () => {
-      if (saved && !(await confirmDestructive("Leave your saved game?", "New Game", "Its progress will be lost."))) return;
-      start(newRun());
-    };
-    clear(root).append(backdrop(), h("div.runstart", { style: { "--tint": tint } },
-      h("img", { src: `cards/card-${id}.jpg`, alt: "", width: "600", height: "450" }),
-      best > 0 && h("div.bestbadge", `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`),
-      options(startScreen),
-      h("div.runfoot",
-        saved && toyButton([h("div", "▶︎ Resume"), h("small", summary(saved))], () => start(saved), { kind: "main", tint }),
-        h("div", { style: { display: "flex", gap: "10px" } }, toyButton("? How to Play", () => showRules(rules)),
-          toyButton(saved ? "+ New Game" : "▶︎ Play", play, { kind: saved ? "plain" : "main", tint })))));
+    startView(root, { id, tint, rules, scene: backdrop(), options: options(startScreen), badge: best > 0 && `👑 Best ${unit ? plural(best, unit) : best.toLocaleString()}`,
+      saved: saved && summary(saved), onResume: () => start(saved), onPlay: () => start(newRun()) });
   }
   function leave() {
     if (game.engine) { onLeave(); persist(); }
@@ -129,6 +117,30 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
   return game;
 }
 
+/** What's behind a game: a CSS background, or a function that returns an element. */
+export function sceneView(scene, tint) {
+  return h("div", { "aria-hidden": true, style: { position: "fixed", inset: 0, zIndex: -1, pointerEvents: "none", overflow: "hidden",
+    background: typeof scene === "string" ? scene : `linear-gradient(color-mix(in srgb, ${tint} 30%, transparent), color-mix(in srgb, ${tint} 6%, transparent))` } },
+  typeof scene === "function" && scene());
+}
+
+/** The first screen of a game without levels: its picture, its choices, and
+ *  Play or Resume. saved describes the saved game, if there is one. */
+export function startView(root, { id, tint, rules, scene, badge, options, saved, isCompact = false, onResume, onPlay }) {
+  const play = async () => {
+    if (saved && !(await confirmDestructive("Leave your saved game?", "New Game", "Its progress will be lost."))) return;
+    onPlay();
+  };
+  clear(root).append(scene, h("div.runstart", { style: { "--tint": tint } },
+    h("img" + (isCompact ? ".low" : ""), { src: `cards/card-${id}.jpg`, alt: "", width: "600", height: "450" }),
+    badge && h("div.bestbadge", badge),
+    options,
+    h("div.runfoot",
+      saved && toyButton([h("div", "▶︎ Resume"), h("small", saved)], onResume, { kind: "main", tint }),
+      h("div", { style: { display: "flex", gap: "10px" } }, toyButton("? How to Play", () => showRules(rules)),
+        toyButton(saved ? "+ New Game" : "▶︎ Play", play, { kind: saved ? "plain" : "main", tint })))));
+}
+
 /** The card at the end of a run. */
 function runResult(container, { tint, title, detail, score, best, unit, isNewBest, onAgain, onDone }) {
   const close = () => { removeEventListener("hashchange", close); ov.remove(); };
@@ -166,10 +178,10 @@ export function runHeader(labels = []) {
 /** A start-screen choice on its own card. */
 export const optionCard = (title, note, ...content) => h("div.optioncard", h("b", title), content, note && h("small", note));
 
-/** A row of chunky choices that remembers the one picked. */
+/** A row of chunky choices that remembers the one picked. redraw() shows the new choice. */
 export function toyPicker(key, choices, fallback, tint, redraw) {
   const now = prefs.get(key, fallback);
-  return h("div", { role: "radiogroup", style: { display: "flex", gap: "8px" } }, choices.map(({ value, label }) => {
+  return h("div.choices" + (choices.length > 3 ? ".tight" : ""), { role: "radiogroup" }, choices.map(({ value, label }) => {
     const b = toyButton(label, () => { prefs.set(key, value); redraw(); }, { kind: value === now ? "main" : "plain", tint });
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", value === now);

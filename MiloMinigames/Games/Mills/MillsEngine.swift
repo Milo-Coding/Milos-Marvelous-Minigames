@@ -92,6 +92,7 @@ struct MillsEngine: TwoPlayerEngine {
     var isFinished: Bool { winner != nil || isDraw }
     var isDrawOffered: Bool { drawOffer == .pending }
     var isAwaitingDecision: Bool { isDrawOffered }
+    func moveSound(from old: Self) -> Sound { lastMove?.remove == nil ? .bump : .pop(4) }
 
     /// Every piece is placed and both sides have exactly 3 left.
     var isThreeAgainstThree: Bool { inHand == [0, 0] && onBoard(0) == 3 && onBoard(1) == 3 }

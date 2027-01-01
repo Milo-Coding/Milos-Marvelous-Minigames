@@ -1,11 +1,15 @@
 // Single-player Sudoku. Cells are 0..<81, row-major; 0 means empty.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, confirmDestructive, dialog, overlayCard } from "../core/ui.js";
-import { saves, cap, plural } from "../core/store.js";
+import { pauseMenu, toyButton } from "../core/menus.js";
+import { h, clear } from "../core/ui.js";
+import { saves, times, prefs, cap, clockText, plural } from "../core/store.js";
+import { optionCard, sceneView, startView, toyPicker } from "../core/rungame.js";
+import { INK_FONT, inkPath, paperScene } from "../core/themes.js";
+import { sound } from "../core/sound.js";
 import { makeRng, rshuffle } from "../core/rng.js";
 
 const ID = "sudoku";
-const TARGET_CLUES = { easy: 40, medium: 32, hard: 26 };
+const TARGET_CLUES = { easy: 40, medium: 32, hard: 26, expert: 24 };
+const LEVELS = Object.keys(TARGET_CLUES), TINT = "#385cc7";
 
 const PEERS = [...Array(81).keys()].map((cell) => {
   const r = Math.floor(cell / 9), c = cell % 9, br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
@@ -17,6 +21,12 @@ const PEERS = [...Array(81).keys()].map((cell) => {
   }
   set.delete(cell);
   return [...set].sort((a, b) => a - b);
+});
+
+/** All 9 rows, 9 columns and 9 boxes. */
+const GROUPS = [...Array(9).keys()].flatMap((i) => {
+  const nine = [...Array(9).keys()], corner = Math.floor(i / 3) * 27 + (i % 3) * 3;
+  return [nine.map((k) => i * 9 + k), nine.map((k) => k * 9 + i), nine.map((k) => corner + Math.floor(k / 3) * 9 + (k % 3))];
 });
 
 function candidates(g, cell) {
@@ -61,9 +71,35 @@ function countSolutions(grid, limit) {
   return count;
 }
 
-/** Builds a puzzle with exactly one solution. Same seed -> same puzzle. */
+/** Whether a puzzle falls to the two easiest steps, over and over: a cell with
+ *  one digit left, or a digit with one cell left in a row, column or box. */
+export function yieldsToSingles(givens) {
+  const g = givens.slice();
+  const step = () => {
+    const masks = g.map((v, i) => (v ? 0 : candidates(g, i)));
+    const only = masks.findIndex((m) => popcount(m) === 1);
+    if (only >= 0) { g[only] = Math.log2(masks[only]); return true; }
+    for (const group of GROUPS) for (let d = 1; d <= 9; d++) {
+      const spots = group.filter((c) => masks[c] & (1 << d));
+      if (spots.length === 1) { g[spots[0]] = d; return true; }
+    }
+    return false;
+  };
+  while (g.includes(0)) if (!step()) return false;
+  return true;
+}
+
+/** Builds a puzzle with exactly one solution. Same seed -> same puzzle. An
+ *  Expert puzzle can't be solved by looking for single digits alone. */
 export function generate(difficulty, seed) {
   const rng = makeRng(seed);
+  for (;;) {
+    const puzzle = dig(difficulty, rng);
+    if (difficulty !== "expert" || !yieldsToSingles(puzzle.givens)) return puzzle;
+  }
+}
+
+function dig(difficulty, rng) {
   const grid = Array(81).fill(0);
   fill(grid, rng);
   const solution = grid.slice();
@@ -75,18 +111,17 @@ export function generate(difficulty, seed) {
     if (countSolutions(grid, 2) === 1) clues--;
     else grid[cell] = saved;
   }
-  return { difficulty, givens: grid.slice(), solution, values: grid.slice(), notes: Array.from({ length: 81 }, () => []), mistakes: 0 };
+  return { difficulty, givens: grid.slice(), solution, values: grid.slice(), notes: Array.from({ length: 81 }, () => []), mistakes: 0, history: [] };
 }
 
 const isFinished = (e) => e.values.every((v, i) => v === e.solution[i]);
 const isGiven = (e, c) => e.givens[c] !== 0;
 const hasConflict = (e, c) => e.values[c] !== 0 && PEERS[c].some((p) => e.values[p] === e.values[c]);
 const correctCount = (e, d) => e.values.reduce((n, v, i) => n + (v === d && e.solution[i] === d ? 1 : 0), 0);
-const hasProgress = (e) => !isFinished(e) && (e.values.some((v, i) => v !== e.givens[i]) || e.mistakes > 0 || e.notes.some((n) => n.length));
 
-function applyMove(e, move) {
+export function applyMove(e, move) {
   if (isFinished(e) || isGiven(e, move.cell)) return false;
-  const c = move.cell;
+  const c = move.cell, values = e.values.slice(), notes = e.notes.slice();
   if (move.type === "place") {
     e.values[c] = move.digit;
     e.notes[c] = [];
@@ -100,21 +135,32 @@ function applyMove(e, move) {
     const n = e.notes[c];
     e.notes[c] = n.includes(move.digit) ? n.filter((d) => d !== move.digit) : [...n, move.digit].sort();
   }
+  // What the move changed, for Undo.
+  const changes = values.flatMap((v, i) => (v !== e.values[i] || String(notes[i]) !== String(e.notes[i]) ? [[i, v, notes[i]]] : []));
+  if (changes.length) (e.history ??= []).push(changes);
   return true;
 }
-
-const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+/** Takes back the last move. Its mistake still counts. */
+export function undo(e) {
+  for (const [i, v, n] of e.history?.pop() ?? []) { e.values[i] = v; e.notes[i] = n; }
+}
+/** The rows, columns and boxes through a cell that are now filled in right. */
+const completedGroups = (e, cell) => GROUPS.filter((g) => g.includes(cell) && g.every((c) => e.values[c] === e.solution[c]));
 
 const RULES = `Fill the grid so that every row, every column and every 3×3 box holds each digit from 1 to 9 once. Every puzzle has exactly one solution.
 
-Tap a cell, then a digit. Turn on Notes to pencil in the digits a cell could still be.`;
+• Tap a cell, then a digit. Tap the same digit again to take it out.
+• Turn on Notes to pencil in the digits a cell could still be.
+• A wrong digit turns red and counts as a mistake, even if you undo it.
+
+Each difficulty keeps your fastest time. Expert puzzles can't be solved by looking for single digits alone.`;
 
 export default {
   mount(ctx) {
     const root = ctx.root;
-    let engine = null, pending = saves.load(ID);
+    let engine = null, glow = null, isNewBest = false, resultTimer = 0;
     let selected = null, notesMode = false, paused = false, pausedByUser = false;
-    let accumulated = 0, runningSince = null, timer = null, winShown = false;
+    let accumulated = 0, runningSince = null, timer = null;
 
     const elapsed = () => accumulated + (runningSince ? (Date.now() - runningSince) / 1000 : 0);
     const persist = () => {
@@ -139,7 +185,7 @@ export default {
       render();
     };
     ctx.onHide(() => { if (engine) pause(pausedByUser); });
-    ctx.onCleanup(() => { if (engine) { stopClock(); paused = true; persist(); } clearInterval(timer); document.removeEventListener("keydown", onKey); });
+    ctx.onCleanup(() => { if (engine) { stopClock(); paused = true; persist(); } clearInterval(timer); clearTimeout(resultTimer); document.removeEventListener("keydown", onKey); });
 
     function start(e, el, p) {
       engine = e;
@@ -149,18 +195,17 @@ export default {
       accumulated = el;
       paused = p; pausedByUser = p;
       runningSince = p || isFinished(e) ? null : Date.now();
-      winShown = false;
+      glow = null;
+      isNewBest = false;
       render();
     }
 
-    async function newGame(d) {
-      if (engine ? hasProgress(engine) : pending && hasProgress(pending.engine)) {
-        if (!(await confirmDestructive("Abandon current game?", `Start New ${cap(d)} Game`, "Your progress on the current puzzle will be lost."))) return;
-      }
-      pending = null;
+    function newGame(d) {
       saves.delete(ID);
-      clear(root).append(h("div.center", { style: { height: "60vh", color: "var(--text2)" } }, "Generating puzzle…"));
+      ctx.setActions([]);
+      clear(root).append(sceneView(paperScene), h("div.center", { style: { height: "60vh", color: "var(--text2)" } }, "Writing a puzzle…"));
       setTimeout(() => {
+        if (!root.isConnected) return;
         start(generate(d, (Math.random() * 2 ** 32) >>> 0), 0, false);
         persist();
       }, 30);
@@ -175,8 +220,23 @@ export default {
       act(move);
     }
     function act(move) {
+      const { mistakes } = engine;
       if (!applyMove(engine, move)) return;
-      if (isFinished(engine)) stopClock();
+      const groups = move.type === "place" && engine.mistakes === mistakes ? completedGroups(engine, move.cell) : [];
+      glow = groups.length ? new Set(groups.flat()) : null;
+      if (engine.mistakes > mistakes) sound.play("bump"); else if (glow) sound.pop(groups.length + 2); else sound.play("tap");
+      if (isFinished(engine)) {
+        stopClock();
+        isNewBest = times.record(Math.floor(elapsed()), ID, engine.difficulty);
+        resultTimer = setTimeout(winCard, 900);
+      }
+      persist();
+      render();
+    }
+    function takeBack() {
+      if (paused || isFinished(engine) || !engine.history?.length) return;
+      undo(engine);
+      sound.play("whoosh");
       persist();
       render();
     }
@@ -184,6 +244,7 @@ export default {
       if (!engine || paused) return;
       if (e.key >= "1" && e.key <= "9") enter(+e.key);
       else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") { if (selected != null) act({ type: "clear", cell: selected }); }
+      else if (e.key === "u" || (e.key === "z" && (e.metaKey || e.ctrlKey))) takeBack();
       else if (e.key === "n" || e.key === "N") { notesMode = !notesMode; render(); }
       else if (e.key.startsWith("Arrow")) {
         const s = selected ?? 0;
@@ -198,98 +259,93 @@ export default {
 
     function picker() {
       ctx.setActions([]);
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", paddingTop: "40px" } },
-        h("div", { style: { fontSize: "56px" } }, "🔢"),
-        pending
-          ? [h("button.btn.prominent", { style: { background: "var(--green)", width: "240px", padding: "12px" }, on: { click: () => { const p = pending; pending = null; start(p.engine, p.elapsed, p.pausedByUser); } } },
-            h("div", "Resume"), h("div", { style: { fontSize: "12px", fontWeight: 400 } }, `${cap(pending.engine.difficulty)} · ${fmt(Math.floor(pending.elapsed))}`)),
-          h("div", { style: { color: "var(--text2)", fontSize: "15px" } }, "or start a new game")]
-          : h("div", { style: { fontSize: "22px", fontWeight: 700 } }, "Choose a difficulty"),
-        ["easy", "medium", "hard"].map((d) => h("button.btn.prominent", { style: { width: "240px", padding: "12px" }, on: { click: () => newGame(d) } }, cap(d)))));
+      const saved = saves.load(ID), d = prefs.get(ID + ".difficulty", "easy"), best = times.fastest(ID, d);
+      startView(root, { id: ID, tint: TINT, rules: RULES, scene: sceneView(paperScene),
+        saved: saved && `${cap(saved.engine.difficulty)} · ${clockText(saved.elapsed)}`,
+        onResume: () => start(saved.engine, saved.elapsed, saved.pausedByUser), onPlay: () => newGame(d),
+        options: optionCard("Difficulty", best != null ? `Fastest ${cap(d)}: ${clockText(best)}` : `No ${cap(d)} puzzle solved yet.`,
+          toyPicker(ID + ".difficulty", LEVELS.map((v) => ({ value: v, label: cap(v) })), "easy", TINT, picker)) });
+    }
+
+    function winCard() {
+      const e = engine, best = times.fastest(ID, e.difficulty);
+      const close = () => { removeEventListener("hashchange", close); ov.remove(); };
+      const ov = h("div.overlay", h("div.toycard", h("h2", "Solved!"), isNewBest && h("div.bestbadge", "👑 New Best!"),
+        h("div.bigscore.mono", { style: { color: TINT } }, clockText(Math.floor(elapsed()))),
+        h("p", [cap(e.difficulty), plural(e.mistakes, "mistake"), !isNewBest && `Best ${clockText(best)}`].filter(Boolean).join(" · ")),
+        toyButton("+ New Puzzle", () => { close(); newGame(e.difficulty); }, { kind: "main", tint: TINT }), toyButton("⌂ Done", () => { close(); engine = null; render(); })));
+      addEventListener("hashchange", close);
+      root.append(ov);
+      sound.play("win");
     }
 
     let clockEl;
     function playing() {
       const e = engine;
-      ctx.setActions([
-        canPause() && !paused && { label: "❚❚", onClick: () => pause(true) },
-        { label: "New", onClick: async () => {
-          const d = await dialog("New Game", null, ["easy", "medium", "hard"].map((x) => ({ label: cap(x), value: x })));
-          if (d) newGame(d);
-        } },
-      ].filter(Boolean));
-      const side = Math.min(window.innerWidth - 32, 528, window.innerHeight - 290);
+      ctx.setActions(canPause() && !paused ? [{ label: "❚❚", onClick: () => pause(true) }] : []);
+      const side = Math.min(window.innerWidth - 32, 528, window.innerHeight - 270);
       const cs = side / 9;
-      clockEl = h("span", fmt(Math.floor(elapsed())));
-      const board = h("div", { style: { position: "relative", width: side + "px", height: side + "px", margin: "0 auto" } });
+      clockEl = h("span", "🕒 " + clockText(Math.floor(elapsed())));
+      const board = h("div", { style: { background: "var(--paper)", boxShadow: "0 3px 8px rgba(0,0,0,.25)", position: "relative", width: side + "px", height: side + "px", margin: "0 auto" } });
       const sel = selected;
       for (let i = 0; i < 81; i++) {
         const v = e.values[i], given = isGiven(e, i);
         const wrong = v !== 0 && !given && v !== e.solution[i];
-        let bg = "transparent";
+        let bg = (Math.floor(i / 27) + Math.floor((i % 9) / 3)) % 2 ? "color-mix(in srgb, var(--print) 4%, transparent)" : "transparent";
         if (sel != null) {
-          if (sel === i) bg = "color-mix(in srgb, var(--accent) 35%, transparent)";
-          else if (e.values[sel] !== 0 && v === e.values[sel]) bg = "color-mix(in srgb, var(--accent) 20%, transparent)";
-          else if (PEERS[sel].includes(i)) bg = "rgba(128,128,128,.12)";
+          if (sel === i) bg = "var(--highlighter)";
+          else if (e.values[sel] !== 0 && v === e.values[sel]) bg = "color-mix(in srgb, var(--highlighter) 50%, transparent)";
+          else if (PEERS[sel].includes(i)) bg = "color-mix(in srgb, var(--print) 9%, transparent)";
         }
         const cell = h("div", {
           role: "button",
-          "aria-label": `Row ${Math.floor(i / 9) + 1}, column ${i % 9 + 1}, ${v === 0 ? "empty" : v}${given ? ", given" : ""}`,
+          "aria-label": `Row ${Math.floor(i / 9) + 1}, column ${i % 9 + 1}, ${v === 0 ? "empty" : v}${given ? ", given" : wrong ? ", wrong" : ""}`,
           style: {
             position: "absolute", left: (i % 9) * cs + "px", top: Math.floor(i / 9) * cs + "px", width: cs + "px", height: cs + "px",
             background: bg, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-            fontFamily: "ui-rounded, system-ui", fontSize: cs * 0.6 + "px", fontWeight: given ? 700 : 400,
-            color: hasConflict(e, i) || wrong ? "var(--red)" : given ? "var(--text)" : "var(--accent)",
+            fontFamily: given ? `ui-serif, "Times New Roman", serif` : INK_FONT, fontSize: cs * (given ? 0.6 : 0.66) + "px", fontWeight: given ? 600 : 700, lineHeight: 1,
+            color: wrong || (given && hasConflict(e, i)) ? "var(--redink)" : given ? "var(--print)" : "var(--ink)",
           },
           on: { click: () => { selected = i; render(); } },
         });
+        if (glow?.has(i)) cell.animate([{ backgroundColor: "rgba(52,199,89,.55)" }, {}], 900);
         if (v) cell.textContent = v;
         else if (e.notes[i].length) {
-          const g = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", width: "100%", height: "100%", padding: "2px", fontSize: cs * 0.22 + "px", color: "var(--text2)", fontWeight: 400 } });
+          const g = h("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", width: "100%", height: "100%", padding: "2px", fontFamily: "ui-rounded, system-ui", fontSize: cs * 0.25 + "px", color: "var(--text2)", fontWeight: 500 } });
           for (let d = 1; d <= 9; d++) g.append(h("div.center", e.notes[i].includes(d) ? String(d) : ""));
           cell.append(g);
         }
+        if (wrong) cell.append(h("div", { style: { position: "absolute", inset: 0, pointerEvents: "none" }, html: `<svg width="${cs}" height="${cs}"><path d="${inkPath(cs * 0.2, cs * 0.78, cs * 0.8, cs * 0.24, i)}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>` }));
         board.append(cell);
       }
       let lines = "";
       for (let k = 0; k <= 9; k++) {
-        const p = Math.min(side - 1, Math.max(1, k * cs));
-        const st = k % 3 === 0 ? `stroke-opacity=".9" stroke-width="2"` : `stroke-opacity=".25" stroke-width=".5"`;
-        lines += `<line x1="${p}" y1="0" x2="${p}" y2="${side}" ${st}/><line x1="0" y1="${p}" x2="${side}" y2="${p}" ${st}/>`;
+        const p = k * cs, style = k % 3 === 0 ? `stroke-opacity=".9" stroke-width="2.5"` : `stroke-opacity=".28" stroke-width="1"`;
+        lines += `<path d="${inkPath(p, 0, p, side, k, 0.7)}${inkPath(0, p, side, p, k + 20, 0.7)}" ${style}/>`;
       }
-      board.append(h("div", { style: { position: "absolute", inset: 0, pointerEvents: "none" }, html: `<svg width="${side}" height="${side}" stroke="currentColor">${lines}</svg>` }));
+      board.append(h("div", { style: { position: "absolute", inset: 0, pointerEvents: "none" }, html: `<svg width="${side}" height="${side}" fill="none" stroke="var(--print)" stroke-linecap="round" style="overflow:visible">${lines}</svg>` }));
 
-      const digits = h("div", { style: { display: "flex", gap: "6px" } });
+      glow = null;
+
+      const digits = h("div", { style: { display: "flex", gap: "5px" } });
       for (let d = 1; d <= 9; d++) {
-        const done = correctCount(e, d) === 9;
-        digits.append(h("button.btn", {
-          disabled: done, "aria-label": notesMode ? `Note ${d}` : String(d),
-          style: { flex: 1, minHeight: "48px", fontSize: "22px", padding: 0, opacity: done ? 0.3 : 1 },
-          on: { click: () => enter(d) },
-        }, String(d)));
+        const left = 9 - correctCount(e, d);
+        digits.append(h("button.digit" + (notesMode ? ".notes" : ""), { disabled: !left, "aria-label": `${notesMode ? "Note " : ""}${d}, ${left} left`, on: { click: () => enter(d) } }, String(d), h("small", String(left))));
       }
-      const controls = h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } },
-        h("div.toolbar-row", { style: { gap: "24px" } },
-          h("button.btn", { on: { click: () => { if (!paused && selected != null) act({ type: "clear", cell: selected }); } } }, "⌫ Erase"),
-          h("button.btn" + (notesMode ? ".prominent" : ""), { on: { click: () => { notesMode = !notesMode; render(); } } }, notesMode ? "✎ Notes On" : "✎ Notes Off")),
-        digits);
-      const playArea = h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", position: "relative" } },
-        h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } }, board, controls));
-      clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
-        h("div.hud.mono", { style: { color: "var(--text2)", fontSize: "15px", fontWeight: 500 } }, h("span", cap(e.difficulty)), clockEl, h("span", `Mistakes: ${e.mistakes}`)),
-        playArea));
+      const undoButton = toyButton("↩︎ Undo", takeBack);
+      undoButton.disabled = !e.history?.length;
+      clear(root).append(sceneView(paperScene), h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
+        h("div.hud.mono", { style: { fontWeight: 700 } }, h("span", { style: { color: e.mistakes ? "var(--redink)" : "var(--text2)" } }, "✕ " + plural(e.mistakes, "mistake")), h("span", cap(e.difficulty)), clockEl),
+        board,
+        h("div", { style: { display: "flex", gap: "10px" } }, undoButton,
+          toyButton("⌫ Erase", () => { if (!paused && selected != null) act({ type: "clear", cell: selected }); }),
+          toyButton("✎ Notes", () => { notesMode = !notesMode; render(); }, { kind: notesMode ? "main" : "plain", tint: TINT })),
+        digits));
       if (paused && canPause()) {
-        pauseMenu(root, {
+        pauseMenu(root, { tint: TINT,
           summary: `${cap(e.difficulty)} · ${e.values.filter(Boolean).length} of 81 filled`, rules: RULES, onResume: resume,
-          onRestart: () => start({ ...e, values: e.givens.slice(), notes: e.givens.map(() => []), mistakes: 0 }, 0, false), restartLosesRun: true,
+          onRestart: () => start({ ...e, values: e.givens.slice(), notes: e.givens.map(() => []), mistakes: 0, history: [] }, 0, false), restartLosesRun: true,
         });
-      }
-      if (isFinished(e)) {
-        winShown = true;
-        const card = overlayCard(root, h("h2", "Solved!"),
-          h("p", `${cap(e.difficulty)} · ${fmt(Math.floor(elapsed()))} · ${plural(e.mistakes, "mistake")}`),
-          h("button.btn.prominent", { on: { click: () => newGame(e.difficulty) } }, "Play Again"));
-        card.classList.add("clear");
       }
     }
 
@@ -297,7 +353,7 @@ export default {
       if (engine) playing();
       else picker();
     }
-    timer = setInterval(() => { if (clockEl && engine && !paused) clockEl.textContent = fmt(Math.floor(elapsed())); }, 1000);
+    timer = setInterval(() => { if (clockEl && engine && !paused) clockEl.textContent = "🕒 " + clockText(Math.floor(elapsed())); }, 1000);
     render();
   },
 };

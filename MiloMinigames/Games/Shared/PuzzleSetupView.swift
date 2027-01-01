@@ -62,7 +62,7 @@ struct PuzzleSetupView: View {
     }
 }
 
-/// "4:05" for a countdown.
+/// "4:05".
 func clockText(_ seconds: Double) -> String {
     let s = Int(seconds.rounded(.up))
     return "\(s / 60):" + String(format: "%02d", s % 60)

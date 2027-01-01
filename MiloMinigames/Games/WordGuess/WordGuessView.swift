@@ -5,9 +5,9 @@ struct WordGuessView: View {
     typealias Mark = Engine.Mark
 
     @State private var game = WordGuessGame()
+    @AppStorage("wordGuess.length") private var length = 5
     @State private var isPaused = false
-    @State private var confirmAbandon = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var showsResult = false
 
     static let tint = Color(red: 0.36, green: 0.64, blue: 0.36)
 
@@ -27,50 +27,41 @@ struct WordGuessView: View {
         }
     }
 
-    static let rules = "Find the hidden word in 6 tries. Each guess must be a real word. Green letters are in the right spot, yellow letters are in the word but in another spot, and gray letters aren't in the word. Easy words have 4 letters, Medium 5 and Hard 6."
+    static let rules = """
+        Find the hidden word in 6 tries. Each guess must be a real word, and its letters are marked:
+
+        • Green square: the right letter in the right spot.
+        • Yellow circle: in the word, but in another spot.
+        • Crossed out in gray: not in the word.
+
+        Pick 4, 5 or 6 letters. Each length counts its own wins in a row.
+        """
 
     var body: some View {
         Group {
             if let engine = game.engine {
                 playing(engine)
             } else {
-                PuzzleSetupView(
-                    gameID: WordGuessGame.gameID,
-                    rules: Self.rules + "\n\n" + statsLine,
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.length) letters · Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Word Guess")
-        .navigationBarTitleDisplayMode(.inline)
-        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isOver } ?? false, tint: .green,
-                   summary: game.engine.map { "Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" } ?? "", rules: Self.rules, onRestart: { if let d = game.engine?.difficulty { game.newGame(d) } }, restartLosesRun: true)
-        .toolbar {
-            if game.engine != nil {
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation {
-                        confirmAbandon = true
-                    } else {
-                        game.abandon()
+                let stats = game.stats(length)
+                RunStartView(gameID: WordGuessGame.gameID, title: "Word Guess", tint: Self.tint, rules: Self.rules, best: 0,
+                             saved: game.pendingSave.map { "\($0.length) letters · Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" },
+                             onResume: game.resumeSave, onPlay: { game.newGame(length) }) {
+                    OptionCard(title: "Letters", note: stats.played == 0 ? "No \(length)-letter words played yet."
+                               : "\(stats.won) of \(stats.played) won · Win Run \(stats.winRun) · Longest \(stats.longestWinRun)") {
+                        ToyPicker(options: Engine.lengths.map { ($0, "\($0)") }, selection: $length, tint: Self.tint)
                     }
                 }
             }
         }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { PaperBackdrop().ignoresSafeArea() }
+        .navigationTitle("Word Guess")
+        .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isOver } ?? false, tint: Self.tint,
+                   summary: game.engine.map { "Guess \($0.guesses.count + 1) of \(Engine.maxGuesses)" } ?? "", rules: Self.rules,
+                   onRestart: { if let n = game.engine?.length { game.newGame(n) } }, restartLosesRun: game.engine?.hasStarted ?? false)
         .onAppear { game.loadSave() }
         .onDisappear { game.persist() }
-    }
-
-    private var statsLine: String {
-        "Win Run — " + PuzzleDifficulty.allCases.map { d in
-            let s = game.stats(d)
-            return "\(d.title) \(s.winRun) (best \(s.longestWinRun))"
-        }.joined(separator: " · ")
     }
 
     private func playing(_ engine: Engine) -> some View {
@@ -82,28 +73,29 @@ struct WordGuessView: View {
                 .disabled(engine.isOver)
         }
         .padding()
+        .accessibilityHidden(showsResult)
         .overlay(alignment: .top) {
             if let message = game.message {
                 Text(message)
-                    .font(.headline)
-                    .foregroundStyle(.background)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.primary, in: RoundedRectangle(cornerRadius: 10))
+                    .font(.ink(20))
+                    .foregroundStyle(Color.paper)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .background(Color.print, in: RoundedRectangle(cornerRadius: 10))
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .move(edge: .top)))
-                    .accessibilityAddTraits(.isStaticText)
             }
         }
         .animation(.easeOut(duration: 0.2), value: game.message)
         .sensoryFeedback(.error, trigger: game.shakes)
         .sensoryFeedback(.success, trigger: engine.isWon) { _, won in won }
-        .overlay {
-            if engine.isOver, let stats = game.finalStats {
-                endCard(engine, stats)
-                    .transition(.scale.combined(with: .opacity))
-            }
+        .overlay { if showsResult, engine.isOver, let stats = game.finalStats { endCard(engine, stats) } }
+        .task(id: engine.isOver) {
+            showsResult = false
+            guard engine.isOver else { return }
+            // The last row turns over first.
+            try? await Task.sleep(for: .seconds(0.9 + 0.15 * Double(engine.length)))
+            if !Task.isCancelled { withAnimation { showsResult = true } }
         }
-        .animation(.spring(duration: 0.4).delay(engine.isOver ? 0.9 : 0), value: engine.isOver)
     }
 
     // MARK: - Board
@@ -123,7 +115,7 @@ struct WordGuessView: View {
                                 ? Array(engine.guesses[r])[c]
                                 : isCurrent && c < engine.current.count ? Array(engine.current)[c] : nil
                             TileView(letter: letter, mark: r < marks.count ? marks[r][c] : nil,
-                                     side: side, revealDelay: Double(c) * 0.15)
+                                     side: side, column: c)
                         }
                     }
                     .modifier(RowShake(amount: CGFloat(game.shakes), active: isCurrent))
@@ -150,46 +142,84 @@ struct WordGuessView: View {
     // MARK: - End
 
     private func endCard(_ engine: Engine, _ stats: WordGuessStats) -> some View {
-        VStack(spacing: 14) {
-            Text(engine.isWon ? "You got it!" : "Out of tries").font(.largeTitle.bold())
-            if engine.isWon {
-                Text(engine.guesses.count == 1 ? "In 1 try" : "In \(engine.guesses.count) tries")
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 4) {
-                    Text("The word was").foregroundStyle(.secondary)
-                    Text(engine.answer.uppercased())
-                        .font(.system(size: 34, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Self.tint)
-                }
-            }
-            HStack(spacing: 18) {
+        ToyCard {
+            Text(engine.isWon ? "You Got It!" : "Out of Tries").font(.system(.largeTitle, design: .rounded, weight: .heavy)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(engine.isWon ? "In \(plural(engine.guesses.count, "try", "tries"))" : "The word was").foregroundStyle(.secondary)
+            if !engine.isWon { Text(engine.answer.uppercased()).font(.ink(34)).foregroundStyle(Self.tint) }
+            HStack(spacing: 14) {
                 statBox("Played", "\(stats.played)")
                 statBox("Win %", "\(stats.winPercent)")
                 statBox("Win Run", "\(stats.winRun)")
                 statBox("Longest", "\(stats.longestWinRun)")
             }
-            .padding(.vertical, 4)
-            Text(engine.difficulty.title + " · \(engine.length) letters").font(.caption).foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
-                .tint(Self.tint)
-                .font(.headline)
-            Button("Back to Library") { dismiss() }
+            TriesChart(stats: stats, latest: engine.isWon ? engine.guesses.count : nil).padding(.vertical, 4)
+            Button { game.newGame(engine.length) } label: { Label("New Word", systemImage: "plus") }.buttonStyle(ToyButtonStyle(tint: Self.tint))
+            Button(action: game.showStart) { Label("Done", systemImage: "house.fill") }.buttonStyle(ToyButtonStyle(kind: .plain))
         }
-        .padding(28)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
-        .padding()
-        .accessibilityElement(children: .contain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.black.opacity(0.35).ignoresSafeArea() }
+        .transition(.opacity)
+        .onAppear { (engine.isWon ? Sound.win : .lose).play() }
     }
 
     private func statBox(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.title2.bold().monospacedDigit())
+        VStack(spacing: 0) {
+            Text(value).font(.system(.title2, design: .rounded, weight: .heavy).monospacedDigit())
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// How many words were found in 1, 2, 3… tries.
+private struct TriesChart: View {
+    let stats: WordGuessStats
+    /// The game just won.
+    let latest: Int?
+
+    var body: some View {
+        let most = max(1, (1...WordGuessEngine.maxGuesses).map(stats.wins).max() ?? 1)
+        VStack(spacing: 3) {
+            ForEach(1...WordGuessEngine.maxGuesses, id: \.self) { n in
+                let wins = stats.wins(in: n)
+                HStack(spacing: 6) {
+                    Text("\(n)").frame(width: 12)
+                    GeometryReader { geo in
+                        Text("\(wins)")
+                            .padding(.horizontal, 6)
+                            .frame(width: max(22, geo.size.width * CGFloat(wins) / CGFloat(most)), height: geo.size.height, alignment: .trailing)
+                            .foregroundStyle(n == latest ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                            .background(n == latest ? AnyShapeStyle(WordGuessView.tint) : AnyShapeStyle(.primary.opacity(0.12)), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }
+                .frame(height: 18)
+                .accessibilityElement()
+                .accessibilityLabel("\(plural(wins, "win")) in \(plural(n, "try", "tries"))")
+            }
+        }
+        .font(.caption.bold().monospacedDigit())
+    }
+}
+
+/// How a marked letter is filled in. Each mark has its own shape as well as
+/// its own color.
+private struct MarkShape: View {
+    let mark: WordGuessEngine.Mark
+
+    var body: some View {
+        let color = WordGuessView.color(mark)
+        GeometryReader { geo in
+            let s = geo.size
+            switch mark {
+            case .correct: RoundedRectangle(cornerRadius: 7).fill(color.gradient)
+            case .present: RoundedRectangle(cornerRadius: min(s.width, s.height) / 2).fill(color.gradient)
+            case .absent:
+                RoundedRectangle(cornerRadius: 7).fill(color.opacity(0.35))
+                Path.ink(from: CGPoint(x: s.width * 0.14, y: s.height * 0.82), to: CGPoint(x: s.width * 0.86, y: s.height * 0.18), seed: 4)
+                    .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+        }
     }
 }
 
@@ -198,24 +228,28 @@ private struct TileView: View {
     let letter: Character?
     let mark: WordGuessEngine.Mark?
     let side: CGFloat
-    let revealDelay: Double
+    let column: Int
     @State private var shown: WordGuessEngine.Mark?
     @State private var angle = 0.0
 
     var body: some View {
-        let color = shown.map(WordGuessView.color)
         ZStack {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(color ?? .clear)
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(color ?? (letter == nil ? Color.secondary.opacity(0.3) : .secondary), lineWidth: 2)
+            if let shown {
+                MarkShape(mark: shown)
+            } else {
+                RoundedRectangle(cornerRadius: 7).fill(Color.paper)
+                RoundedRectangle(cornerRadius: 7).strokeBorder(Color.print.opacity(letter == nil ? 0.25 : 0.8), lineWidth: 2)
+            }
             if let letter {
                 Text(letter.uppercased())
-                    .font(.system(size: side * 0.55, weight: .bold, design: .rounded))
-                    .foregroundStyle(color == nil ? Color.primary : .white)
+                    .font(.ink(side * 0.6))
+                    .foregroundStyle(shown == nil ? Color.ink : shown == .absent ? .print.opacity(0.75) : .white)
+                    .fixedSize()
+                    .transition(.scale(scale: 1.6).combined(with: .opacity))
             }
         }
         .frame(width: side, height: side)
+        .animation(.spring(duration: 0.18), value: letter)
         .rotation3DEffect(.degrees(angle), axis: (1, 0, 0))
         .onAppear { shown = mark }
         .onChange(of: mark) { _, m in
@@ -224,10 +258,11 @@ private struct TileView: View {
                 return
             }
             Task {
-                try? await Task.sleep(for: .seconds(revealDelay))
+                try? await Task.sleep(for: .seconds(Double(column) * 0.15))
                 withAnimation(.easeIn(duration: 0.15)) { angle = 90 }
                 try? await Task.sleep(for: .seconds(0.15))
                 shown = m
+                if m != .absent { Sound.pop(m == .correct ? column + 2 : 1).play() }
                 withAnimation(.easeOut(duration: 0.15)) { angle = 0 }
             }
         }
@@ -287,11 +322,11 @@ private struct KeyboardView: View {
         let mark = marks[ch]
         return Button { onLetter(ch) } label: {
             Text(ch.uppercased())
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                .frame(width: width, height: 56)
-                .foregroundStyle(mark == nil ? Color.primary : .white)
-                .background(mark.map(WordGuessView.color) ?? Color.secondary.opacity(0.22),
-                            in: RoundedRectangle(cornerRadius: 6))
+                .font(.system(size: 21, weight: .bold, design: .rounded))
+                .frame(width: width, height: 54)
+                .foregroundStyle(mark == nil ? Color.print : mark == .absent ? .print.opacity(0.5) : .white)
+                .background { if let mark { MarkShape(mark: mark) } else { KeyCap() } }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(ch.uppercased() + (mark.map { ", " + WordGuessView.spoken($0) } ?? ""))
@@ -300,16 +335,25 @@ private struct KeyboardView: View {
     private func wideKey(_ label: some View, width: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             label
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: width, height: 56)
-                .foregroundStyle(.primary)
-                .background(Color.secondary.opacity(0.32), in: RoundedRectangle(cornerRadius: 6))
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .frame(width: width, height: 54)
+                .foregroundStyle(Color.print)
+                .background { KeyCap() }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private func wideKey(_ title: String, width: CGFloat, action: @escaping () -> Void) -> some View {
         wideKey(Text(title), width: width, action: action)
+    }
+}
+
+private struct KeyCap: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7).fill(Color.paper)
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.print.opacity(0.35), lineWidth: 1.5) }
+            .shadow(color: .black.opacity(0.18), radius: 0, y: 2)
     }
 }
 

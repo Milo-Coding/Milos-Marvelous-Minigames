@@ -4,7 +4,8 @@
 // square first, top to bottom, left to right. A move is a whole turn:
 // {from (null while placing), to, remove (when it forms a Mill)}.
 import { h, clear, dialog, haptic } from "../core/ui.js";
-import { twoPlayerGame } from "../core/twoplayer.js";
+import { groove, stone, woodSlab } from "../core/themes.js";
+import { LOOKS, twoPlayerGame } from "../core/twoplayer.js";
 import { rpick, rnext } from "../core/rng.js";
 
 const PIECES = 9;
@@ -175,28 +176,24 @@ export const engine = {
   create: () => ({ points: Array(24).fill(null), inHand: [PIECES, PIECES], currentPlayer: 0, lastMove: null, winner: null, quietMoves: 0, moveCount: 0, drawOffer: null }),
   apply, currentPlayer: (s) => s.currentPlayer, isFinished, winner: (s) => s.winner,
   hasStarted: (s) => s.moveCount > 0, isAwaitingDecision: isDrawOffered, ai,
+  moveSound: (_, s) => (s.lastMove?.remove == null ? "bump" : "pop4"),
 };
-
-function piece(color, size) {
-  return h("span", {
-    style: {
-      display: "block", width: size, height: size, borderRadius: "50%",
-      background: `radial-gradient(circle at 35% 30%, color-mix(in srgb, ${color} 65%, white), ${color} 65%)`,
-      boxShadow: "inset 0 0 0 3px " + color + ", inset 0 0 0 5px rgba(255,255,255,.7), 0 1px 3px rgba(0,0,0,.3)",
-    },
-  });
-}
 
 export default {
   mount(ctx) {
     let selected = null, pending = null, seenMove = -1, offerShown = false;
     twoPlayerGame(ctx, {
       id: "mills",
-      title: "Mills",
-      rules: "Place your 9 pieces, then move them along the lines. Three in a line is a mill: remove one of the other side's pieces (pieces in a mill are safe while others aren't). Down to 3 pieces, you can fly anywhere. A side left with 2 pieces, or with no move, loses. When both sides are down to 3, you're offered a draw; turn it down and it's a fight to the finish. 50 moves each without a removal is also a draw.",
+      look: LOOKS.wood,
+      rules: `Place your 9 pieces, then slide them along the lines. A side left with 2 pieces, or with no move, loses.
+
+• Three in a line is a mill. It removes one of the other side's pieces. Pieces in a mill are safe while others aren't.
+• Down to 3 pieces, yours can fly to any empty point.
+• When both sides are down to 3, you're offered a draw. Turn it down and it's a fight to the finish.
+• 50 moves each without a removal is also a draw.`,
       engine,
       progress: (e) => `${onBoard(e, 0) + e.inHand[0]}–${onBoard(e, 1) + e.inHand[1]} pieces`,
-      marker: (seat, color) => piece(color, "100%"),
+      marker: (seat, player) => stone(player),
       renderBoard(board, session, e) {
         if (e.moveCount !== seenMove) { selected = null; pending = null; seenMove = e.moveCount; }
         const seat = e.currentPlayer;
@@ -242,33 +239,29 @@ export default {
         };
         const side = Math.min(window.innerWidth - 32, 500, window.innerHeight - 330);
         const step = side / 7;
-        let lines = "";
-        for (const l of MILLS) {
-          const a = COORDS[l[0]], b = COORDS[l[2]];
-          lines += `<line x1="${(a[0] + 0.5) * step}" y1="${(a[1] + 0.5) * step}" x2="${(b[0] + 0.5) * step}" y2="${(b[1] + 0.5) * step}"/>`;
-        }
-        const wrap = h("div", { style: { position: "relative", width: side + "px", height: side + "px" } },
-          h("div", { style: { position: "absolute", inset: 0 }, html: `<svg width="${side}" height="${side}"><g stroke="rgba(128,128,128,.6)" stroke-width="3">${lines}</g></svg>` }));
+        const at = (p) => COORDS[p].map((v) => (v + 0.5) * step).join(" ");
+        const wrap = woodSlab(side, side, h("div", { style: { position: "absolute", inset: 0 }, html: `<svg width="${side}" height="${side}">${groove(MILLS.map((l) => `M${at(l[0])}L${at(l[2])}`).join(""), 5)}</svg>` }));
         for (let p = 0; p < 24; p++) {
           const owner = occupant(p);
           const isTarget = targets.has(p);
           const isLast = e.lastMove?.to === p;
           const inner = h("div", { style: { position: "relative", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" } },
-            h("span", { style: { position: "absolute", width: step * 0.18 + "px", height: step * 0.18 + "px", borderRadius: "50%", background: "var(--text)" } }));
+            h("span", { style: { position: "absolute", width: step * 0.24 + "px", height: step * 0.24 + "px", borderRadius: "50%", background: "#331a0a" } }));
           if (owner != null) {
-            const pc = piece(session.colorOfSeat(owner), step * 0.72 + "px");
+            const pc = stone(session.playerOfSeat(owner), step * 0.8 + "px");
             pc.style.position = "relative";
             pc.style.transition = "transform .2s";
-            if (selected === p) pc.style.transform = "scale(1.15)";
+            pc.style.filter = `drop-shadow(0 ${selected === p ? 6 : 2}px ${selected === p ? 5 : 2}px rgba(0,0,0,.4))`;
+            if (selected === p) pc.style.transform = "scale(1.18)";
             inner.append(pc);
             if (isTarget || isLast) {
               inner.append(h("span", { style: {
-                position: "absolute", width: step * 0.86 + "px", height: step * 0.86 + "px", borderRadius: "50%",
-                border: isTarget ? "3px solid var(--red)" : "2px solid rgba(128,128,128,.45)",
+                position: "absolute", boxSizing: "border-box", width: step * 0.96 + "px", height: step * 0.96 + "px", borderRadius: "50%",
+                border: isTarget ? "4px solid #ff3b30" : "2px solid rgba(255,255,255,.7)", boxShadow: isTarget ? "0 0 0 2px #fff" : "none",
               } }));
             }
           } else if (isTarget) {
-            inner.append(h("span", { style: { position: "relative", width: step * 0.42 + "px", height: step * 0.42 + "px", borderRadius: "50%", background: `color-mix(in srgb, ${session.colorOfSeat(seat)} 30%, transparent)` } }));
+            inner.append(h("span", { style: { position: "relative", width: step * 0.42 + "px", height: step * 0.42 + "px", borderRadius: "50%", background: "rgba(255,255,255,.35)", boxShadow: "inset 0 0 0 2px rgba(255,255,255,.8)" } }));
           }
           wrap.append(h("div", {
             role: "button",
@@ -278,14 +271,13 @@ export default {
           }, inner));
         }
         const hand = (s) => {
-          const color = session.colorOfSeat(s);
           const left = s === session.player1Seat;
-          return h("div", { style: { display: "flex", flexDirection: "column", alignItems: left ? "flex-start" : "flex-end", gap: "4px" } },
-            h("div", { style: { display: "flex", gap: "3px", height: "14px" } }, Array.from({ length: e.inHand[s] }, () => piece(color, "14px"))),
-            h("div.mono", { style: { fontSize: "12px", color: "var(--text2)" } }, `${e.inHand[s]} to place · ${onBoard(e, s)} on board`));
+          return h("div.plate", { style: { display: "flex", flexDirection: "column", alignItems: left ? "flex-start" : "flex-end", gap: "4px" } },
+            h("div", { style: { display: "flex", gap: "1px", height: "16px" } }, Array.from({ length: e.inHand[s] }, () => stone(session.playerOfSeat(s), "16px"))),
+            h("div.mono", { style: { fontSize: "12px", fontWeight: 600 } }, `${e.inHand[s]} to place · ${onBoard(e, s)} on board`));
         };
         clear(board).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "14px", alignItems: "center", width: "100%" } },
-          h("div", { style: { fontSize: "15px", fontWeight: 600, color: pending ? "var(--red)" : "var(--text2)", minHeight: "20px" } }, hint),
+          h("div.plate", { style: { fontSize: "15px", fontWeight: 600, visibility: hint === " " ? "hidden" : "", ...(pending && { background: "#e0342b", color: "#fff" }) } }, hint),
           wrap,
           h("div", { style: { display: "flex", justifyContent: "space-between", width: "100%" } }, hand(session.player1Seat), hand(1 - session.player1Seat))));
 

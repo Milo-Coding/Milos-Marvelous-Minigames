@@ -229,11 +229,17 @@ button { font: inherit; color: inherit; }
 .tp { display: flex; flex-direction: column; gap: 16px; align-items: stretch; transition: transform .4s ease-in-out; }
 .tp .chips { display: flex; gap: 12px; }
 .chip {
-  flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; border-radius: 12px;
-  font-weight: 600; border: 2px solid transparent; transition: .2s;
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px; border-radius: 14px; min-height: 26px;
+  font: 700 17px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; border: 3px solid transparent; transition: .2s;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
 }
-.chip .marker { width: 22px; height: 22px; display: flex; }
-.tp .status { text-align: center; font-weight: 600; min-height: 22px; }
+.chip.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 24%, var(--card)); }
+.chip .marker { width: 24px; height: 24px; display: flex; flex: none; }
+.chip b { font-size: 24px; }
+.tphead { display: flex; flex-direction: column; gap: 14px; transition: transform .4s; }
+.tp .status, .plate { padding: 5px 16px; border-radius: 99px; background: color-mix(in srgb, var(--card) 78%, transparent); }
+.tp .status { align-self: center; font: 700 17px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+.plate { border-radius: 14px; }
 .flipped { transform: rotate(180deg); }
 
 /* Generic game helpers */
@@ -265,11 +271,16 @@ body.darkscene .topbar * { color: #fff; }
 /* Run games: the start screen, the numbers above a board, and the result */
 .runstart { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 460px; margin: 0 auto; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; min-height: calc(100dvh - 100px); }
 .runstart img { width: 100%; height: auto; max-height: 42vh; object-fit: cover; border-radius: 24px; border: 3px solid rgba(255,255,255,.35); box-shadow: 0 6px 12px rgba(0,0,0,.3); }
+.runstart img.low { aspect-ratio: 2.4; }
 .bestbadge { color: #fff; font-weight: 800; font-size: 20px; padding: 6px 18px; border-radius: 99px; background: linear-gradient(#ffc233, #e68014); text-shadow: 0 1px rgba(0,0,0,.3); }
 .toycard .bestbadge { font-size: 17px; }
 .runfoot { align-self: stretch; margin-top: auto; display: flex; flex-direction: column; gap: 8px; position: sticky; bottom: calc(var(--safe-bottom) + 8px); }
 .optioncard { align-self: stretch; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: color-mix(in srgb, var(--card) 78%, transparent); }
 .optioncard > small { color: var(--text2); }
+.choices { display: flex; gap: 8px; }
+.choices .toy { padding: 8px; }
+.choices.tight { gap: 6px; }
+.choices.tight .toy { font-size: 15px; padding: 8px 2px; }
 .round { width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: var(--fill2); font-size: 22px; font-weight: 700; cursor: pointer; }
 .runheader { align-self: stretch; display: flex; align-items: flex-end; gap: 14px; font: 700 19px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
 .runheader .score { flex: 1; font-size: 34px; font-weight: 800; line-height: 1; }
@@ -286,3 +297,53 @@ button.wellbox { cursor: pointer; }
 .over { filter: saturate(.25); transition: filter .6s; }
 .streak { font: 800 17px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; padding: 6px 16px; border-radius: 99px; background: var(--fill); color: var(--text2); transition: transform .3s cubic-bezier(.3,1.6,.6,1); }
 .streak.on { color: #fff; background: linear-gradient(#ffab33, #f58300); }
+
+/* Paper: the notebook of the pencil-and-paper games */
+:root {
+  --paper: light-dark(#fcf7e8, #212633); --print: light-dark(#2b2933, #e8e6db); --ink: light-dark(#2140ad, #9ebdff);
+  --redink: light-dark(#c72129, #ff807a); --highlighter: light-dark(#ffe04d, #8f7314);
+}
+.paperscene {
+  position: absolute; inset: 0; --line: light-dark(rgba(0,122,255,.13), rgba(255,255,255,.055));
+  background: linear-gradient(90deg, transparent 32px, light-dark(rgba(255,59,48,.3), rgba(255,69,58,.24)) 32px 33.5px, transparent 33.5px),
+    repeating-linear-gradient(transparent 0 21px, var(--line) 21px 22px), repeating-linear-gradient(90deg, transparent 0 21px, var(--line) 21px 22px), var(--paper);
+}
+.paperscene i { position: absolute; left: 7px; width: 15px; height: 15px; border-radius: 50%; background: light-dark(rgba(0,0,0,.14), rgba(0,0,0,.45)); }
+.open { fill: none; stroke: color-mix(in srgb, var(--print) 28%, transparent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 6; }
+.strike { stroke-dasharray: 1 1; animation: strike .5s ease-out; }
+.strike.quick { animation-duration: .22s; }
+@keyframes strike { from { stroke-dashoffset: 1; } }
+.digit {
+  flex: 1; min-width: 0; height: 56px; padding: 0; border-radius: 10px; border: 2px solid color-mix(in srgb, var(--print) 35%, transparent); cursor: pointer;
+  background: var(--paper); color: var(--ink); font: 700 25px/1 Noteworthy, "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive;
+}
+.digit small { display: block; font: 600 11px ui-rounded, system-ui; color: var(--text2); }
+.digit.notes { border-style: dashed; font-size: 20px; }
+.digit:disabled { opacity: .25; }
+.tile, .key {
+  position: relative; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; text-transform: uppercase;
+  border: 2px solid color-mix(in srgb, var(--print) 28%, transparent); border-radius: 7px; background: var(--paper); color: var(--ink); font-weight: 700;
+}
+.tile.typed { border-color: color-mix(in srgb, var(--print) 65%, transparent); }
+.key { border-radius: 8px; color: var(--print); font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; cursor: pointer; }
+.key:active { transform: scale(.94); }
+.correct, .present { border-color: transparent; color: #fff; text-shadow: 0 1px rgba(0,0,0,.3); }
+.correct { background: linear-gradient(#85bf85, #5ca35c); }
+.present { background: linear-gradient(#e6c765, #d1a62c); border-radius: 50%; }
+.key.present { border-radius: 99px; }
+.absent { border-color: transparent; background: color-mix(in srgb, var(--print) 18%, var(--paper)); color: color-mix(in srgb, var(--print) 60%, transparent); }
+.absent::after { content: ""; position: absolute; inset: 12%; background: linear-gradient(to top left, transparent calc(50% - 1.2px), color-mix(in srgb, var(--print) 50%, transparent) calc(50% - 1.2px) calc(50% + 1.2px), transparent calc(50% + 1.2px)); }
+.tries { align-self: stretch; display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; font: 600 13px ui-rounded, system-ui; }
+.tries div { display: flex; gap: 8px; align-items: center; }
+.tries span { flex: 1; }
+.tries i { display: block; box-sizing: border-box; padding: 1px 7px; border-radius: 5px; text-align: right; font-style: normal; color: #fff; background: #7a7a7a; }
+.tries i.on { background: #5ca35c; }
+
+/* Wood: the table and stones of the board games */
+.slab { position: relative; border-radius: 20px; box-shadow: 0 7px 0 #6b3f20, 0 13px 14px rgba(0,0,0,.38); }
+.slabface { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; background: linear-gradient(135deg, #bd8254, #a56835); box-shadow: inset 0 0 0 2px rgba(255,255,255,.22); }
+.stone { display: block; flex: none; border-radius: 50%; }
+.stone svg { display: block; }
+.stone.p0 { --s: var(--p1); } .stone.p1 { --s: var(--p2); }
+.stone { background: linear-gradient(color-mix(in srgb, var(--s), white 25%), var(--s) 50%, color-mix(in srgb, var(--s), black 15%)); box-shadow: inset 0 -0.15em 0 rgba(0,0,0,.35); }
+@media (prefers-reduced-motion: reduce) { .strike { animation: none; } }

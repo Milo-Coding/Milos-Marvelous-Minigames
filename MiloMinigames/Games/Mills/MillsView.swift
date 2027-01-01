@@ -6,26 +6,23 @@ struct MillsView: View {
     var body: some View {
         TwoPlayerGameView(
             title: "Mills",
-            rules: "Place your 9 pieces, then move them along the lines. Three in a line is a mill: remove one of the other side's pieces (pieces in a mill are safe while others aren't). Down to 3 pieces, you can fly anywhere. A side left with 2 pieces, or with no move, loses. When both sides are down to 3, you're offered a draw; turn it down and it's a fight to the finish. 50 moves each without a removal is also a draw.",
+            rules: """
+                Place your 9 pieces, then slide them along the lines. A side left with 2 pieces, or with no move, loses.
+
+                • Three in a line is a mill. It removes one of the other side's pieces. Pieces in a mill are safe while others aren't.
+                • Down to 3 pieces, yours can fly to any empty point.
+                • When both sides are down to 3, you're offered a draw. Turn it down and it's a fight to the finish.
+                • 50 moves each without a removal is also a draw.
+                """,
+            look: .wood,
             session: TwoPlayerSession<MillsEngine>(gameID: Self.gameID) { engine, level, seed in
                 MillsAI.move(in: engine, level: level, seed: seed)
             },
             makeEngine: { MillsEngine() },
             progress: { e in "\(e.onBoard(0) + e.inHand[0])–\(e.onBoard(1) + e.inHand[1]) pieces" },
-            marker: { _, color in MillsPiece(color: color) },
+            marker: { _, player in StonePiece(player: player) },
             board: { session, engine in MillsBoardView(session: session, engine: engine) }
         )
-    }
-}
-
-struct MillsPiece: View {
-    let color: Color
-
-    var body: some View {
-        Circle()
-            .fill(color.gradient)
-            .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2).padding(3))
-            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
     }
 }
 
@@ -48,12 +45,16 @@ struct MillsBoardView: View {
         VStack(spacing: 14) {
             Text(hint)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(pending != nil ? .red : .secondary)
+                .foregroundStyle(pending != nil ? .white : .primary)
+                .padding(.horizontal, 14).padding(.vertical, 5)
+                .background(pending != nil ? AnyShapeStyle(.red) : AnyShapeStyle(.regularMaterial), in: Capsule())
+                .opacity(hint == " " ? 0 : 1)
                 .animation(.default, value: hint)
             GeometryReader { geo in
                 let side = min(geo.size.width, geo.size.height)
                 let step = side / 7
                 ZStack(alignment: .topLeading) {
+                    WoodSlab()
                     lines(step: step)
                     ForEach(0..<24, id: \.self) { p in
                         point(p, step: step)
@@ -138,18 +139,19 @@ struct MillsBoardView: View {
         let isTarget = targets.contains(p)
         let isLast = engine.lastMove?.to == p
         return ZStack {
-            Circle().fill(.primary).frame(width: step * 0.18)
+            Circle().fill(Color(red: 0.2, green: 0.1, blue: 0.04)).frame(width: step * 0.24)
             if let owner {
-                MillsPiece(color: PlayerColors.of(player: session.player(ofSeat: owner)))
-                    .frame(width: step * 0.72)
-                    .scaleEffect(selected == p ? 1.15 : 1)
+                StonePiece(player: session.player(ofSeat: owner))
+                    .frame(width: step * 0.8)
+                    .scaleEffect(selected == p ? 1.18 : 1)
+                    .shadow(color: .black.opacity(selected == p ? 0.5 : 0.3), radius: selected == p ? 7 : 2, y: selected == p ? 6 : 2)
                     .overlay {
-                        if isTarget { Circle().strokeBorder(.red, lineWidth: 3).frame(width: step * 0.86) }
-                        else if isLast { Circle().strokeBorder(.primary.opacity(0.35), lineWidth: 2).frame(width: step * 0.86) }
+                        if isTarget { Circle().strokeBorder(.white, lineWidth: 7).overlay { Circle().strokeBorder(.red, lineWidth: 4).padding(1.5) }.frame(width: step * 0.98) }
+                        else if isLast { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2).frame(width: step * 0.92) }
                     }
                     .transition(.scale.combined(with: .opacity))
             } else if isTarget {
-                Circle().fill(PlayerColors.of(player: session.player(ofSeat: seat)).opacity(0.3)).frame(width: step * 0.42)
+                Circle().fill(.white.opacity(0.35)).overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 2) }.frame(width: step * 0.44)
             }
         }
         .frame(width: step, height: step)
@@ -168,29 +170,30 @@ struct MillsBoardView: View {
     }
 
     private func lines(step: CGFloat) -> some View {
-        Path { path in
+        Canvas { ctx, _ in
+            var path = Path()
             for line in E.mills {
                 let a = E.coordinates[line[0]], b = E.coordinates[line[2]]
                 path.move(to: CGPoint(x: (CGFloat(a.x) + 0.5) * step, y: (CGFloat(a.y) + 0.5) * step))
                 path.addLine(to: CGPoint(x: (CGFloat(b.x) + 0.5) * step, y: (CGFloat(b.y) + 0.5) * step))
             }
+            ctx.groove(path, width: 5)
         }
-        .stroke(.secondary.opacity(0.6), lineWidth: 3)
         .allowsHitTesting(false)
     }
 
     /// Pieces still to place, and pieces on the board, for one seat.
     private func hand(seat s: Int) -> some View {
-        let color = PlayerColors.of(player: session.player(ofSeat: s))
-        return VStack(alignment: s == session.player1Seat ? .leading : .trailing, spacing: 4) {
-            HStack(spacing: 3) {
-                ForEach(0..<engine.inHand[s], id: \.self) { _ in MillsPiece(color: color).frame(width: 14, height: 14) }
+        VStack(alignment: s == session.player1Seat ? .leading : .trailing, spacing: 4) {
+            HStack(spacing: 1) {
+                ForEach(0..<engine.inHand[s], id: \.self) { _ in StonePiece(player: session.player(ofSeat: s)).frame(width: 16, height: 16) }
             }
-            .frame(height: 14)
+            .frame(height: 16)
             Text("\(engine.inHand[s]) to place · \(engine.onBoard(s)) on board")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.semibold).monospacedDigit())
         }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .combine)
     }
 }

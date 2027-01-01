@@ -34,10 +34,10 @@ struct WordGuessTests {
         #expect(Engine.marks("level", answer: "apple") == Self.marks("yy..."))
     }
 
-    @Test func difficultySetsTheWordLength() {
-        #expect(Engine(difficulty: .easy, seed: 3, words: Self.words).answer == "bake")
-        #expect(Engine(difficulty: .medium, seed: 3, words: Self.words).answer.count == 5)
-        #expect(Engine(difficulty: .hard, seed: 3, words: Self.words).answer == "silver")
+    @Test func theWordHasTheChosenLength() {
+        #expect(Engine(length: 4, seed: 3, words: Self.words).answer == "bake")
+        #expect(Engine(length: 5, seed: 3, words: Self.words).answer.count == 5)
+        #expect(Engine(length: 6, seed: 3, words: Self.words).answer == "silver")
     }
 
     @Test func onlyWholeRealWordsAreAccepted() {
@@ -88,19 +88,21 @@ struct WordGuessTests {
 
     @Test func statsTrackWinRuns() {
         var s = WordGuessStats()
-        s.record(won: true); s.record(won: true); s.record(won: false); s.record(won: true)
+        s.record(wonIn: 3); s.record(wonIn: 4); s.record(wonIn: nil); s.record(wonIn: 3)
         #expect(s.played == 4 && s.won == 3 && s.winPercent == 75)
         #expect(s.winRun == 1 && s.longestWinRun == 2)
+        #expect(s.wins(in: 3) == 2 && s.wins(in: 4) == 1 && s.wins(in: 1) == 0)
     }
 
-    @Test func statsAreKeptPerDifficulty() throws {
+    @Test func statsAreKeptPerLengthAndOldOnesStillCount() throws {
         let defaults = try #require(UserDefaults(suiteName: "WordGuessTests.\(UUID())"))
         let store = WordGuessStatsStore(defaults: defaults)
-        store.record(won: true, .easy)
-        store.record(won: false, .hard)
-        #expect(store.stats(.easy).winRun == 1)
-        #expect(store.stats(.hard).played == 1 && store.stats(.hard).winRun == 0)
-        #expect(store.stats(.medium).played == 0)
+        defaults.set(Data(#"{"played":5,"won":4,"winRun":2,"longestWinRun":3}"#.utf8), forKey: "wordGuess.stats.easy")
+        store.record(wonIn: 2, 4)
+        store.record(wonIn: nil, 6)
+        #expect(store.stats(4).played == 6 && store.stats(4).winRun == 3 && store.stats(4).wins(in: 2) == 1)
+        #expect(store.stats(6).played == 1 && store.stats(6).winRun == 0)
+        #expect(store.stats(5).played == 0)
     }
 
     @Test func resumesMidGuess() throws {

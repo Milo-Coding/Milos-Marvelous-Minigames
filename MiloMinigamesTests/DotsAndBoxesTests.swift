@@ -78,8 +78,8 @@ struct DotsAndBoxesAITests {
         return (e, sides[3])
     }
 
-    @Test(arguments: [DotsAndBoxesAILevel.medium, .hard])
-    func takesFreeBox(level: DotsAndBoxesAILevel) throws {
+    @Test(arguments: [AILevel.medium, .hard])
+    func takesFreeBox(level: AILevel) throws {
         let (e, closing) = try boardWithFreeBox()
         for seed in 0..<10 {
             #expect(DotsAndBoxesAI(level: level, seed: UInt64(seed)).move(in: e) == closing)
@@ -96,8 +96,8 @@ struct DotsAndBoxesAITests {
         }
     }
 
-    @Test(arguments: [DotsAndBoxesAILevel.easy, .medium, .hard])
-    func alwaysPicksALegalMove(level: DotsAndBoxesAILevel) throws {
+    @Test(arguments: [AILevel.easy, .medium, .hard])
+    func alwaysPicksALegalMove(level: AILevel) throws {
         var e = Engine(rows: 3, cols: 3)
         var seed: UInt64 = 0
         while !e.isFinished {
@@ -109,8 +109,8 @@ struct DotsAndBoxesAITests {
     }
 
     /// The largest board has more lines than fit in one 64-bit mask.
-    @Test(arguments: [DotsAndBoxesAILevel.medium, .hard])
-    func playsFullGameOnLargestBoard(level: DotsAndBoxesAILevel) throws {
+    @Test(arguments: [AILevel.medium, .hard])
+    func playsFullGameOnLargestBoard(level: AILevel) throws {
         var e = Engine(rows: Engine.maxRows, cols: Engine.maxCols)
         #expect(e.lineCount > 64)
         var seed: UInt64 = 0
@@ -147,7 +147,7 @@ struct DotsAndBoxesAITests {
             var e = Engine(rows: 3, cols: 3)
             var n: UInt64 = 0
             while !e.isFinished {
-                let level: DotsAndBoxesAILevel = (e.currentPlayer == game % 2) ? .hard : .medium
+                let level: AILevel = (e.currentPlayer == game % 2) ? .hard : .medium
                 try e.draw(DotsAndBoxesAI(level: level, seed: UInt64(game) * 1000 + n).move(in: e))
                 n += 1
             }
@@ -159,80 +159,55 @@ struct DotsAndBoxesAITests {
 
 @MainActor
 struct DotsAndBoxesGameTests {
-    private func tempStore() -> SaveStore {
-        SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    private func makeStores() throws -> (SaveStore, RecordStore) {
+        (SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)),
+         RecordStore(defaults: try #require(UserDefaults(suiteName: UUID().uuidString))))
     }
 
-    @Test func computerReplies() async {
-        let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
-        game.newGame(rows: 3, cols: 3, opponent: .computer(.medium))
-        game.draw(0)
-        #expect(game.isComputerTurn)
-        #expect(!game.canHumanMove)
-        await game.waitForComputer()
-        #expect(game.engine?.currentPlayer == 0)
-        #expect(game.engine.map { $0.drawnBy.compactMap { $0 }.count } ?? 0 >= 2)
+    private func makeSession(_ stores: (SaveStore, RecordStore)) -> TwoPlayerSession<DotsAndBoxesEngine> {
+        TwoPlayerSession(gameID: "dotsAndBoxes", store: stores.0, records: stores.1, aiDelay: .zero) { DotsAndBoxesAI(level: $1, seed: $2).move(in: $0) }
     }
 
-    @Test func friendModeAlternatesHumans() {
-        let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
-        game.newGame(rows: 3, cols: 3, opponent: .friend)
-        game.draw(0)
-        #expect(!game.isComputerTurn)
-        #expect(game.canHumanMove)
-        #expect(game.engine?.currentPlayer == 1)
-        #expect(game.playerName(1) == "Player 2")
+    @Test func computerGoesAgainAfterClosingABox() async throws {
+        let session = makeSession(try makeStores())
+        session.newGame(DotsAndBoxesEngine(rows: 3, cols: 3), opponent: .computer(.medium))
+        session.play(0)
+        await session.waitForComputer()
+        #expect(session.canHumanMove)
+        #expect(session.engine.map { $0.drawnBy.compactMap { $0 }.count } ?? 0 >= 2)
     }
 
-    @Test func savesAndResumes() async {
-        let store = tempStore()
-        let game = DotsAndBoxesGame(store: store, aiDelay: .zero)
-        game.newGame(rows: 4, cols: 4, opponent: .computer(.hard))
-        #expect(!game.newGameNeedsConfirmation)
-        game.draw(5)
-        await game.waitForComputer()
-        let played = game.engine
-
-        let reopened = DotsAndBoxesGame(store: store, aiDelay: .zero)
-        reopened.loadSave()
-        #expect(reopened.pendingSave?.engine == played)
-        #expect(reopened.pendingSave?.opponent == .computer(.hard))
-        #expect(reopened.newGameNeedsConfirmation)
-        reopened.resumeSave()
-        #expect(reopened.engine == played)
-
-        reopened.abandon()
-        #expect(!store.hasSave(for: DotsAndBoxesGame.gameID))
-    }
-}
-
-@MainActor
-struct DotsAndBoxesFirstMoveTests {
-    private func tempStore() -> SaveStore {
-        SaveStore(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
-    }
-
-    @Test func computerDrawsFirstWhenYouGoSecond() async {
-        let game = DotsAndBoxesGame(store: tempStore(), aiDelay: .zero)
-        game.newGame(rows: 2, cols: 2, opponent: .computer(.easy), firstMove: .second)
-        #expect(game.player1Seat == 1)
-        #expect(game.playerName(0) == "Computer")
-        await game.waitForComputer()
-        #expect(game.engine?.drawnBy.contains(0) == true)
-        #expect(game.canHumanMove)
-    }
-
-    @Test func oldSavesWithoutFirstMoveStillLoad() throws {
-        let store = tempStore()
-        struct OldSave: Codable { var engine: DotsAndBoxesEngine; var opponent: DotsAndBoxesOpponent }
+    /// Saves from when Dots and Boxes had its own session, some with no seat.
+    @Test func oldSavesStillLoad() throws {
+        let stores = try makeStores()
+        struct OldSave: Codable { var engine: DotsAndBoxesEngine; var opponent: TwoPlayerOpponent }
         var engine = DotsAndBoxesEngine(rows: 2, cols: 2)
         try engine.draw(0)
-        store.save(OldSave(engine: engine, opponent: .friend), for: DotsAndBoxesGame.gameID)
-        let game = DotsAndBoxesGame(store: store, aiDelay: .zero)
-        game.loadSave()
-        game.resumeSave()
-        #expect(game.engine == engine)
-        #expect(game.player1Seat == 0)
-        #expect(game.firstMove == .first)
+        stores.0.save(OldSave(engine: engine, opponent: .computer(.hard)), for: "dotsAndBoxes")
+        let session = makeSession(stores)
+        session.loadSave()
+        session.resumeSave()
+        #expect(session.engine == engine && session.player1Seat == 0 && session.firstMove == .first)
+    }
+
+    @Test func aFinishedGameIsRecordedOnce() async throws {
+        let stores = try makeStores()
+        let session = makeSession(stores)
+        session.newGame(DotsAndBoxesEngine(rows: 1, cols: 1), opponent: .computer(.easy), firstMove: .second)
+        // Four lines on one box: the computer draws first, so you draw last.
+        for _ in 0..<2 {
+            await session.waitForComputer()
+            session.play(try #require(session.engine?.legalMoves().first))
+        }
+        #expect(session.engine?.isFinished == true)
+        session.persist()
+        #expect(session.record(.easy) == WinRecord(won: 1))
+        #expect(session.record(.hard).played == 0)
+
+        session.newGame(DotsAndBoxesEngine(rows: 1, cols: 1), opponent: .friend)
+        for line in 0..<4 { session.play(line) }
+        #expect(session.record(.easy).played == 1)
+        session.showStart()
+        #expect(session.engine == nil && session.pendingSave == nil)
     }
 }

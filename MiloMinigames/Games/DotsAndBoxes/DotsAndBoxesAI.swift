@@ -1,11 +1,5 @@
 import Foundation
 
-enum DotsAndBoxesAILevel: String, CaseIterable, Codable, Sendable, Identifiable {
-    case easy, medium, hard
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
 /// Computer opponent.
 /// - Easy: grabs a box about half the time, otherwise plays anywhere.
 /// - Medium: always grabs boxes, avoids handing over a box while it can, and
@@ -15,7 +9,7 @@ enum DotsAndBoxesAILevel: String, CaseIterable, Codable, Sendable, Identifiable 
 struct DotsAndBoxesAI: Player {
     typealias Engine = DotsAndBoxesEngine
 
-    let level: DotsAndBoxesAILevel
+    let level: AILevel
     let seed: UInt64
 
     /// Exact search kicks in once this few lines remain.
