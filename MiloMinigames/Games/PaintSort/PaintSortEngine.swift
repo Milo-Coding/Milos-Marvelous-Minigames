@@ -2,54 +2,67 @@ import Foundation
 
 /// Paint Sort: vials hold up to 4 layers of paint. Pour the run of one color
 /// on top of a vial onto a vial whose top is the same color, or into an empty
-/// one, as much as fits. Sort every color into its own vial.
-struct PaintSortEngine: Codable, Equatable, Sendable {
+/// one, as much as fits. Sort every color into its own vial. Some layers start
+/// hidden, and show once they reach the top.
+struct PaintSortEngine: LevelEngine, Equatable {
+    static let canLose = false
     static let capacity = 4
 
     struct Config: Equatable, Sendable {
         let colors: Int
         let emptyVials: Int
 
-        static func of(_ d: PuzzleDifficulty) -> Config {
-            switch d {
-            case .easy: Config(colors: 5, emptyVials: 2)
-            case .medium: Config(colors: 8, emptyVials: 2)
-            case .hard: Config(colors: 11, emptyVials: 2)
-            }
+        /// How many vials show only their top color.
+        let hiddenVials: Int
+
+        static func of(level: Int) -> Config {
+            let colors = LevelCurve.ramp(level, from: 3, to: 12)
+            // A Challenge hides every vial. Elsewhere hiding starts at level 16.
+            let hidden = LevelCurve.isChallenge(level) ? colors
+                : level < 16 ? 0 : Int((Double(colors) * (0.15 + 0.5 * LevelCurve.difficulty(level))).rounded())
+            return Config(colors: colors, emptyVials: 2, hiddenVials: hidden)
         }
     }
 
     enum PourError: Error, Equatable { case illegal }
 
-    let difficulty: PuzzleDifficulty
+    let level: Int
     /// Each vial's layers, bottom first.
     private(set) var vials: [[Int]]
+    /// How many of each vial's bottom layers are still hidden.
+    private(set) var hidden: [Int]
+    /// Pours made, those undone included.
     private(set) var moveCount = 0
+    /// A near-perfect number of pours, which the Stars are measured against.
+    let par: Int
     /// Earlier boards, newest last, for unlimited Undo.
     private var history: [[[Int]]] = []
     private let start: [[Int]]
+    private let startHidden: [Int]
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        self.difficulty = difficulty
-        var rng = SeededGenerator(seed: seed)
-        let c = Config.of(difficulty)
+    init(level: Int) {
+        var rng = SeededGenerator(seed: LevelCurve.seed(level, gameID: "paintSort"))
+        let c = Config.of(level: level)
         while true {
             let dealt = Self.deal(c, rng: &rng)
-            if Self.solution(for: dealt) != nil {
-                vials = dealt
-                start = dealt
-                return
-            }
+            guard let par = Self.shortest(dealt) else { continue }
+            let covered = Set((0..<c.colors).shuffled(using: &rng).prefix(c.hiddenVials))
+            self.init(level: level, vials: dealt, hidden: dealt.indices.map { covered.contains($0) ? Self.capacity - 1 : 0 }, par: par)
+            return
         }
     }
 
     /// A game on hand-made vials (for tests).
-    init(vials: [[Int]]) {
-        difficulty = .easy
+    init(level: Int = 1, vials: [[Int]], hidden: [Int]? = nil, par: Int = 1) {
+        self.level = level
         self.vials = vials
+        self.hidden = hidden ?? vials.map { _ in 0 }
+        self.par = par
         start = vials
+        startHidden = self.hidden
+        for i in vials.indices { reveal(i) }
     }
 
     /// Shuffles 4 layers of each color into full vials, plus empty ones,
@@ -68,7 +81,15 @@ struct PaintSortEngine: Codable, Equatable, Sendable {
 
     /// Every vial is empty or full of one color.
     var isWon: Bool { vials.allSatisfy(Self.isDone) }
-    var isFinished: Bool { isWon }
+    var isLost: Bool { false }
+    /// The most pours that still earn 3 and 2 Stars. Looking under hidden
+    /// layers takes extra pours, so those levels allow more.
+    var starLimits: (three: Int, two: Int) {
+        let extra = startHidden.count { $0 > 0 }
+        return (Int((Double(par) * 1.15).rounded(.up)) + extra, Int((Double(par) * 1.6).rounded(.up)) + extra * 2)
+    }
+    /// What finishing with this many pours would earn.
+    var stars: Int { moveCount <= starLimits.three ? 3 : moveCount <= starLimits.two ? 2 : 1 }
     var hasStarted: Bool { moveCount > 0 }
     /// Not won, and no pour is possible (Undo or Restart can still help).
     var isStuck: Bool { !isWon && !hasMove }
@@ -107,6 +128,7 @@ struct PaintSortEngine: Codable, Equatable, Sendable {
         history.append(vials)
         let moved = Self.apply(&vials, from: from, to: to)
         moveCount += 1
+        reveal(from)
         return moved
     }
 
@@ -119,61 +141,84 @@ struct PaintSortEngine: Codable, Equatable, Sendable {
         return moved
     }
 
+    /// Shows the top layer, and any under it of the same color. Hidden layers
+    /// never move, so what has been seen stays seen through an Undo.
+    private mutating func reveal(_ i: Int) {
+        guard let run = topRun(i), hidden[i] >= vials[i].count else {
+            hidden[i] = min(hidden[i], vials[i].count)
+            return
+        }
+        hidden[i] = vials[i].count - run.count
+    }
+
     mutating func undo() {
         guard canUndo else { return }
         vials = history.removeLast()
-        moveCount += 1
     }
 
-    /// The board this game was dealt.
-    mutating func restart() {
-        vials = start
-        history = []
-        moveCount = 0
-    }
+    /// The board as it was dealt.
+    func restarted() -> Self { PaintSortEngine(level: level, vials: start, hidden: startHidden, par: par) }
 
     // MARK: - Solvability
 
-    /// A list of pours that sorts `vials`, or nil if none was found within
-    /// the search budget.
-    static func solution(for vials: [[Int]], budget: Int = 200_000) -> [(Int, Int)]? {
-        var seen = Set<String>()
-        var nodes = 0
-        var path: [(Int, Int)] = []
-        func key(_ v: [[Int]]) -> String {
-            v.map { $0.map(String.init).joined(separator: ",") }.sorted().joined(separator: "|")
+    /// About the fewest pours that sort `vials`, or nil if no way was found.
+    /// A beam search: every step keeps the boards with the fewest runs of
+    /// color, since no pour can join more than two runs into one.
+    static func shortest(_ vials: [[Int]], width: Int = 80) -> Int? {
+        solution(for: vials, width: width)?.count
+    }
+
+    static func solution(for vials: [[Int]], width: Int = 80) -> [(Int, Int)]? {
+        struct Node { var vials: [UInt32]; var runs: Int; var path: [(Int, Int)] }
+        // A vial packed into a number: 4 bits a layer, top layer lowest, colors from 1.
+        func packed(_ v: [Int]) -> UInt32 { v.reduce(0) { $0 << 4 | UInt32($1 + 1) } }
+        func depth(_ v: UInt32) -> Int { (35 - v.leadingZeroBitCount) / 4 }
+        func run(_ v: UInt32) -> Int {
+            var n = 0, rest = v
+            while rest != 0, rest & 15 == v & 15 { n += 1; rest >>= 4 }
+            return n
         }
-        func search(_ v: [[Int]]) -> Bool {
-            if v.allSatisfy(isDone) { return true }
-            nodes += 1
-            guard nodes < budget, seen.insert(key(v)).inserted else { return false }
-            var moves: [(Int, Int, Int)] = []
-            for f in v.indices where !v[f].isEmpty && !isDone(v[f]) {
-                let uniform = Set(v[f]).count == 1
-                var triedEmpty = false
-                for t in v.indices where canPour(v, from: f, to: t) {
-                    if v[t].isEmpty {
-                        // Moving a one-color vial into an empty one gains nothing,
-                        // and all empty vials are alike.
-                        if uniform || triedEmpty { continue }
-                        triedEmpty = true
+        func done(_ v: UInt32) -> Bool { v == 0 || (depth(v) == capacity && run(v) == capacity) }
+        func runs(_ v: [UInt32]) -> Int {
+            v.reduce(0) { total, vial in
+                var n = 0, rest = vial
+                while rest != 0 { n += 1; rest >>= UInt32(4 * run(rest)) }
+                return total + n
+            }
+        }
+        let start = vials.map(packed)
+        var beam = [Node(vials: start, runs: runs(start), path: [])]
+        var seen: Set<[UInt32]> = [start.sorted()]
+        for _ in 0..<(vials.count * capacity * 2) {
+            var next: [Node] = []
+            for node in beam {
+                if node.vials.allSatisfy(done) { return node.path }
+                for f in node.vials.indices where !done(node.vials[f]) {
+                    let from = node.vials[f], top = from & 15, count = run(from)
+                    let uniform = count == depth(from)
+                    var triedEmpty = false
+                    for t in node.vials.indices where t != f {
+                        let to = node.vials[t]
+                        if to == 0 {
+                            // Moving a one-color vial into an empty one gains
+                            // nothing, and all empty vials are alike.
+                            if uniform || triedEmpty { continue }
+                            triedEmpty = true
+                        } else if to & 15 != top || depth(to) == capacity { continue }
+                        let moved = min(count, capacity - depth(to))
+                        var v = node.vials
+                        v[f] = from >> UInt32(4 * moved)
+                        for _ in 0..<moved { v[t] = v[t] << 4 | top }
+                        guard seen.insert(v.sorted()).inserted else { continue }
+                        let joined = moved == count && to != 0
+                        next.append(Node(vials: v, runs: node.runs - (joined ? 1 : 0) + (moved < count ? 1 : 0), path: node.path + [(f, t)]))
                     }
-                    // Prefer pours onto matching paint, then those that empty a vial.
-                    var score = v[t].isEmpty ? 0 : 2
-                    let top = v[f].last!
-                    if v[f].allSatisfy({ $0 == top }) { score += 1 }
-                    moves.append((f, t, score))
                 }
             }
-            for (f, t, _) in moves.sorted(by: { $0.2 > $1.2 }) {
-                var next = v
-                _ = apply(&next, from: f, to: t)
-                path.append((f, t))
-                if search(next) { return true }
-                path.removeLast()
-            }
-            return false
+            guard !next.isEmpty else { return nil }
+            // Fewest runs first; on a tie, the order they were found in.
+            beam = next.enumerated().sorted { ($0.element.runs, $0.offset) < ($1.element.runs, $1.offset) }.prefix(width).map(\.element)
         }
-        return search(vials) ? path : nil
+        return nil
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 /// each pointing up, down, left or right. Tapping a vehicle drives it
 /// straight out off the edge, unless something is in its way: then it Bumps
 /// and costs a Heart. Clear every vehicle before the Hearts run out.
-struct JamBusterEngine: Codable, Equatable, Sendable {
+struct JamBusterEngine: LevelEngine, Equatable {
     enum Direction: String, Codable, CaseIterable, Sendable {
         case up, down, left, right
         var step: (dr: Int, dc: Int) {
@@ -121,7 +121,6 @@ struct JamBusterEngine: Codable, Equatable, Sendable {
 
     var isWon: Bool { vehicles.isEmpty }
     var isLost: Bool { hearts <= 0 && !isWon }
-    var isFinished: Bool { isWon || isLost }
     var hasStarted: Bool { taps > 0 }
     var cleared: Int { total - vehicles.count }
     /// 3 for a clean sweep, 2 after one Bump, 1 after more.

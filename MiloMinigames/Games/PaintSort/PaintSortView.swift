@@ -2,9 +2,6 @@ import SwiftUI
 
 struct PaintSortView: View {
     @State private var game = PaintSortGame()
-    @State private var isPaused = false
-    @State private var confirmAbandon = false
-    @Environment(\.scenePhase) private var scenePhase
 
     /// The coordinate space vial frames are measured in.
     static let board = "paintSortBoard"
@@ -19,59 +16,38 @@ struct PaintSortView: View {
         Color(red: 0.50, green: 0.30, blue: 0.15), Color(red: 0.55, green: 0.55, blue: 0.58),
     ]
 
-    static let rules = "Tap a vial, then tap another to pour into it. Paint only pours onto the same color or into an empty vial, and a vial holds 4 layers. Sort every color into its own vial."
+    static let tint = Color(red: 0.86, green: 0.30, blue: 0.55)
+
+    static let rules = """
+        Tap a vial, then tap another to pour into it. Paint only pours onto the same color or into an empty vial, and a vial holds 4 layers. Sort every color into its own vial.
+
+        Later on, some layers start hidden. A hidden layer shows once it reaches the top, and stays shown.
+
+        Fewer pours earn more stars. Undo is free, but the pours you take back still count.
+
+        Every fifth level is a Challenge, where you only see the top of every vial.
+        """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else if game.isDealing {
-                ProgressView("Mixing the paint…")
-            } else {
-                PuzzleSetupView(
-                    gameID: PaintSortGame.gameID,
-                    rules: Self.rules,
-                    savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.sortedVials)/\($0.colorCount) sorted" },
-                    startNeedsConfirmation: game.newGameNeedsConfirmation,
-                    onResume: game.resumeSave,
-                    onStart: { game.abandon(); game.newGame($0) }
-                )
-            }
-        }
-        .navigationTitle("Paint Sort")
-        .navigationBarTitleDisplayMode(.inline)
-        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } ?? false, tint: .pink,
-                   summary: game.engine.map { "\($0.sortedVials) of \($0.colorCount) sorted" } ?? "", rules: Self.rules, onRestart: game.restart)
-        .toolbar {
-            if game.engine != nil {
-                Button("New Game") {
-                    if game.newGameNeedsConfirmation { confirmAbandon = true } else { game.abandon() }
-                }
-            }
-        }
-        .confirmationDialog("Abandon current game?", isPresented: $confirmAbandon, titleVisibility: .visible) {
-            Button("Abandon Game", role: .destructive) { game.abandon() }
-        }
-        .onAppear { game.loadSave() }
-        .onDisappear { game.persist() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { game.persist() }
-        }
+        LevelScreen(session: game.session, title: "Paint Sort", tint: Self.tint, rules: Self.rules,
+                    summary: { "\($0.sortedVials)/\($0.colorCount) sorted · \($0.moveCount) pour\($0.moveCount == 1 ? "" : "s")" },
+                    result: { ("All Sorted!", "\($0.moveCount) pours\($0.stars == 3 ? "" : " · 3 stars takes \($0.starLimits.three)")") },
+                    isSettled: game.pour == nil) { playing($0) }
     }
 
     private func playing(_ engine: PaintSortEngine) -> some View {
         VStack(spacing: 16) {
             HStack {
-                VStack(alignment: .leading) {
-                    Text("Sorted").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 0) {
                     Text("\(engine.sortedVials)/\(engine.colorCount)")
-                        .font(.title.bold().monospacedDigit())
+                        .font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
                         .contentTransition(.numericText())
+                    Text("Sorted").font(.system(.subheadline, design: .rounded, weight: .semibold)).foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
                 Spacer()
-                Text(engine.difficulty.title).font(.headline).foregroundStyle(.secondary)
+                MoveStars(label: "Pours", count: engine.moveCount, stars: engine.stars, limits: engine.starLimits)
             }
-            .accessibilityElement(children: .combine)
 
             Spacer(minLength: 0)
             vialRows(engine)
@@ -79,29 +55,22 @@ struct PaintSortView: View {
                 .overlay { pouringVial(engine) }
             Spacer(minLength: 0)
 
-            if engine.isStuck && game.pour == nil {
-                stuckBanner
-            } else {
-                HStack(spacing: 24) {
-                    Button { withAnimation(.spring(duration: 0.3)) { game.undo() } } label: {
-                        Label("Undo", systemImage: "arrow.uturn.backward").font(.headline)
-                    }
-                    .disabled(!engine.canUndo || game.pour != nil)
-                    Button { withAnimation(.spring(duration: 0.3)) { game.restart() } } label: {
-                        Label("Restart", systemImage: "arrow.counterclockwise").font(.headline)
-                    }
-                    .disabled(!engine.hasStarted)
+            VStack(spacing: 10) {
+                if engine.isStuck && game.pour == nil {
+                    Text("No pours left. Undo a few, or start over.").font(.headline).transition(.opacity)
                 }
-                .buttonStyle(.bordered)
-                .tint(.purple)
+                HStack(spacing: 12) {
+                    Button { withAnimation(.spring(duration: 0.3)) { game.undo() } } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                        .disabled(!engine.canUndo || game.pour != nil)
+                    Button { withAnimation(.spring(duration: 0.3)) { game.session.restart() } } label: { Label("Restart", systemImage: "arrow.counterclockwise") }
+                        .disabled(!engine.hasStarted)
+                }
+                .buttonStyle(ToyButtonStyle(tint: Self.tint, kind: engine.isStuck ? .main : .plain))
             }
         }
         .padding()
         .sensoryFeedback(.selection, trigger: game.selected)
         .sensoryFeedback(.success, trigger: engine.sortedVials)
-        .overlay {
-            if engine.isWon && game.pour == nil { winCard(engine) }
-        }
     }
 
     /// Vials in one row, or two when there are more than 7.
@@ -109,11 +78,14 @@ struct PaintSortView: View {
         let n = engine.vials.count
         let perRow = n <= 7 ? n : (n + 1) / 2
         let rows = stride(from: 0, to: n, by: perRow).map { Array($0..<min(n, $0 + perRow)) }
-        return VStack(spacing: 28) {
+        return VStack(spacing: 34) {
             ForEach(rows, id: \.self) { row in
-                HStack(spacing: 12) {
+                HStack(spacing: 7) {
                     ForEach(row, id: \.self) { i in vial(i, engine: engine) }
                 }
+                // Every row stands on a wooden shelf.
+                .padding(.horizontal, 10)
+                .background(alignment: .bottom) { ShelfArt().frame(height: 20).offset(y: 13) }
             }
         }
         .padding(.top, 20)
@@ -121,7 +93,7 @@ struct PaintSortView: View {
 
     private func vial(_ i: Int, engine: PaintSortEngine) -> some View {
         let isSelected = game.selected == i && game.pour == nil
-        return VialView(layers: engine.vials[i], highlighted: isSelected)
+        return VialView(layers: engine.vials[i], hidden: engine.hidden[i], highlighted: isSelected)
             .offset(y: isSelected ? -18 : 0)
             .opacity(game.pour?.from == i ? 0 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.board)) } action: { game.vialFrames[i] = $0 }
@@ -157,7 +129,7 @@ struct PaintSortView: View {
                         .position(x: to.midX, y: to.minY - from.height * 0.05)
                         .transition(.opacity)
                 }
-                VialView(layers: engine.vials[p.from], highlighted: false)
+                VialView(layers: engine.vials[p.from], hidden: engine.hidden[p.from], highlighted: false)
                     .frame(width: from.width, height: from.height)
                     .rotationEffect(.degrees(angle))
                     .position(center)
@@ -165,41 +137,13 @@ struct PaintSortView: View {
             .allowsHitTesting(false)
         }
     }
-
-    private var stuckBanner: some View {
-        VStack(spacing: 8) {
-            Text("No moves left").font(.headline)
-            HStack(spacing: 16) {
-                Button("Undo", systemImage: "arrow.uturn.backward") { withAnimation { game.undo() } }
-                Button("Restart", systemImage: "arrow.counterclockwise") { withAnimation { game.restart() } }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.purple)
-        }
-        .padding()
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-
-    private func winCard(_ engine: PaintSortEngine) -> some View {
-        VStack(spacing: 12) {
-            Text("All Sorted!").font(.largeTitle.bold())
-            Text("\(engine.difficulty.title) · \(engine.colorCount) colors").foregroundStyle(.secondary)
-            Button("Play Again") { game.newGame(engine.difficulty) }
-                .buttonStyle(.borderedProminent)
-                .tint(.purple)
-            Button("Change Difficulty") { game.abandon() }
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
-    }
 }
 
 /// A glass vial with its paint layers, bottom first.
 struct VialView: View {
     let layers: [Int]
+    /// How many bottom layers can't be seen yet.
+    var hidden = 0
     let highlighted: Bool
 
     static let layerHeight: CGFloat = 34
@@ -214,10 +158,17 @@ struct VialView: View {
         ZStack(alignment: .bottom) {
             tube.fill(Color.secondary.opacity(0.12))
             VStack(spacing: 0) {
-                ForEach(Array(layers.enumerated().reversed()), id: \.offset) { _, color in
+                ForEach(Array(layers.enumerated().reversed()), id: \.offset) { i, color in
+                    let isHidden = i < hidden
                     // Flat color so layers of one color read as one block.
                     Rectangle()
-                        .fill(PaintSortView.paints[color % PaintSortView.paints.count])
+                        .fill(isHidden ? Color(white: 0.42) : PaintSortView.paints[color % PaintSortView.paints.count])
+                        .overlay {
+                            Image(systemName: isHidden ? "questionmark" : ColorMark.symbol(color))
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundStyle(.white.opacity(isHidden ? 0.6 : 0.85))
+                                .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
+                        }
                         .frame(height: Self.layerHeight)
                         .transition(.opacity)
                 }
@@ -230,9 +181,23 @@ struct VialView: View {
                                startPoint: .leading, endPoint: .trailing)
             }
             .clipShape(tube)
-            tube.strokeBorder(highlighted ? Color.purple : Color.secondary.opacity(0.6), lineWidth: highlighted ? 3 : 2)
+            tube.strokeBorder(highlighted ? PaintSortView.tint : Color.secondary.opacity(0.6), lineWidth: highlighted ? 3 : 2)
         }
         .frame(width: Self.width, height: Self.layerHeight * CGFloat(PaintSortEngine.capacity) + 14)
+    }
+}
+
+/// A wooden shelf seen from the front.
+struct ShelfArt: View {
+    var body: some View {
+        let wood = Color(red: 0.72, green: 0.50, blue: 0.30)
+        VStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 3).fill(wood.lighter(0.2)).frame(height: 6)
+            UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4)
+                .fill(LinearGradient(colors: [wood, wood.darker(0.25)], startPoint: .top, endPoint: .bottom))
+        }
+        .shadow(color: .black.opacity(0.25), radius: 4, y: 4)
+        .accessibilityHidden(true)
     }
 }
 

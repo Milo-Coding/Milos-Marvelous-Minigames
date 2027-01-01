@@ -2,7 +2,7 @@
 // the phone's silent switch.
 import { prefs } from "./store.js";
 
-const NAMES = ["tap", "whoosh", "bump", "star", "win", "lose", "buy", "pop1", "pop2", "pop3", "pop4", "pop5", "pop6"];
+const NAMES = ["tap", "whoosh", "bump", "star", "win", "lose", "buy", "pour", "pop1", "pop2", "pop3", "pop4", "pop5", "pop6"];
 const buffers = new Map();
 let audio = null;
 

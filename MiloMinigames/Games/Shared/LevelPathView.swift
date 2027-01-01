@@ -8,6 +8,7 @@ struct LevelPathView: View {
     let rules: String
     /// The level saved partway, and where it stands.
     var saved: (level: Int, summary: String)?
+    var canSkip = false
     let onResume: () -> Void
     let onPlay: (Int) -> Void
     let onSkip: () -> Void
@@ -88,13 +89,13 @@ struct LevelPathView: View {
                 .buttonStyle(ToyButtonStyle(tint: tint))
             } else {
                 Button { onPlay(progress.newest) } label: {
-                    Label(LevelCurve.isChallenge(progress.newest) ? "Play Challenge \(progress.newest)" : "Play Level \(progress.newest)", systemImage: "play.fill")
+                    Label("Play \(LevelCurve.name(progress.newest))", systemImage: "play.fill")
                 }
                 .buttonStyle(ToyButtonStyle(tint: tint))
-                if progress.canSkip {
-                    Button("Skip Level \(progress.newest)") { withAnimation { onSkip() } }
-                        .buttonStyle(ToyButtonStyle(kind: .plain))
-                }
+            }
+            if canSkip {
+                Button("Skip Level \(progress.newest)") { withAnimation { onSkip() } }
+                    .buttonStyle(ToyButtonStyle(kind: .plain))
             }
         }
         .padding(.horizontal, 20)
@@ -175,7 +176,7 @@ private struct LevelNode: View {
             guard isNewest, !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true }
         }
-        .accessibilityLabel("\(isChallenge ? "Challenge" : "Level") \(level)")
+        .accessibilityLabel(LevelCurve.name(level))
         .accessibilityValue(stars.map { $0 == 0 ? "Skipped" : "\($0) star\($0 == 1 ? "" : "s")" } ?? (isNewest ? "Not finished" : "Locked"))
     }
 
@@ -246,7 +247,7 @@ struct LevelResultCard: View {
 
     var body: some View {
         ToyCard {
-            Text(LevelCurve.isChallenge(level) ? "Challenge \(level)" : "Level \(level)")
+            Text(LevelCurve.name(level))
                 .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(.secondary)
             Text(title).font(.system(.largeTitle, design: .rounded, weight: .heavy)).minimumScaleFactor(0.6).lineLimit(1)
             if isWin {

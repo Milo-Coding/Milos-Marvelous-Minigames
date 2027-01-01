@@ -2,8 +2,8 @@ import SwiftUI
 import Observation
 
 /// UI-side state for Rush Rescue: the clock that lets Passengers board, the
-/// Passengers on their way to a Bay, the latest Bump or wiggle (for a
-/// shake), Pause, and the save slot.
+/// Passengers on their way to a Bay, and the latest Bump or wiggle (for a
+/// shake).
 @MainActor
 @Observable
 final class RushRescueGame {
@@ -34,15 +34,10 @@ final class RushRescueGame {
         let born: ContinuousClock.Instant
     }
 
-    private let store: SaveStore
-    private(set) var engine: RushRescueEngine?
-    private(set) var pendingSave: RushRescueEngine?
-    private(set) var isDealing = false
+    let session = LevelSession<RushRescueEngine>(gameID: gameID)
     private(set) var lastBump: Bump?
     private(set) var lastWiggle: Wiggle?
     private(set) var riders: [Rider] = []
-    /// The player paused: the board is hidden and nobody boards.
-    private(set) var isPaused = false
     private var shakes = 0
     private var riderCount = 0
     /// The game is on screen and the app is active.
@@ -51,83 +46,19 @@ final class RushRescueGame {
     }
     private var clockTask: Task<Void, Never>?
 
-    init(store: SaveStore = .shared) {
-        self.store = store
-    }
-
-    func loadSave() {
-        guard engine == nil else { return }
-        pendingSave = store.load(RushRescueEngine.self, for: Self.gameID)
-    }
-
-    var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { $0.hasStarted && !$0.isFinished } ?? false
-    }
-
-    func newGame(_ difficulty: PuzzleDifficulty) {
-        clear()
-        engine = nil
-        isDealing = true
-        let seed = UInt64.random(in: .min ... .max)
-        Task {
-            let dealt = await Task.detached(priority: .userInitiated) {
-                RushRescueEngine(difficulty: difficulty, seed: seed)
-            }.value
-            guard isDealing else { return }
-            isDealing = false
-            engine = dealt
-            persist()
+    init() {
+        session.onNewBoard = { [weak self] in
+            self?.lastBump = nil
+            self?.lastWiggle = nil
+            self?.riders = []
         }
-    }
-
-    func resumeSave() {
-        guard let save = pendingSave else { return }
-        clear()
-        engine = save
-    }
-
-    func abandon() {
-        isDealing = false
-        engine = nil
-        clear()
-        store.delete(Self.gameID)
-    }
-
-    private func clear() {
-        pendingSave = nil
-        lastBump = nil
-        lastWiggle = nil
-        riders = []
-        isPaused = false
-    }
-
-    // MARK: - Pause
-
-    var canPause: Bool { engine.map { !$0.isFinished } ?? false }
-
-    func pause() {
-        guard canPause else { return }
-        isPaused = true
-        persist()
-    }
-
-    func resume() { isPaused = false }
-
-    /// Replays the board this game was dealt.
-    func restart() {
-        guard var engine else { return }
-        engine.restart()
-        clear()
-        self.engine = engine
-        persist()
     }
 
     // MARK: - Play
 
-    func tap(_ id: Int) {
-        guard !isPaused, var engine else { return }
-        let result = engine.tap(id)
-        self.engine = engine
+    @discardableResult
+    func tap(_ id: Int) -> RushRescueEngine.TapResult {
+        let result = session.change { $0.tap(id) } ?? .ignored
         switch result {
         case let .bumped(into: b):
             shakes += 1
@@ -138,17 +69,17 @@ final class RushRescueGame {
         case .escaped, .ignored:
             break
         }
-        persist()
+        return result
     }
 
     /// Lets the front Passenger board, and retires Riders who have arrived.
     func step(now: ContinuousClock.Instant = .now) {
-        riders.removeAll { now - $0.born > .seconds(Self.walkTime) }
-        guard !isPaused, var engine, let boarding = engine.board() else { return }
-        self.engine = engine
+        if riders.contains(where: { now - $0.born > .seconds(Self.walkTime) }) { riders.removeAll { now - $0.born > .seconds(Self.walkTime) } }
+        guard session.engine?.canBoard == true, let boarding = session.change(saving: false, { $0.board() }) ?? nil else { return }
         riderCount += 1
         riders.append(Rider(id: riderCount, color: boarding.color, bay: boarding.bay, born: now))
-        if !engine.canBoard { persist() }
+        if boarding.departed { Sound.star.play() } else { Sound.pop(session.engine?.bays[boarding.bay]?.aboard ?? 1).play() }
+        if session.engine?.canBoard == false { session.persist() }
     }
 
     private func startClock() {
@@ -159,15 +90,6 @@ final class RushRescueGame {
                 withAnimation(.spring(duration: 0.4, bounce: 0.25)) { step() }
             }
             clockTask = nil
-        }
-    }
-
-    func persist() {
-        guard let engine else { return }
-        if engine.isFinished {
-            store.delete(Self.gameID)
-        } else {
-            store.save(engine, for: Self.gameID)
         }
     }
 }

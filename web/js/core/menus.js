@@ -2,6 +2,7 @@
 // the same in every game.
 import { h, clear, dialog, confirmDestructive } from "./ui.js";
 import { sound } from "./sound.js";
+import { saves } from "./store.js";
 import { levels, isChallenge, levelName } from "./levels.js";
 
 /** A chunky button. kind "main" takes the tint, "plain" doesn't. */
@@ -24,7 +25,7 @@ export function soundButton() {
  * Covers the game with the Pause menu. Returns the element; it removes itself
  * when a choice closes it, and when the page is left.
  */
-export function pauseMenu(container, { tint = "var(--accent)", summary, rules, onResume, onRestart, restartLosesRun = false, onLevels }) {
+export function pauseMenu(container, { tint = "var(--accent)", summary, rules, onResume, onRestart, restartLosesRun = false, onLevels, onSkip }) {
   const close = () => { removeEventListener("hashchange", close); el.remove(); };
   const el = h("div.pause", { role: "dialog", "aria-label": "Paused", style: { "--tint": tint } },
     h("div.toycard",
@@ -37,6 +38,7 @@ export function pauseMenu(container, { tint = "var(--accent)", summary, rules, o
         onRestart();
       }),
       onLevels && toyButton("🗺 Levels", () => { close(); onLevels(); }),
+      onSkip && toyButton("⏭ Skip Level", () => { close(); onSkip(); }),
       soundButton(),
       toyButton("? How to Play", () => showRules(rules)),
       toyButton("⌂ Quit to Library", () => { close(); location.hash = "#/"; })));
@@ -92,7 +94,7 @@ export function levelPath(root, { gameID, tint, rules, saved, onResume, onPlay }
       disabled: !open, "aria-label": `${levelName(l)}, ${state}`, style: { left: x(l) + "px", top: y(l) + "px" }, on: { click: () => tap(l) },
     }, h("span.face", isChallenge(l) && h("small", "🔥"), String(l)), stars != null && starRow(stars)));
   }
-  const skip = levels.canSkip(p) && !saved;
+  const skip = levels.canSkip(p);
   clear(root).append(h("div.levels", { style: { "--tint": tint } },
     h("div.levelbar", h("b", `⭐️ ${levels.totalStars(p)}`), h("button.linkbtn", { on: { click: () => showRules(rules) } }, "How to Play")),
     path,
@@ -101,6 +103,7 @@ export function levelPath(root, { gameID, tint, rules, saved, onResume, onPlay }
         : toyButton(`▶︎ Play ${levelName(newest)}`, () => onPlay(newest), { kind: "main", tint }),
       skip && toyButton(`Skip Level ${newest}`, () => {
         levels.skip(gameID);
+        if (saved?.level === newest) { saves.delete(gameID); saved = null; }
         levelPath(root, { gameID, tint, rules, saved, onResume, onPlay });
       }))));
   root.style.setProperty("--topbar", (root.previousElementSibling?.offsetHeight ?? 48) + "px");

@@ -87,6 +87,8 @@ struct PauseMenu: View {
     var restartLosesRun = false
     /// Level games: back to the level path.
     var onLevels: (() -> Void)?
+    /// Level games: past this level, once that's allowed.
+    var onSkip: (() -> Void)?
 
     @State private var showsRules = false
     @State private var confirmsRestart = false
@@ -110,6 +112,9 @@ struct PauseMenu: View {
                         }
                         if let onLevels {
                             Button { withAnimation { onLevels() } } label: { Label("Levels", systemImage: "map.fill") }
+                        }
+                        if let onSkip {
+                            Button { withAnimation { onSkip() } } label: { Label("Skip Level", systemImage: "forward.fill") }
                         }
                         SoundButton()
                         Button { showsRules = true } label: { Label("How to Play", systemImage: "questionmark.circle") }

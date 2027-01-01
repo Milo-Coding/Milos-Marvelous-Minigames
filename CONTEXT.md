@@ -43,7 +43,7 @@ A level game's first screen: its Levels along a winding trail, newest at the top
 _Avoid_: Map, world
 
 **Skip**:
-Passing the newest Level with no Stars, offered after losing it 3 times.
+Passing the newest Level with no Stars, offered after 3 failed tries. Where a Level can't be lost (Paint Sort, Cat Hatch), starting over is the failed try.
 
 **Permanent Upgrade**:
 Power bought between runs and kept, in Rolling Fort, Bow Rider and Ice Survive only. It can always be refunded for free.
@@ -100,7 +100,10 @@ _Avoid_: Combo, chain
 
 ### Puzzle games
 
-Every board is always solvable. Jam Buster has Levels; the others use Easy, Medium and Hard until they're converted.
+Every board is always solvable. Jam Buster, Rush Rescue, Paint Sort and Cat Hatch have Levels; the others use Easy, Medium and Hard until they're converted.
+
+**Mark**:
+The symbol that goes with a color (a heart, a drop, a leaf…) in games that sort by color, so nothing relies on hue alone.
 
 **Grill Sort**:
 Sort food onto grills: three of the same item on one Grill clears them, before the timer runs out.
@@ -150,7 +153,7 @@ One of the 3 lives in a Jam Buster Level (1 in a Challenge); each Bump costs one
 _Avoid_: Life, strike
 
 **Rush Rescue**:
-Drive Vehicles off a grid into Bays, where a line of Passengers boards them by color. A full Vehicle leaves and frees its Bay. Rescue every Passenger and clear every Vehicle. Easy, Medium and Hard use 3, 4 and 5 colors, 5, 5 and 4 Bays, and 6×6, 7×7 and 8×8 boards, with more vans and buses the harder it gets. Restart from the pause card, or after a loss, replays the same board.
+A level game about planning ahead: drive Vehicles off a grid into Bays, where a line of Passengers boards them by color. A full Vehicle leaves and frees its Bay. Rescue every Passenger and clear every Vehicle. Boards grow from 5×5 with 3 colors to 9×9 with 6; vans arrive at Level 4, then buses. There are 5 Bays up to Level 20 and 4 after that; a Challenge has one fewer. Never filling every Bay earns 3 Stars, filling them once or twice 2; clearing a Challenge earns all 3.
 _Avoid_: Rush Hour (trademark)
 
 **Vehicle**:
@@ -158,7 +161,7 @@ A car (2 cells, 4 seats), van (3 cells, 6 seats) or bus (4 cells, 8 seats) on th
 _Avoid_: Car (unless it's a car), bus (unless it's a bus)
 
 **Bay**:
-One of the parking spots above the Rush Rescue board where escaped Vehicles wait for their Passengers. If every Bay is full and none can take the front Passenger, the game is lost.
+One of the parking spots above the Rush Rescue board where escaped Vehicles wait for their Passengers. If every Bay is full and none can take the front Passenger, the Level is lost.
 _Avoid_: Slot, spot, Waiting Area (that's Ant Art)
 
 **Passenger**:
@@ -166,15 +169,18 @@ One person in Rush Rescue's single line, in one color; the next 12 show beside t
 _Avoid_: Rider, person
 
 **Paint Sort**:
-Pour paint between vials until each vial holds one color. A pour moves the whole run of the top color onto the same color or into an empty vial, as much as fits. Undo is unlimited.
+A level game: pour paint between vials until each vial holds one color. A pour moves the whole run of the top color onto the same color or into an empty vial, as much as fits. Levels grow from 3 colors to 12, always with 2 empty vials. Few pours earn Stars, measured against a near-perfect solution. Undo is unlimited, but undone pours still count.
 _Avoid_: Water sort, color sort
 
 **Vial**:
 A Paint Sort container holding up to 4 layers of paint.
 _Avoid_: Tube, bottle, glass
 
+**Hidden Layer**:
+A layer of paint shown only as a "?" until it reaches the top of its Vial; then it stays shown. Some Vials have them from Level 16, and every Vial does in a Challenge.
+
 **Cat Hatch**:
-Drag Blocks around a grid, one cell at a time, until every Cat has dropped into a Block of its color, before the timer runs out. Easy, Medium and Hard use 8×8, 9×9 and 10×10 boards with 5, 8 and 12 Walls, at least 14, 18 and 22 Cats, and 3:00, 3:00 and 3:20; all use 5 colors. Every Cat starts at least 3 steps from any Block of its color, and at least 1, 3 and 4 Blocks start shut in, so other Blocks have to be moved out of the way. Undo is unlimited and takes back a whole drag; Restart from the pause card, or after time runs out, replays the same board.
+A level game: drag Blocks around a room, one cell at a time, until every Cat has dropped into a Block of its color. Levels grow from a 6×6 room with 3 Blocks to 10×10 with 8, with more Walls, Cats and colors (up to 6), and more Blocks that start shut in, so others have to be moved out of the way. A Challenge tries to shut in two more. Few moves earn Stars; dragging the same Block again straight away is still one move. Undo is unlimited and takes back a whole drag, but the move still counts.
 _Avoid_: Drop the Cat (another app's name)
 
 **Block**:
@@ -182,11 +188,11 @@ A colored, many-celled hatch on the Cat Hatch board, with a number: how many mor
 _Avoid_: Piece, hole, tile
 
 **Cat**:
-One cat sitting in a Cat Hatch cell, in one color with that color's mark. It stays put; to Blocks of other colors it is in the way.
+One cat sitting in a Cat Hatch cell, in one color with that color's Mark. It stays put; to Blocks of other colors it is in the way.
 _Avoid_: Kitty, pet
 
 **Wall**:
-A stone cell on the Cat Hatch board that nothing can enter. Not to be confused with Ice Survive's Walls, which enemies break.
+A cell of the Cat Hatch room that nothing can enter, drawn as furniture. Not to be confused with Ice Survive's Walls, which enemies break.
 _Avoid_: Rock, obstacle
 
 ### Word Guess

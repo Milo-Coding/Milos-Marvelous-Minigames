@@ -4,8 +4,10 @@ import Foundation
 /// slide around a grid one cell at a time. A Block that slides onto a Cat of
 /// its own color swallows it; a Cat of any other color is in the way, like a
 /// Wall. A Block that has taken all the Cats it has room for is gone. Drop
-/// every Cat before the timer runs out.
-struct CatHatchEngine: Codable, Equatable, Sendable {
+/// every Cat, in as few moves as possible.
+struct CatHatchEngine: LevelEngine, Equatable {
+    static let canLose = false
+
     struct Cell: Codable, Hashable, Sendable {
         var row: Int
         var col: Int
@@ -62,74 +64,83 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
         let colors: Int
         let blocks: Int
         let walls: Int
-        let seconds: Int
         /// The fewest Cats a board may have.
         let minCats: Int
         /// The most Cats one Block takes.
         let maxRoom: Int
         /// Random slides used to plant the Cats.
         let walkSteps: Int
-        /// The fewest steps between a Cat and any Block of its color.
-        let apart: Int
-        /// The fewest Blocks that start shut in, so others must be moved out of the way.
+        /// How many Blocks should start shut in, so others must be moved out of the way.
         let stuck: Int
 
-        static func of(_ d: PuzzleDifficulty) -> Config {
-            switch d {
-            case .easy: Config(size: 8, colors: 5, blocks: 6, walls: 5, seconds: 180, minCats: 14, maxRoom: 5, walkSteps: 500,
-                                apart: 3, stuck: 1)
-            case .medium: Config(size: 9, colors: 5, blocks: 6, walls: 8, seconds: 180, minCats: 18, maxRoom: 6, walkSteps: 1000,
-                                  apart: 3, stuck: 3)
-            case .hard: Config(size: 10, colors: 5, blocks: 7, walls: 12, seconds: 200, minCats: 22, maxRoom: 7, walkSteps: 2000,
-                                apart: 3, stuck: 4)
-            }
+        static func of(level: Int) -> Config {
+            let blocks = LevelCurve.ramp(level, from: 3, to: 8)
+            return Config(size: LevelCurve.ramp(level, from: 6, to: 10), colors: min(6, blocks), blocks: blocks,
+                          walls: LevelCurve.ramp(level, from: 2, to: 13),
+                          minCats: LevelCurve.ramp(level, from: 6, to: 24), maxRoom: LevelCurve.ramp(level, from: 3, to: 6),
+                          walkSteps: LevelCurve.ramp(level, from: 300, to: 2000),
+                          // A Challenge shuts in two more.
+                          stuck: min(blocks - 1, LevelCurve.ramp(level, from: 0, to: 3) + (LevelCurve.isChallenge(level) ? 2 : 0)))
         }
     }
 
-    static let colorNames = ["Red", "Blue", "Green", "Yellow", "Purple"]
+    static let colorNames = ["Red", "Blue", "Green", "Yellow", "Purple", "Teal"]
     /// Undo keeps this many earlier boards.
     static let undoDepth = 200
 
-    let difficulty: PuzzleDifficulty
+    let level: Int
     let size: Int
     let walls: Set<Cell>
     private(set) var board: Board
-    private(set) var timeLeft: Double
     let totalCats: Int
+    /// How often a Block was moved. Dragging the same Block again straight
+    /// away is still the same move. Undone moves count.
     private(set) var moves = 0
+    private var lastMoved: Int?
+    /// A good number of moves, which the Stars are measured against.
+    let par: Int
     private let start: Board
-    private let startSeconds: Double
     private var history: [Board] = []
 
     var blocks: [Block] { board.blocks }
     var cats: [Cat] { board.cats }
     var dropped: Int { totalCats - board.cats.count }
     var isWon: Bool { board.cats.isEmpty }
-    var isOutOfTime: Bool { !isWon && timeLeft <= 0 }
-    var isFinished: Bool { isWon || isOutOfTime }
+    var isLost: Bool { false }
+    /// The most moves that still earn 3 and 2 Stars.
+    var starLimits: (three: Int, two: Int) { (par + 1 + par / 5, par * 2) }
+    /// What finishing with this many moves would earn.
+    var stars: Int { moves <= starLimits.three ? 3 : moves <= starLimits.two ? 2 : 1 }
     var hasStarted: Bool { moves > 0 }
     var canUndo: Bool { !history.isEmpty && !isFinished }
 
     // MARK: - Setup
 
-    init(difficulty: PuzzleDifficulty, seed: UInt64) {
-        let config = Config.of(difficulty)
-        var rng = SeededGenerator(seed: seed)
-        var dealt: (walls: Set<Cell>, board: Board, solution: [Move])?
-        while dealt == nil { dealt = Self.deal(config, rng: &rng) }
-        self.init(difficulty: difficulty, size: config.size, walls: dealt!.walls, board: dealt!.board, seconds: Double(config.seconds))
+    init(level: Int) {
+        let config = Config.of(level: level)
+        var rng = SeededGenerator(seed: LevelCurve.seed(level, gameID: "catHatch"))
+        // Shut-in Blocks are rare, so after enough tries the best deal will do.
+        var best: (game: CatHatchEngine, stuck: Int)?
+        var tries = 0
+        while best == nil || (best!.stuck < config.stuck && tries < 500) {
+            tries += 1
+            guard let dealt = Self.deal(config, stuck: best.map { $0.stuck + 1 } ?? 0, rng: &rng),
+                  let par = Self.fewestMoves(size: config.size, walls: dealt.walls, board: dealt.board) else { continue }
+            best = (CatHatchEngine(level: level, size: config.size, walls: dealt.walls, board: dealt.board, par: par),
+                    Self.stuckBlocks(size: config.size, walls: dealt.walls, board: dealt.board))
+        }
+        self = best!.game
     }
 
     /// A game on a hand-made board (for tests).
-    init(difficulty: PuzzleDifficulty = .easy, size: Int, walls: Set<Cell> = [], board: Board, seconds: Double = 120) {
-        self.difficulty = difficulty
+    init(level: Int = 1, size: Int, walls: Set<Cell> = [], board: Board, par: Int = 1) {
+        self.level = level
         self.size = size
         self.walls = walls
         self.board = board
+        self.par = par
         start = board
         totalCats = board.cats.count
-        timeLeft = seconds
-        startSeconds = seconds
     }
 
     /// Every block shape, in every turn, with its smallest row and col at 0.
@@ -169,7 +180,7 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
     /// Returns nil when this try came out too thin or too easy.
     /// `solution` is the walk's slides, which solve the board when replayed
     /// (skipping slides of Blocks already gone).
-    static func deal(_ c: Config, rng: inout SeededGenerator) -> (walls: Set<Cell>, board: Board, solution: [Move])? {
+    static func deal(_ c: Config, stuck: Int? = nil, rng: inout SeededGenerator) -> (walls: Set<Cell>, board: Board, solution: [Move])? {
         let all = (0..<c.size).flatMap { r in (0..<c.size).map { Cell(r, $0) } }
         let walls = Set(all.shuffled(using: &rng).prefix(c.walls))
         var taken = walls
@@ -201,9 +212,13 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
         let startEmpty = owner.map { $0 == -1 }
         var firstReached = [Int](repeating: -1, count: n * n)
         var order: [Cell] = []
+        var claimed = [Int](repeating: 0, count: blocks.count)
         var solution: [Move] = []
         for _ in 0..<c.walkSteps {
-            let i = Int.random(in: 0..<blocks.count, using: &rng)
+            // Of two Blocks, move the one that has reached fewer cells, so
+            // every color gets room for its Cats.
+            let one = Int.random(in: 0..<blocks.count, using: &rng), other = Int.random(in: 0..<blocks.count, using: &rng)
+            let i = claimed[other] < claimed[one] ? other : one
             let d = Direction.allCases.randomElement(using: &rng)!
             let distance = Int.random(in: 1...n, using: &rng)
             for _ in 0..<distance {
@@ -221,19 +236,22 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
                 solution.append(Move(block: i, direction: d))
                 for cell in blocks[i].cells where startEmpty[cell.row * n + cell.col] && firstReached[cell.row * n + cell.col] == -1 {
                     firstReached[cell.row * n + cell.col] = i
+                    claimed[i] += 1
                     order.append(cell)
                 }
             }
         }
-        // Plant Cats, on cells away from every Block of their color.
+        // Plant Cats, never beside a Block of their color, and further off
+        // where there's room.
         var picks: [[Cell]] = []
         for i in blocks.indices {
             let sameColor = startBlocks.filter { $0.color == startBlocks[i].color }.flatMap(\.cells)
-            let far = order.filter { firstReached[$0.row * n + $0.col] == i }.shuffled(using: &rng).filter { cell in
-                sameColor.allSatisfy { abs($0.row - cell.row) + abs($0.col - cell.col) >= c.apart }
+            let reached = order.filter { firstReached[$0.row * n + $0.col] == i }.shuffled(using: &rng).map { cell in
+                (cell: cell, steps: sameColor.map { abs($0.row - cell.row) + abs($0.col - cell.col) }.min()!)
             }
-            guard !far.isEmpty else { return nil }
-            picks.append(Array(far.prefix(c.maxRoom)))
+            let spots = reached.filter { $0.steps >= 3 } + reached.filter { $0.steps == 2 }
+            guard !spots.isEmpty else { return nil }
+            picks.append(spots.prefix(c.maxRoom).map(\.cell))
         }
         var total = picks.reduce(0) { $0 + $1.count }
         guard total >= c.minCats else { return nil }
@@ -249,7 +267,7 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
             for cell in pick { cats.append(Cat(id: cats.count, color: startBlocks[i].color, cell: cell)) }
             finalBlocks[i].room = pick.count
         }
-        guard stuckBlocks(size: n, walls: walls, board: Board(blocks: finalBlocks, cats: cats)) >= c.stuck else { return nil }
+        guard stuckBlocks(size: n, walls: walls, board: Board(blocks: finalBlocks, cats: cats)) >= stuck ?? c.stuck else { return nil }
         cats.shuffle(using: &rng)
         cats = cats.enumerated().map { Cat(id: $0.offset, color: $0.element.color, cell: $0.element.cell) }
         return (walls, Board(blocks: finalBlocks, cats: cats), solution)
@@ -300,6 +318,105 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
         return false
     }
 
+    /// About the fewest moves that drop every Cat, or nil if it would take more
+    /// than `limit`. One move drags a Block anywhere it can reach, taking the
+    /// Cats it meets. A Block that can fill up always does, as that only
+    /// clears the way. When none can, every place any Block could be left is
+    /// tried, and the few boards that open up the most are followed.
+    static func fewestMoves(size n: Int, walls: Set<Cell>, board: Board, limit: Int = 30, width: Int = 12) -> Int? {
+        struct Node { var board: Board; var moves: Int; var open: Int }
+        /// Fills every Block that can be filled; returns how far the rest can go.
+        func settle(_ node: inout Node) -> [(block: Int, cells: [Cell], cats: Set<Int>)] {
+            while true {
+                var reaches: [(block: Int, cells: [Cell], cats: Set<Int>)] = []
+                var filled = false
+                for b in node.board.blocks {
+                    let r = reach(b, size: n, walls: walls, board: node.board)
+                    if r.cats.count >= b.room {
+                        let taken = Set(r.cats.prefix(b.room))
+                        node.board.cats.removeAll { taken.contains($0.id) }
+                        node.board.blocks.removeAll { $0.id == b.id }
+                        node.moves += 1
+                        filled = true
+                        break
+                    }
+                    reaches.append((b.id, r.cells, Set(r.cats)))
+                }
+                if !filled {
+                    node.open = reaches.reduce(0) { $0 + $1.cells.count + $1.cats.count * 8 }
+                    return reaches
+                }
+            }
+        }
+        var first = Node(board: board, moves: 0, open: 0)
+        var beam = [(first, settle(&first))]
+        beam[0].0 = first
+        var seen: Set<[Int]> = []
+        var best: Int?
+        while !beam.isEmpty {
+            var next: [(Node, [(block: Int, cells: [Cell], cats: Set<Int>)])] = []
+            for (node, reaches) in beam {
+                if node.board.cats.isEmpty { best = min(best ?? .max, node.moves); continue }
+                guard node.moves < min(limit, best ?? .max) else { continue }
+                for r in reaches {
+                    let i = node.board.blocks.firstIndex { $0.id == r.block }!
+                    // The spots furthest from here open the most; a few are enough.
+                    let home = node.board.blocks[i]
+                    let spots = r.cells.sorted {
+                        let a = abs($0.row - home.row) + abs($0.col - home.col), b = abs($1.row - home.row) + abs($1.col - home.col)
+                        return (b, $0.row, $0.col) < (a, $1.row, $1.col)
+                    }
+                    for spot in spots.prefix(12) {
+                        var to = node
+                        to.board.blocks[i].row = spot.row
+                        to.board.blocks[i].col = spot.col
+                        to.board.cats.removeAll { r.cats.contains($0.id) }
+                        to.board.blocks[i].room -= r.cats.count
+                        to.moves += 1
+                        let key = to.board.blocks.flatMap { [$0.id, $0.row, $0.col] } + [-1, to.board.cats.count]
+                        guard seen.insert(key).inserted else { continue }
+                        let after = settle(&to)
+                        next.append((to, after))
+                    }
+                }
+            }
+            // Fewest Cats left first, then the most room to move.
+            beam = next.enumerated().sorted {
+                let a = $0.element.0, b = $1.element.0
+                return (a.board.blocks.count, a.moves, -a.open, $0.offset) < (b.board.blocks.count, b.moves, -b.open, $1.offset)
+            }.prefix(width).map(\.element)
+        }
+        return best
+    }
+
+    /// Everywhere a Block can slide to, and the Cats it would take on the way.
+    private static func reach(_ b: Block, size n: Int, walls: Set<Cell>, board: Board) -> (cells: [Cell], cats: [Int]) {
+        var shut = [Bool](repeating: false, count: n * n), seen = shut
+        var catAt = [Int](repeating: -1, count: n * n)
+        for w in walls { shut[w.row * n + w.col] = true }
+        for o in board.blocks where o.id != b.id { for cell in o.cells { shut[cell.row * n + cell.col] = true } }
+        for cat in board.cats {
+            if cat.color == b.color { catAt[cat.cell.row * n + cat.cell.col] = cat.id } else { shut[cat.cell.row * n + cat.cell.col] = true }
+        }
+        var queue = [Cell(b.row, b.col)], cells = queue, cats: [Int] = []
+        seen[b.row * n + b.col] = true
+        while let at = queue.popLast() {
+            for d in Direction.allCases {
+                let to = at.moved(d)
+                guard to.row >= 0, to.col >= 0, to.row + b.height <= n, to.col + b.width <= n, !seen[to.row * n + to.col],
+                      b.shape.allSatisfy({ !shut[(to.row + $0.row) * n + to.col + $0.col] }) else { continue }
+                seen[to.row * n + to.col] = true
+                for c in b.shape {
+                    let k = (to.row + c.row) * n + to.col + c.col
+                    if catAt[k] >= 0 { cats.append(catAt[k]); catAt[k] = -1 }
+                }
+                queue.append(to)
+                cells.append(to)
+            }
+        }
+        return (cells, cats)
+    }
+
     // MARK: - Play
 
     func block(_ id: Int) -> Block? { board.blocks.first { $0.id == id } }
@@ -333,7 +450,8 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
         board.blocks[i].room -= taken.count
         let ids = Set(taken.map(\.id))
         board.cats.removeAll { ids.contains($0.id) }
-        moves += 1
+        if lastMoved != id { moves += 1 }
+        lastMoved = id
         let emptied = !taken.isEmpty && board.blocks[i].room == 0
         if emptied { board.blocks.remove(at: i) }
         return .moved(dropped: taken.map(\.id), emptied: emptied)
@@ -349,18 +467,9 @@ struct CatHatchEngine: Codable, Equatable, Sendable {
     mutating func undo() {
         guard canUndo, let last = history.popLast() else { return }
         board = last
+        lastMoved = nil
     }
 
-    /// The same board again, with the full time.
-    mutating func restart() {
-        board = start
-        history = []
-        timeLeft = startSeconds
-        moves = 0
-    }
-
-    mutating func tick(_ seconds: Double) {
-        guard !isFinished else { return }
-        timeLeft = max(0, timeLeft - seconds)
-    }
+    /// The board as it was dealt.
+    func restarted() -> Self { CatHatchEngine(level: level, size: size, walls: walls, board: start, par: par) }
 }

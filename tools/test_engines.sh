@@ -20,7 +20,7 @@ P
 cmp -s $pkg/Package.swift.new $pkg/Package.swift || cp $pkg/Package.swift.new $pkg/Package.swift
 rm $pkg/Package.swift.new
 files=($root/MiloMinigames/Core/*.swift $root/MiloMinigames/Games/*/*(Engine|AI|Game|GameFX).swift)
-files=(${files:#*/(AntArtGame|WordGuessEngine|Sound).swift})
+files=(${files:#*/(AntArtGame|WordGuessEngine).swift})
 for f in $src/*.swift(N); do [[ ${f:t} == WordGuessEngine.swift ]] || (( ${files[(I)*/${f:t}]} )) || rm $f; done
 for f in $tests/*.swift(N); do [[ -e $root/MiloMinigamesTests/${f:t} && ${f:t} != AntArtTests.swift ]] || rm $f; done
 rsync -t $files $root/MiloMinigames/Games/WordGuess/*.txt $src/
@@ -33,7 +33,7 @@ cd $pkg
 # Debug, for the test-only hooks, but optimized: some tests play whole games.
 opts=(-Xswiftc -O)
 # A failed build must stop here, or the last good build's tests would run.
-swift build $opts --build-tests > build.log 2>&1 || { grep -A4 'error:' build.log | grep -v 'Command line'; echo "Build failed"; exit 1; }
+swift build $opts --build-tests > build.log 2>&1 || { grep -A4 'error:' build.log | grep -v 'Command line' | cut -c1-200 | head -40; echo "Build failed"; exit 1; }
 (( $# )) || set -- .
 pids=()
 for filter in "$@"; do swift test $opts --skip-build --filter "$filter" 2>&1 | grep -E '✘|failed|Test run|error:' & pids+=($!); done

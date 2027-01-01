@@ -2,10 +2,6 @@ import SwiftUI
 
 struct JamBusterView: View {
     @State private var game = JamBusterGame()
-    @State private var isPaused = false
-    /// The result waits for the last car to drive off.
-    @State private var showsResult = false
-    @Environment(\.scenePhase) private var scenePhase
 
     static let paints: [Color] = [.red, .blue, .green, .orange, .purple, .teal, .pink, .yellow]
     static let tint = Color(red: 0.90, green: 0.30, blue: 0.24)
@@ -18,39 +14,7 @@ struct JamBusterView: View {
         """
 
     var body: some View {
-        Group {
-            if let engine = game.engine {
-                playing(engine)
-            } else {
-                LevelPathView(tint: Self.tint, progress: game.progress, rules: Self.rules,
-                              saved: game.pendingSave.map { ($0.level, Self.summary($0)) },
-                              onResume: game.resumeSave, onPlay: play, onSkip: game.skip)
-            }
-        }
-        .navigationTitle(game.engine.map { LevelCurve.isChallenge($0.level) ? "Challenge \($0.level)" : "Level \($0.level)" } ?? "Jam Buster")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let engine = game.engine, !engine.isFinished, !isPaused {
-                PauseButton { isPaused = true }
-            }
-        }
-        .onAppear { game.loadSave() }
-        .onDisappear { game.persist() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { game.persist() }
-        }
-    }
-
-    private func play(_ level: Int) {
-        showsResult = false
-        isPaused = false
-        game.play(level)
-    }
-
-    private func showLevels() {
-        showsResult = false
-        isPaused = false
-        game.showLevels()
+        LevelScreen(session: game.session, title: "Jam Buster", tint: Self.tint, rules: Self.rules, summary: Self.summary, result: Self.result) { playing($0) }
     }
 
     private static func summary(_ e: JamBusterEngine) -> String {
@@ -81,37 +45,17 @@ struct JamBusterView: View {
             }
             Spacer(minLength: 0)
             JamBusterBoard(game: game, engine: engine)
-                // A new board, or a replay, never animates from the old one.
-                .id(game.boardID)
             Spacer(minLength: 0)
         }
         .padding()
-        .background { LinearGradient(colors: [Self.tint.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
         .sensoryFeedback(.error, trigger: game.lastBump)
         .sensoryFeedback(.impact(weight: .light), trigger: engine.cleared)
-        .overlay {
-            if isPaused && !engine.isFinished {
-                PauseMenu(tint: Self.tint, summary: Self.summary(engine), rules: Self.rules,
-                          onResume: { isPaused = false }, onRestart: { play(engine.level) }, onLevels: showLevels)
-            } else if showsResult && engine.isFinished {
-                result(engine)
-            }
-        }
-        .task(id: engine.isFinished) {
-            guard engine.isFinished else { showsResult = false; return }
-            try? await Task.sleep(for: .seconds(0.55))
-            if !Task.isCancelled { withAnimation { showsResult = true } }
-        }
     }
 
-    private func result(_ engine: JamBusterEngine) -> some View {
-        let bumps = engine.startingHearts - engine.hearts
-        let detail = engine.isLost ? "\(engine.vehicles.count) still stuck" : bumps == 0 ? "Not a single bump!" : "\(bumps) bump\(bumps == 1 ? "" : "s")"
-        return LevelResultCard(
-            tint: Self.tint, level: engine.level, stars: engine.stars, title: engine.isWon ? "Jam Busted!" : "Out of Hearts", detail: detail,
-            canSkip: game.progress.canSkip && engine.level == game.progress.newest,
-            onNext: { play(engine.level + 1) }, onReplay: { play(engine.level) }, onLevels: showLevels,
-            onSkip: { game.skip(); play(engine.level + 1) })
+    private static func result(_ e: JamBusterEngine) -> (title: String, detail: String) {
+        let bumps = e.startingHearts - e.hearts
+        return e.isLost ? ("Out of Hearts", "\(e.vehicles.count) still stuck")
+            : ("Jam Busted!", bumps == 0 ? "Not a single bump!" : "\(bumps) bump\(bumps == 1 ? "" : "s")")
     }
 }
 

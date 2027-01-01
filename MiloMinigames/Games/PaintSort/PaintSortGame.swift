@@ -1,8 +1,7 @@
 import SwiftUI
 import Observation
 
-/// UI-side state for Paint Sort: the picked-up vial, the pour animation, and
-/// the save slot.
+/// UI-side state for Paint Sort: the picked-up vial and the pour animation.
 @MainActor
 @Observable
 final class PaintSortGame {
@@ -17,10 +16,8 @@ final class PaintSortGame {
         var phase: Phase
     }
 
-    private let store: SaveStore
-    private(set) var engine: PaintSortEngine?
-    private(set) var pendingSave: PaintSortEngine?
-    private(set) var isDealing = false
+    let session = LevelSession<PaintSortEngine>(gameID: gameID)
+    private var engine: PaintSortEngine? { session.engine }
     /// The vial the player picked up.
     private(set) var selected: Int?
     private(set) var pour: Pour?
@@ -28,49 +25,8 @@ final class PaintSortGame {
     @ObservationIgnored var vialFrames: [Int: CGRect] = [:]
     private var pourTask: Task<Void, Never>?
 
-    init(store: SaveStore = .shared) {
-        self.store = store
-    }
-
-    func loadSave() {
-        guard engine == nil else { return }
-        pendingSave = store.load(PaintSortEngine.self, for: Self.gameID)
-    }
-
-    var newGameNeedsConfirmation: Bool {
-        (engine ?? pendingSave).map { $0.hasStarted && !$0.isFinished } ?? false
-    }
-
-    func newGame(_ difficulty: PuzzleDifficulty) {
-        stopPour()
-        pendingSave = nil
-        engine = nil
-        isDealing = true
-        let seed = UInt64.random(in: .min ... .max)
-        Task {
-            let dealt = await Task.detached(priority: .userInitiated) {
-                PaintSortEngine(difficulty: difficulty, seed: seed)
-            }.value
-            guard isDealing else { return }
-            isDealing = false
-            engine = dealt
-            persist()
-        }
-    }
-
-    func resumeSave() {
-        guard let save = pendingSave else { return }
-        stopPour()
-        pendingSave = nil
-        engine = save
-    }
-
-    func abandon() {
-        stopPour()
-        isDealing = false
-        engine = nil
-        pendingSave = nil
-        store.delete(Self.gameID)
+    init() {
+        session.onNewBoard = { [weak self] in self?.stopPour() }
     }
 
     // MARK: - Play
@@ -78,7 +34,8 @@ final class PaintSortGame {
     /// Tap a vial to pick it up; tap another to pour into it; tap the picked
     /// one again to put it back.
     func tap(_ vial: Int) {
-        guard let engine, !engine.isWon, pour == nil else { return }
+        guard let engine, !engine.isWon, pour == nil, !session.isPaused else { return }
+        Sound.tap.play()
         if let s = selected {
             if s == vial {
                 selected = nil
@@ -92,14 +49,6 @@ final class PaintSortGame {
         selected = engine.vials[vial].isEmpty ? nil : vial
     }
 
-    /// Pours straight away, without the animation (tests, and Reduce Motion).
-    func pourNow(from: Int, to: Int) {
-        guard var engine, (try? engine.pour(from: from, to: to)) != nil else { return }
-        self.engine = engine
-        selected = nil
-        persist()
-    }
-
     private func startPour(from: Int, to: Int) {
         guard let color = engine?.topRun(from)?.color else { return }
         pour = Pour(from: from, to: to, color: color, phase: .lifted)
@@ -107,12 +56,15 @@ final class PaintSortGame {
             try? await Task.sleep(for: .milliseconds(16))
             withAnimation(.easeInOut(duration: 0.2)) { pour?.phase = .over }
             try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled, var engine else { return }
+            guard !Task.isCancelled else { return }
+            Sound.pour.play()
+            let sorted = engine?.sortedVials ?? 0
             withAnimation(.easeInOut(duration: 0.3)) {
                 pour?.phase = .flowing
-                _ = try? engine.pour(from: from, to: to)
-                self.engine = engine
+                session.change { _ = try? $0.pour(from: from, to: to) }
             }
+            let now = engine?.sortedVials ?? 0
+            if now > sorted { Sound.pop(now).play() }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -123,7 +75,6 @@ final class PaintSortGame {
             guard !Task.isCancelled else { return }
             pour = nil
             pourTask = nil
-            persist()
         }
     }
 
@@ -135,28 +86,8 @@ final class PaintSortGame {
     }
 
     func undo() {
-        guard var engine, pour == nil else { return }
-        engine.undo()
-        self.engine = engine
+        guard pour == nil else { return }
+        session.change { $0.undo() }
         selected = nil
-        persist()
-    }
-
-    func restart() {
-        guard var engine else { return }
-        stopPour()
-        engine.restart()
-        self.engine = engine
-        persist()
-    }
-
-    /// Writes the current game, or clears the slot once it's finished.
-    func persist() {
-        guard let engine else { return }
-        if engine.isFinished {
-            store.delete(Self.gameID)
-        } else {
-            store.save(engine, for: Self.gameID)
-        }
     }
 }
