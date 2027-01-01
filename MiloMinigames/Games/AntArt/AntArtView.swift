@@ -2,8 +2,11 @@ import SwiftUI
 
 struct AntArtView: View {
     @State private var game = AntArtGame()
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
+
+    static let rules = "Clear the whole picture. Tap the front stack in a lane to send it to one of the 5 waiting spots. Its ants then carry off pixels of its color, one each, until its counter reaches zero and the spot frees up. Ants can only reach pixels on the outside of what's left, so peel the picture from the outside in. If all 5 spots are full and none can reach its color, the game is lost."
 
     var body: some View {
         Group {
@@ -14,7 +17,7 @@ struct AntArtView: View {
             } else {
                 PuzzleSetupView(
                     gameID: AntArtGame.gameID,
-                    rules: "Clear the whole picture. Tap the front stack in a lane to send it to one of the 5 waiting spots. Its ants then carry off pixels of its color, one each, until its counter reaches zero and the spot frees up. Ants can only reach pixels on the outside of what's left, so peel the picture from the outside in. If all 5 spots are full and none can reach its color, the game is lost.",
+                    rules: Self.rules,
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.subject) · \($0.pixelsLeft) pixels left" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -24,6 +27,8 @@ struct AntArtView: View {
         }
         .navigationTitle("Ant Art")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } ?? false, tint: .brown,
+                   summary: game.engine.map { "\($0.subject) · \($0.pixelsLeft) pixels left" } ?? "", rules: Self.rules, onRestart: { if let d = game.engine?.difficulty { game.newGame(d) } }, restartLosesRun: true)
         .toolbar {
             if game.engine != nil {
                 Button("New Game") {
@@ -38,12 +43,13 @@ struct AntArtView: View {
             game.loadSave()
             game.isOnScreen = scenePhase == .active
         }
+        .onChange(of: isPaused) { _, paused in game.isOnScreen = !paused && scenePhase == .active }
         .onDisappear {
             game.isOnScreen = false
             game.persist()
         }
         .onChange(of: scenePhase) { _, phase in
-            game.isOnScreen = phase == .active
+            game.isOnScreen = phase == .active && !isPaused
             if phase != .active { game.persist() }
         }
     }

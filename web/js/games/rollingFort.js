@@ -1,5 +1,6 @@
 // Rolling Fort view: the fort rolls and fires on its own; buy Floors, tap a
 // Floor to arm, upgrade or sell it, and spend Energy on a Blast or a Repair.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, segmented, bestScoresLine, makeCanvas, roundRect, haptic, loop, localPoint } from "../core/ui.js";
 import { saves, bests, prefs, cap } from "../core/store.js";
 import { FX, lighten, rgb } from "./fx.js";
@@ -318,11 +319,11 @@ export default {
       offerShown = false;
       hud();
       if (paused && !R.isOver(e)) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · ${R.score(e)} m · ${R.floorCount(e)} floor${R.floorCount(e) === 1 ? "" : "s"}`),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: TINT, summary: `${cap(e.difficulty)} · ${R.score(e)} m · ${R.floorCount(e)} floor${R.floorCount(e) === 1 ? "" : "s"}`, rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { start(R.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+        });
       }
       stop?.();
       let sinceSave = 0, sinceHud = 0;

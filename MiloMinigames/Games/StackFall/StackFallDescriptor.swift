@@ -3,8 +3,8 @@ import SwiftUI
 struct StackFallDescriptor: MinigameDescriptor {
     let id = StackFallGame.gameID
     let title = "Stack Fall"
-    let iconSystemName = "square.stack.3d.down.forward.fill"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Stack tidy, fall fast"
+    var progress: String? { bestProgress() }
 
     func makeView() -> AnyView { AnyView(StackFallView()) }
 }

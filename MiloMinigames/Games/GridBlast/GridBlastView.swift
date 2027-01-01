@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GridBlastView: View {
     @State private var game = GridBlastGame()
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -10,6 +11,8 @@ struct GridBlastView: View {
     static let play = "gridBlastPlay"
     static let tint = Color.indigo
 
+    static let rules = "Drag a piece from the tray onto the grid. Fill a whole row or column to clear it. Clear with placement after placement to build a Streak that multiplies your points. Once all three pieces are placed you get three more; the game ends when none of them fit."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -17,7 +20,7 @@ struct GridBlastView: View {
             } else {
                 PuzzleSetupView(
                     gameID: GridBlastGame.gameID,
-                    rules: "Drag a piece from the tray onto the grid. Fill a whole row or column to clear it. Clear with placement after placement to build a Streak that multiplies your points. Once all three pieces are placed you get three more; the game ends when none of them fit.\n\n" + bestScoresLine(GridBlastGame.gameID),
+                    rules: Self.rules + "\n\n" + bestScoresLine(GridBlastGame.gameID),
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -27,6 +30,8 @@ struct GridBlastView: View {
         }
         .navigationTitle("Grid Blast")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isOver } ?? false, tint: Self.tint,
+                   summary: game.engine.map { "\($0.difficulty.title) · Score \($0.score)" } ?? "", rules: Self.rules, onRestart: { if let d = game.engine?.difficulty { game.newGame(d) } }, restartLosesRun: true)
         .toolbar {
             if game.engine != nil {
                 Button("New Game") {

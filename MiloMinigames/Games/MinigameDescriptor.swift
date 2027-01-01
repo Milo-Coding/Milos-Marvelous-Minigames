@@ -6,8 +6,27 @@ import SwiftUI
 protocol MinigameDescriptor: Identifiable where ID == String {
     var id: String { get }
     var title: String { get }
-    /// SF Symbol name shown on the library card.
-    var iconSystemName: String { get }
-    var difficultyOptions: [String] { get }
+    /// A few words for the library card until there is progress to show.
+    var tagline: String { get }
+    /// How far the player has come, for the library card, or nil if the game
+    /// has nothing to show yet.
+    var progress: String? { get }
     func makeView() -> AnyView
+}
+
+extension MinigameDescriptor {
+    var progress: String? { nil }
+
+    /// For games with a Best: the highest on any difficulty.
+    func bestProgress(_ unit: String? = nil) -> String? {
+        let best = PuzzleDifficulty.allCases.map { BestScores.shared.best(for: id, $0) }.max() ?? 0
+        guard best > 0 else { return nil }
+        return "Best " + (unit.map { plural(best, $0) } ?? best.formatted())
+    }
+
+    /// For level games: the newest level and the stars so far.
+    var levelProgress: String? {
+        let p = LevelStore.shared.progress(for: id)
+        return p.newest > 1 ? "Level \(p.newest) · \(p.totalStars) ★" : nil
+    }
 }

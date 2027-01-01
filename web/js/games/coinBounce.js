@@ -1,4 +1,5 @@
 // Coin Bounce view: coins bounce in a steel drum and pay when they hit a Pad.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, cap, clockText } from "../core/store.js";
 import { randomSeed } from "../core/rng.js";
@@ -275,11 +276,11 @@ export default {
         h("div", { style: { ...wide, display: "flex", gap: "8px" } }, shopButton("pad", "Add Pad"), shopButton("coin", "Add Coin"), shopButton("merge", "Merge"))));
       hud();
       if (paused && !C.isOver(e)) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, summary(e)),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: TINT, summary: summary(e), rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { start(C.create(e.difficulty, randomSeed())); }, restartLosesRun: true,
+        });
       }
       stop?.();
       let sinceSave = 0, ended = false;

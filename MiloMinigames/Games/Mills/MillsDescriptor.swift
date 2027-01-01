@@ -3,8 +3,7 @@ import SwiftUI
 struct MillsDescriptor: MinigameDescriptor {
     let id = MillsView.gameID
     let title = "Mills"
-    let iconSystemName = "squareshape.split.3x3"
-    var difficultyOptions: [String] { AILevel.allCases.map(\.title) }
+    let tagline = "Line up, take a piece"
 
     func makeView() -> AnyView { AnyView(MillsView()) }
 }

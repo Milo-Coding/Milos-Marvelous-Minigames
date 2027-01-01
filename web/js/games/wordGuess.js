@@ -1,4 +1,5 @@
 // Word Guess: find the hidden word in 6 tries. Easy 4 letters, Medium 5, Hard 6.
+import { pauseAction, isMenuOpen } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, haptic, overlayCard } from "../core/ui.js";
 import { saves, prefs, cap, DIFFICULTIES } from "../core/store.js";
 
@@ -58,12 +59,13 @@ export default {
         savedSummary: pending && `${cap(pending.difficulty)} · ${pending.answer.length} letters · Guess ${pending.guesses.length + 1} of ${MAX}`,
         startNeedsConfirmation: !!pending && pending.guesses.length > 0,
         onResume: () => start(pending),
-        onStart: async (d) => {
-          words = await loadWords();
-          const pool = words.answers[LENGTH[d]] ?? ["word"];
-          start({ difficulty: d, answer: pool[Math.floor(Math.random() * pool.length)], guesses: [], current: "" });
-        },
+        onStart: newGame,
       });
+    }
+    async function newGame(d) {
+      words = await loadWords();
+      const pool = words.answers[LENGTH[d]] ?? ["word"];
+      start({ difficulty: d, answer: pool[Math.floor(Math.random() * pool.length)], guesses: [], current: "" });
     }
     function start(e) { pending = null; message = null; finalStats = isOver(e) ? getStats(e.difficulty) : null; engine = e; persist(); render(); loadWords().then((w) => { words = w; }); }
 
@@ -90,6 +92,7 @@ export default {
       persist(); render();
     }
     function onKey(ev) {
+      if (isMenuOpen()) return;
       if (!engine || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (ev.key === "Enter") submit();
       else if (ev.key === "Backspace") del();
@@ -101,10 +104,12 @@ export default {
 
     function playing() {
       const e = engine, L = e.answer.length;
-      ctx.setActions([{ label: "New Game", onClick: async () => {
+      ctx.setActions([!isOver(e) && pauseAction({
+        tint: "var(--green)", canPause: () => !!engine && !isOver(engine), summary: () => `Guess ${e.guesses.length + 1} of ${MAX}`, rules: RULES, onRestart: () => { newGame(e.difficulty); }, restartLosesRun: true,
+      }), { label: "New Game", onClick: async () => {
         if (e.guesses.length && !isOver(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
         saves.delete(ID); engine = null; render();
-      } }]);
+      } }].filter(Boolean));
       const W = Math.min(window.innerWidth - 32, 420);
       const tile = Math.min(62, (W - (L - 1) * 6) / L, (window.innerHeight - 380) / MAX - 6);
       const grid = h("div", { style: { display: "flex", flexDirection: "column", gap: "6px", alignItems: "center" } });

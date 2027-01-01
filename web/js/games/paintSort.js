@@ -1,5 +1,6 @@
 // Paint Sort: pour paint between vials until each holds one color. A pour moves
 // the whole top run onto the same color or into an empty vial, as much as fits.
+import { pauseAction } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap } from "../core/store.js";
 import { makeRng, rshuffle } from "../core/rng.js";
@@ -198,10 +199,12 @@ export default {
 
     function playing() {
       const e = engine;
-      ctx.setActions([{ label: "New Game", onClick: async () => {
+      ctx.setActions([!isWon(e) && pauseAction({
+        tint: "#e0488b", canPause: () => !!engine && !isWon(engine), summary: () => `${sorted(engine)} of ${colorCount(engine)} sorted`, rules: RULES, onRestart: () => { restart(); },
+      }), { label: "New Game", onClick: async () => {
         if (e.moveCount > 0 && !isWon(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
         saves.delete(ID); engine = null; render();
-      } }]);
+      } }].filter(Boolean));
       sortedEl = h("div.mono", { style: { fontSize: "28px", fontWeight: 700 } });
       boardEl = h("div", { style: { display: "flex", flexDirection: "column", gap: "28px", paddingTop: "24px" } });
       footerEl = h("div");

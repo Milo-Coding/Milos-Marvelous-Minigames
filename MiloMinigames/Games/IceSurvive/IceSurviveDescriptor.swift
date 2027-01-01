@@ -4,8 +4,8 @@ struct IceSurviveDescriptor: MinigameDescriptor {
     static let gameID = "iceSurvive"
     let id = Self.gameID
     let title = "Ice Survive"
-    let iconSystemName = "snowflake"
-    var difficultyOptions: [String] { PuzzleDifficulty.allCases.map(\.title) }
+    let tagline = "Last the winter"
+    var progress: String? { bestProgress("night") }
 
     static let style = HeroDefenseStyle(
         gameID: gameID,

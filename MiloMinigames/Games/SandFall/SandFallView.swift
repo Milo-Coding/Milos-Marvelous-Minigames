@@ -10,6 +10,8 @@ struct SandFallView: View {
 
     static let tint = Color.orange
 
+    static let rules = "Pieces of colored sand fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. A landed piece crumbles into sand. When one color's sand reaches from the left wall to the right wall, all of it clears. Clearing more bands from one piece multiplies their points. Every 5 bands the pieces fall faster. Easy uses 3 colors, Medium 4 and Hard 5."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -17,7 +19,7 @@ struct SandFallView: View {
             } else {
                 PuzzleSetupView(
                     gameID: SandFallGame.gameID,
-                    rules: "Pieces of colored sand fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. A landed piece crumbles into sand. When one color's sand reaches from the left wall to the right wall, all of it clears. Clearing more bands from one piece multiplies their points. Every 5 bands the pieces fall faster. Easy uses 3 colors, Medium 4 and Hard 5.\n\n" + bestScoresLine(SandFallGame.gameID),
+                    rules: Self.rules + "\n\n" + bestScoresLine(SandFallGame.gameID),
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Level \($0.level)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -187,27 +189,9 @@ struct SandFallView: View {
 
     // MARK: - Pause
 
-    /// Covers the Well so a paused game can't be studied.
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)")
-                    .foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)", rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 

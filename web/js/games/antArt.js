@@ -1,5 +1,6 @@
 // Ant Art view: the Picture on a canvas, the Waiting Area and Lanes below,
 // and Ants marching between them on an overlay canvas.
+import { pauseAction, isMenuOpen } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, makeCanvas, loop, roundRect, haptic } from "../core/ui.js";
 import { saves, cap } from "../core/store.js";
 import * as A from "./antArtEngine.js";
@@ -122,6 +123,7 @@ export default {
     }
 
     function frame(dt) {
+      if (isMenuOpen()) return;
       if (!engine) return;
       clock += dt;
       sinceStep += dt;
@@ -164,10 +166,12 @@ export default {
 
     function playing() {
       const e = engine;
-      ctx.setActions([{ label: "New Game", onClick: async () => {
+      ctx.setActions([!A.isFinished(e) && pauseAction({
+        tint: "#8b5a2b", canPause: () => !!engine && !A.isFinished(engine), summary: () => `${e.subject} · ${A.pixelsLeft(e)} pixels left`, rules: RULES, onRestart: () => { start(A.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); persist(); }, restartLosesRun: true,
+      }), { label: "New Game", onClick: async () => {
         if (e.taps > 0 && !A.isFinished(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
         saves.delete(ID); engine = null; render();
-      } }]);
+      } }].filter(Boolean));
       const side = Math.max(160, Math.min(window.innerWidth - 32, 528, window.innerHeight - 400));
       pic = makeCanvas(side, side);
       overlay = makeCanvas(10, 10);

@@ -1,5 +1,6 @@
 // Grid Blast: drag pieces from the Tray onto an 8x8 grid; full rows and
 // columns clear. Pieces never turn. Ends when nothing in the Tray fits.
+import { pauseAction } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, bests, cap, plural } from "../core/store.js";
 import { makeRng, rnext, rint } from "../core/rng.js";
@@ -176,10 +177,12 @@ export default {
 
     function playing() {
       const e = engine;
-      ctx.setActions([{ label: "New Game", onClick: async () => {
+      ctx.setActions([hasMove(e) && pauseAction({
+        tint: "var(--accent)", canPause: () => !!engine && hasMove(engine), summary: () => `${cap(e.difficulty)} · Score ${engine.score}`, rules: RULES, onRestart: () => { start(create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+      }), { label: "New Game", onClick: async () => {
         if (e.placements > 0 && hasMove(e) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
         saves.delete(ID); engine = null; render();
-      } }]);
+      } }].filter(Boolean));
       const W = Math.min(window.innerWidth - 32, 528);
       cell = Math.min(W / SIZE, (window.innerHeight - 300) / (SIZE + 4));
       boardX = (W - cell * SIZE) / 2; boardY = 6;

@@ -24,6 +24,8 @@ struct StackFallView: View {
         return BlockCellView.color(index)
     }
 
+    static let rules = "Pieces fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. Hold keeps one piece for later. Fill a row to clear it; every 10 rows the pieces fall faster. The game ends when a new piece has no room."
+
     var body: some View {
         Group {
             if let engine = game.engine {
@@ -31,7 +33,7 @@ struct StackFallView: View {
             } else {
                 PuzzleSetupView(
                     gameID: StackFallGame.gameID,
-                    rules: "Pieces fall into the well. Drag sideways to move, tap to turn, drag down to drop faster, or flick down to drop at once. Hold keeps one piece for later. Fill a row to clear it; every 10 rows the pieces fall faster. The game ends when a new piece has no room.\n\n" + bestScoresLine(StackFallGame.gameID),
+                    rules: Self.rules + "\n\n" + bestScoresLine(StackFallGame.gameID),
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · Score \($0.score) · Level \($0.level)" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -240,27 +242,9 @@ struct StackFallView: View {
 
     // MARK: - Pause
 
-    /// Covers the Well so a paused game can't be studied.
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)")
-                    .foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: "\(engine.difficulty.title) · Score \(engine.score) · Level \(engine.level)", rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 }
 

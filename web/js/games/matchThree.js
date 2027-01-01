@@ -1,4 +1,5 @@
 // Match Three: plays back the engine's steps so swaps, clears and falls animate.
+import { pauseAction } from "../core/menus.js";
 import { h, clear, confirmDestructive, dialog, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap } from "../core/store.js";
 import { SIZE, MODES, create, applySwap, areAdjacent, didWin, isFinished } from "./matchThreeEngine.js";
@@ -26,6 +27,12 @@ function gemSVG(g) {
   const ring = g.special === "bomb" ? `box-shadow:0 0 0 2.5px #fff, 0 0 8px ${col};border-radius:50%;` : "";
   return `<div style="position:relative;width:100%;height:100%;${ring}"><svg viewBox="0 0 100 100" width="100%" height="100%" style="filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))"><defs><linearGradient id="g${g.kind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".75"/><stop offset="1" stop-color="${col}"/></linearGradient></defs><g fill="url(#g${g.kind})">${SHAPES[g.kind]}</g></svg>${mark}</div>`;
 }
+
+const RULES = `Swap two neighboring gems to line up three or more of a kind. They clear, and the gems above fall. If the fall makes another match, that's a Cascade, and each one multiplies its points.
+
+Bigger matches make Powerups: a Row Clearer, a Column Clearer, a Bomb or a Color Clearer. Match one to set it off.
+
+Reach the target score before you run out of moves, or play Unlimited with no target at all.`;
 
 export default {
   mount(ctx) {
@@ -187,6 +194,10 @@ export default {
     function playing() {
       const e = engine;
       ctx.setActions([
+        !isFinished(e) && !runEnded && pauseAction({
+          tint: "#af52de", canPause: () => !animating && !isFinished(engine) && !runEnded, summary: () => `Score ${engine.score.toLocaleString()}`, rules: RULES,
+          onRestart: () => newGame(engine.unlimited ? "unlimited" : engine.difficulty, true), restartLosesRun: true,
+        }),
         e.unlimited && !runEnded && { label: "End", onClick: async () => {
           if (animating) return;
           if (await confirmDestructive("End this game?", "End Game", "You'll see your final score. The game can't be resumed afterwards.")) {

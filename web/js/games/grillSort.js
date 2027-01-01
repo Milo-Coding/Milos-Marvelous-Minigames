@@ -1,4 +1,5 @@
 // Grill Sort view: tap a food then a grill, or drag it across.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, overlayCard, haptic } from "../core/ui.js";
 import { saves, cap, clockText } from "../core/store.js";
 import * as G from "./grillSortEngine.js";
@@ -217,14 +218,11 @@ export default {
         h("div.toolbar-row", { style: { gap: "24px" } }, boosterEls.undo, boosterEls.shuffle)));
       drawBoard();
       if (paused && !G.isFinished(e)) {
-        const card = h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10, textAlign: "center", padding: "20px" } },
-          h("div", { style: { fontSize: "56px", color: "var(--orange)" } }, "⏸"),
-          h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · ${clockText(e.timeLeft)} left · ${e.cleared}/${e.totalTriples} cleared`),
-          h("button.btn.prominent", { style: { background: "var(--orange)" }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { style: { color: "var(--orange)" }, on: { click: () => { G.restart(engine); selected = null; paused = false; persist(); render(); } } }, "Restart"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library"));
-        root.append(card);
+        pauseMenu(root, {
+          tint: "var(--orange)", summary: `${cap(e.difficulty)} · ${clockText(e.timeLeft)} left · ${e.cleared}/${e.totalTriples} cleared`, rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { G.restart(engine); selected = null; paused = false; persist(); render(); },
+        });
       } else if (G.isFinished(e)) {
         const won = G.isWon(e);
         overlayCard(root,

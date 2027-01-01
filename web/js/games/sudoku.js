@@ -1,4 +1,5 @@
 // Single-player Sudoku. Cells are 0..<81, row-major; 0 means empty.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, confirmDestructive, dialog, overlayCard } from "../core/ui.js";
 import { saves, cap, plural } from "../core/store.js";
 import { makeRng, rshuffle } from "../core/rng.js";
@@ -104,6 +105,10 @@ function applyMove(e, move) {
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+const RULES = `Fill the grid so that every row, every column and every 3×3 box holds each digit from 1 to 9 once. Every puzzle has exactly one solution.
+
+Tap a cell, then a digit. Turn on Notes to pencil in the digits a cell could still be.`;
+
 export default {
   mount(ctx) {
     const root = ctx.root;
@@ -207,7 +212,7 @@ export default {
     function playing() {
       const e = engine;
       ctx.setActions([
-        canPause() && { label: paused ? "▶︎" : "❚❚", onClick: () => (paused ? resume() : pause(true)) },
+        canPause() && !paused && { label: "❚❚", onClick: () => pause(true) },
         { label: "New", onClick: async () => {
           const d = await dialog("New Game", null, ["easy", "medium", "hard"].map((x) => ({ label: cap(x), value: x })));
           if (d) newGame(d);
@@ -269,14 +274,16 @@ export default {
           h("button.btn" + (notesMode ? ".prominent" : ""), { on: { click: () => { notesMode = !notesMode; render(); } } }, notesMode ? "✎ Notes On" : "✎ Notes Off")),
         digits);
       const playArea = h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", position: "relative" } },
-        h("div", { style: { display: "flex", flexDirection: "column", gap: "16px", visibility: paused ? "hidden" : "visible" } }, board, controls),
-        paused && h("div", {
-          style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", background: "var(--fill)", borderRadius: "16px" },
-        }, h("div", { style: { fontSize: "64px", color: "var(--accent)" } }, "⏸"), h("div", { style: { fontSize: "32px", fontWeight: 800 } }, "Paused"),
-        h("button.btn.prominent", { style: { width: "200px" }, on: { click: resume } }, "▶︎ Resume")));
+        h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } }, board, controls));
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
         h("div.hud.mono", { style: { color: "var(--text2)", fontSize: "15px", fontWeight: 500 } }, h("span", cap(e.difficulty)), clockEl, h("span", `Mistakes: ${e.mistakes}`)),
         playArea));
+      if (paused && canPause()) {
+        pauseMenu(root, {
+          summary: `${cap(e.difficulty)} · ${e.values.filter(Boolean).length} of 81 filled`, rules: RULES, onResume: resume,
+          onRestart: () => start({ ...e, values: e.givens.slice(), notes: e.givens.map(() => []), mistakes: 0 }, 0, false), restartLosesRun: true,
+        });
+      }
       if (isFinished(e)) {
         winShown = true;
         const card = overlayCard(root, h("h2", "Solved!"),

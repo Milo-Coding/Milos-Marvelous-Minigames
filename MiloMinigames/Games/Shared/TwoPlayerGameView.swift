@@ -78,6 +78,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
     @AppStorage private var level: AILevel
     @AppStorage private var firstMove: FirstMove
     @AppStorage private var flipEachTurn: Bool
+    @State private var isPaused = false
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -115,6 +116,8 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: session.engine.map { !$0.isFinished } ?? false, tint: .blue,
+                   summary: session.engine.map(progress) ?? "", rules: rules, onRestart: restart, restartLosesRun: true)
         .toolbar {
             if session.engine != nil {
                 Button("New Game") {
@@ -142,6 +145,11 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
 
     private func start() {
         session.newGame(makeEngine(), opponent: opponent, firstMove: firstMove)
+    }
+
+    /// A new game with the same settings.
+    private func restart() {
+        session.newGame(makeEngine(), opponent: session.opponent, firstMove: session.firstMove)
     }
 
     private var setup: some View {
@@ -262,7 +270,7 @@ struct TwoPlayerGameView<Engine: TwoPlayerEngine, Board: View, Marker: View>: Vi
     private func endCard(_ engine: Engine) -> some View {
         VStack(spacing: 12) {
             Text(session.resultTitle).font(.largeTitle.bold())
-            Button("Play Again") { session.newGame(makeEngine(), opponent: session.opponent, firstMove: session.firstMove) }
+            Button("Play Again", action: restart)
                 .buttonStyle(.borderedProminent)
             Button("Change Settings") { session.abandon() }
         }

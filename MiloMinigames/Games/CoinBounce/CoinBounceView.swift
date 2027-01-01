@@ -6,7 +6,6 @@ struct CoinBounceView: View {
     @State private var game = CoinBounceGame()
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
     static let tint = Color(red: 0.18, green: 0.62, blue: 0.27)
     static let rules = "Coins drop off the belt into the drum. Every time one hits a striped pad it's thrown back up and pays you: copper $1, gold $3, emerald $9, sapphire $27, ruby $81, diamond $243. Spend the cash as you go. Add Coin drops in another copper coin, up to \(Engine.maxCoins). Merge turns two coins of your lowest matching kind into one of the next, worth three times as much, and makes room for more. Add Pad puts a pad on another wall, up to \(Engine.maxPads). Everything costs more each time you buy it. Spending never sets you back: earn the goal in all, before time runs out. A coin that hops out rides the belt again."
@@ -168,24 +167,8 @@ struct CoinBounceView: View {
     // MARK: - Cards
 
     private func pauseCard(_ engine: Engine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(Self.tint)
-                Text("Paused").font(.largeTitle.bold())
-                Text(summary(engine)).foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Self.tint)
-                    .font(.headline)
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: Self.tint, summary: summary(engine), rules: Self.rules,
+                  onResume: game.resume, onRestart: { game.abandon(); game.newGame(engine.difficulty) }, restartLosesRun: true)
     }
 
     private func endCard(_ engine: Engine) -> some View {

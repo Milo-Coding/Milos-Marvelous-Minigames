@@ -1,5 +1,6 @@
 // Hero Defense view, shared by Bow Rider and Ice Survive. Drag anywhere on
 // the field for a joystick; the camera follows the Hero, 100 units wide.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, bests, cap, plural } from "../core/store.js";
 import { FX, rgb } from "./fx.js";
@@ -167,11 +168,11 @@ export function heroDefense(style) {
         cv.canvas.addEventListener("pointercancel", release);
 
         if (paused && !e.isOver) {
-          root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-            h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-            h("div", { style: { color: "var(--text2)" } }, summary(e)),
-            h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-            h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+          pauseMenu(root, {
+            tint: TINT, summary: summary(e), rules: RULES,
+            onResume: () => { paused = false; render(); },
+            onRestart: () => { start(E.create(variant, e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+          });
         }
         stop?.();
         let sinceSave = 0;

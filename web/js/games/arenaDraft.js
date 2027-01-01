@@ -1,4 +1,5 @@
 // Arena Draft view: pick cards over the arena, then watch the battle.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, bests, prefs, cap } from "../core/store.js";
 import { FX, rgb } from "./fx.js";
@@ -210,7 +211,7 @@ export default {
         updateTime();
       }
       ctx.setActions([
-        e.phase === "battle" && !paused && { label: "❚❚", onClick: () => { paused = true; render(); } },
+        !A.isOver(e) && !paused && { label: "❚❚", onClick: () => { paused = true; render(); } },
         { label: "New Game", onClick: async () => {
           if (A.hasStarted(engine) && !A.isOver(engine) && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
           saves.delete(ID); engine = null; render();
@@ -254,12 +255,12 @@ export default {
       clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" } },
         headerEl, h("div", { style: { position: "relative" } }, cv.canvas, overlayEl), footerEl));
       updateChrome();
-      if (paused && e.phase === "battle") {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, summary(e)),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+      if (paused && !A.isOver(e)) {
+        pauseMenu(root, {
+          tint: TINT, summary: summary(e), rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { start(A.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+        });
       }
       stop?.();
       let lastBlasts = 0;

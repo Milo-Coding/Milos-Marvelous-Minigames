@@ -4,7 +4,6 @@ struct GrillSortView: View {
     @State private var game = GrillSortGame()
     @State private var confirmAbandon = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
 
     /// The coordinate space drags and Grill frames are measured in.
     static let board = "grillSortBoard"
@@ -13,6 +12,8 @@ struct GrillSortView: View {
     static let foods = ["🌭", "🍢", "🥩", "🍤", "🌽", "🍄", "🧅", "🥕", "🫑", "🍗", "🧀", "🍕"]
     static let foodNames = ["Hot dog", "Skewer", "Steak", "Shrimp", "Corn", "Mushroom",
                             "Onion", "Carrot", "Pepper", "Drumstick", "Cheese", "Pizza"]
+
+    static let rules = "Tap a food, then tap another grill to move it there, or drag it across. Three of the same food on one grill are cooked and cleared, and an empty grill is refilled from the plates beneath it. Locked grills open once the food on their tag is cleared. Clear it all before time runs out."
 
     var body: some View {
         Group {
@@ -23,7 +24,7 @@ struct GrillSortView: View {
             } else {
                 PuzzleSetupView(
                     gameID: GrillSortGame.gameID,
-                    rules: "Tap a food, then tap another grill to move it there, or drag it across. Three of the same food on one grill are cooked and cleared, and an empty grill is refilled from the plates beneath it. Locked grills open once the food on their tag is cleared. Clear it all before time runs out.",
+                    rules: Self.rules,
                     savedSummary: game.pendingSave.map { "\($0.difficulty.title) · \($0.cleared)/\($0.totalTriples) cleared · \(clockText($0.timeLeft)) left" },
                     startNeedsConfirmation: game.newGameNeedsConfirmation,
                     onResume: game.resumeSave,
@@ -126,32 +127,9 @@ struct GrillSortView: View {
         }
     }
 
-    /// Covers the board so a paused game can't be studied.
     private func pauseCard(_ engine: GrillSortEngine) -> some View {
-        ZStack {
-            Rectangle().fill(.background).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Image(systemName: "pause.circle.fill").font(.system(size: 56)).foregroundStyle(.orange)
-                Text("Paused").font(.largeTitle.bold())
-                Text("\(engine.difficulty.title) · \(clockText(engine.timeLeft)) left · \(engine.cleared)/\(engine.totalTriples) cleared")
-                    .foregroundStyle(.secondary)
-                Button("Resume") { withAnimation { game.resume() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .font(.headline)
-                if engine.canRestart {
-                    Button("Restart") { withAnimation { game.restart() } }
-                        .buttonStyle(.bordered)
-                        .tint(.orange)
-                }
-                Button("Quit to Library") {
-                    game.persist()
-                    dismiss()
-                }
-            }
-            .padding(32)
-        }
-        .transition(.opacity)
+        PauseMenu(tint: .orange, summary: "\(engine.difficulty.title) · \(clockText(engine.timeLeft)) left · \(engine.cleared)/\(engine.totalTriples) cleared", rules: Self.rules,
+                  onResume: game.resume, onRestart: engine.canRestart ? { game.restart() } : nil)
     }
 
     private func boosterButton(_ title: String, icon: String, count: Int, enabled: Bool, action: @escaping () -> Void) -> some View {

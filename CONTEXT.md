@@ -1,13 +1,13 @@
 # Milo's Marvelous Minigames
 
-An iOS app that gathers small, original single- and two-player games in one Library.
+An iOS app, with a web version, that gathers small, original single- and two-player games in one Library. `docs/GAME_RULES.md` holds the rules every game follows and the structure each one uses.
 
 ## Language
 
 ### The app
 
 **Minigame**:
-One self-contained game in the Library, with its own title, icon and difficulty options.
+One self-contained game in the Library, with its own title, card picture, look and structure.
 _Avoid_: App, level, mode
 
 **Library**:
@@ -15,8 +15,39 @@ The home screen that lists every Minigame as a card.
 _Avoid_: Menu, home, launcher
 
 **Save**:
-The single in-progress game a Minigame keeps so the player can resume it; the player can delete it from the Library, or clear every Save at once. Bests are not Saves and are kept.
+The single in-progress game a Minigame keeps so the player can resume it; the player can delete it from the Library, or clear every Save at once. Bests, Levels passed and Stars are not Saves and are kept.
 _Avoid_: Slot, profile
+
+**Pause**:
+The same menu in every Minigame: Resume, Restart, Sound, How to Play and Quit to Library, plus Levels in a level game. It covers the board and stops every clock. Leaving the app pauses a real-time game.
+
+**Sound**:
+The one on/off setting for every sound effect, changed in the Library or any Pause menu.
+_Avoid_: Mute, volume
+
+### Level games
+
+**Level**:
+One numbered board of a level game. The same number is always the same board, and the numbers never end.
+_Avoid_: Stage, round
+
+**Challenge**:
+Every fifth Level: clearly harder than the ones around it, with a twist that suits the game.
+_Avoid_: Boss level, bonus level
+
+**Star**:
+What a finished Level earns, 1 to 3. A Level keeps its most; a skipped one has none. Stars never lock anything.
+
+**Level Path**:
+A level game's first screen: its Levels along a winding trail, newest at the top.
+_Avoid_: Map, world
+
+**Skip**:
+Passing the newest Level with no Stars, offered after losing it 3 times.
+
+**Permanent Upgrade**:
+Power bought between runs and kept, in Rolling Fort, Bow Rider and Ice Survive only. It can always be refunded for free.
+_Avoid_: Perk, unlock
 
 ### Two-player board games
 
@@ -69,7 +100,7 @@ _Avoid_: Combo, chain
 
 ### Puzzle games
 
-Puzzle Minigames use Easy/Medium/Hard on seeded boards that are always solvable. There is no level progression and nothing is paid.
+Every board is always solvable. Jam Buster has Levels; the others use Easy, Medium and Hard until they're converted.
 
 **Grill Sort**:
 Sort food onto grills: three of the same item on one Grill clears them, before the timer runs out.
@@ -82,11 +113,8 @@ _Avoid_: Shelf, slot, tray
 A Grill that opens once a specific food item has been cleared.
 
 **Booster**:
-A limited-use Grill Sort helper: Undo or Shuffle, one of each per game.
+A limited-use Grill Sort helper: Undo or Shuffle, one of each per game. Restart replays the same board with fresh ones.
 _Avoid_: Powerup (that's Match Three)
-
-**Pause**:
-Stops Grill Sort's clock and hides the board until the player resumes. Leaving the app pauses too. Restart from the pause card replays the same board with fresh Boosters.
 
 **Ant Art**:
 The Picture starts complete; Ants carry it off pixel by pixel, from the outside in, until it's gone.
@@ -111,14 +139,14 @@ A pixel that touches the outside of what's left of the Picture: the edge, the ba
 _Avoid_: Outermost, edge pixel
 
 **Jam Buster**:
-Each car points one way; tapping a car drives it straight out unless something blocks its path. Clear every car.
+A level game where each car or truck points one way; tapping one drives it straight out unless something blocks its path. Clear them all before the Hearts run out. Boards grow from 5×5 to 10×10, and trucks arrive at Level 4. A Challenge gives a single Heart.
 _Avoid_: Traffic Escape
 
 **Bump**:
-Tapping a blocked Vehicle in Jam Buster or Rush Rescue: it hits whatever is in its way and stays put. In Jam Buster it costs a Heart, and losing 3 Hearts ends the game; in Rush Rescue it's free.
+Tapping a blocked Vehicle in Jam Buster or Rush Rescue: it hits whatever is in its way and stays put. In Jam Buster it costs a Heart; in Rush Rescue it's free.
 
 **Heart**:
-One of the 3 lives in Jam Buster; each Bump costs one.
+One of the 3 lives in a Jam Buster Level (1 in a Challenge); each Bump costs one, and the Hearts left at the end are its Stars. Clearing a Challenge earns all 3.
 _Avoid_: Life, strike
 
 **Rush Rescue**:

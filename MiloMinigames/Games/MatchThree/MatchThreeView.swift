@@ -2,9 +2,18 @@ import SwiftUI
 
 struct MatchThreeView: View {
     @State private var game = MatchThreeGame()
+    @State private var isPaused = false
     @State private var confirmMode: MatchThreeMode?
     @State private var confirmEnd = false
     @Environment(\.scenePhase) private var scenePhase
+
+    static let rules = """
+        Swap two neighboring gems to line up three or more of a kind. They clear, and the gems above fall. If the fall makes another match, that's a Cascade, and each one multiplies its points.
+
+        Bigger matches make Powerups: a Row Clearer, a Column Clearer, a Bomb or a Color Clearer. Match one to set it off.
+
+        Reach the target score before you run out of moves, or play Unlimited with no target at all.
+        """
 
     var body: some View {
         Group {
@@ -16,6 +25,10 @@ struct MatchThreeView: View {
         }
         .navigationTitle("Match Three")
         .navigationBarTitleDisplayMode(.inline)
+        .pauseMenu(isPaused: $isPaused, canPause: game.engine.map { !$0.isFinished } == true && !game.runEnded && !game.isAnimating, tint: .purple,
+                   summary: game.engine.map { "Score \($0.score.formatted())" } ?? "", rules: Self.rules,
+                   onRestart: { if let e = game.engine { game.newGame(e.isUnlimited ? .unlimited : .standard(e.difficulty)) } },
+                   restartLosesRun: true)
         .toolbar {
             if let engine = game.engine {
                 if engine.isUnlimited && !game.runEnded {

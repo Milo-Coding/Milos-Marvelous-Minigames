@@ -1,4 +1,5 @@
 // Gate Rush view: drag anywhere to steer; the squad fires on its own.
+import { pauseMenu } from "../core/menus.js";
 import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
 import { saves, bests, cap } from "../core/store.js";
 import { FX, rgb } from "./fx.js";
@@ -295,11 +296,11 @@ export default {
       cv.canvas.addEventListener("pointercancel", end);
 
       if (paused && !e.isOver) {
-        root.append(h("div", { style: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", zIndex: 10 } },
-          h("div", { style: { fontSize: "56px", color: TINT } }, "⏸"), h("h2", { style: { margin: 0, fontSize: "32px" } }, "Paused"),
-          h("div", { style: { color: "var(--text2)" } }, `${cap(e.difficulty)} · Score ${G.score(e)} · Squad ${e.squad}`),
-          h("button.btn.prominent", { style: { background: TINT }, on: { click: () => { paused = false; render(); } } }, "Resume"),
-          h("button.btn", { on: { click: () => { persist(); ctx.back(); } } }, "Quit to Library")));
+        pauseMenu(root, {
+          tint: TINT, summary: `${cap(e.difficulty)} · Score ${G.score(e)} · Squad ${e.squad}`, rules: RULES,
+          onResume: () => { paused = false; render(); },
+          onRestart: () => { start(G.create(e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
+        });
       }
       stop?.();
       let sinceSave = 0;
