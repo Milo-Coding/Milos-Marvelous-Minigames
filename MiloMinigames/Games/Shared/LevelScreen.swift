@@ -15,6 +15,8 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
     var isSettled = true
     /// Real-time games pause when the app is left.
     var pausesWhenLeft = false
+    /// Offers Colorblind Mode in the Pause menu.
+    var hasColorMarks = false
     /// One more button on the path, for what a game has beside its levels.
     var extra: PathExtra?
     /// The scene behind the board, instead of a wash of the tint.
@@ -68,7 +70,7 @@ struct LevelScreen<Engine: LevelEngine, Board: View>: View {
             .overlay {
                 if session.isPaused {
                     PauseMenu(tint: tint, summary: summary(engine), rules: rules, onResume: { session.resume() }, onRestart: { session.restart() },
-                              restartLosesRun: engine.level == 0,
+                              restartLosesRun: engine.level == 0, hasColorMarks: hasColorMarks,
                               onLevels: { session.showPath() }, onSkip: session.canSkip ? { session.skip() } : nil)
                 } else if showsResult && isOver {
                     card(engine)

@@ -1,6 +1,7 @@
 // Sand Fall view: an hourglass in the desert, drawn grain by grain.
 import { h, makeCanvas, haptic } from "../core/ui.js";
 import { prefs, plural } from "../core/store.js";
+import { colorblind } from "../core/marks.js";
 import { sound } from "../core/sound.js";
 import { optionCard, runGame, runHeader, speedPicker, toyPicker } from "../core/rungame.js";
 import { popupText, wellKeys, wellTouch } from "../core/well.js";
@@ -20,8 +21,9 @@ Pick 3, 4 or 5 colors before you start. They stay the same all game, and each ha
 const RGB = [[0.93, 0.33, 0.35], [0.98, 0.80, 0.22], [0.28, 0.56, 0.96], [0.40, 0.78, 0.32], [0.68, 0.43, 0.93]];
 const css = (c) => `rgb(${RGB[c - 1].map((v) => Math.round(v * 255)).join(",")})`;
 
-/** Red is plain, yellow dotted, blue diagonal, green striped, purple checked. */
+/** In Colorblind Mode, red is plain, yellow dotted, blue diagonal, green striped, purple checked. */
 function textured(c, x, y) {
+  if (!colorblind.isOn) return false;
   switch (c) {
     case 2: return x % 3 === 1 && y % 3 === 1;
     case 3: return (x + y) % 4 === 0;
@@ -56,7 +58,7 @@ export default {
     const offCtx = off.getContext("2d");
     const img = offCtx.createImageData(S.W, S.H);
     const game = runGame(ctx, {
-      id: "sandFall", tint: TINT, rules: RULES, E: S, draw, scene: desert,
+      id: "sandFall", tint: TINT, rules: RULES, hasColorMarks: true, E: S, draw, scene: desert,
       newRun: () => S.create(prefs.get(COLORS, 4), prefs.get(SPEED, 1)), canLoad: (e) => e.rulesVersion === S.RULES_VERSION,
       options: (redraw) => [
         optionCard("Sand Colors", "More colors are harder. Each has its own Best.", toyPicker(COLORS, S.COLOR_CHOICES.map((n) => ({ value: n, label: String(n) })), 4, TINT, redraw)),

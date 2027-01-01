@@ -10,8 +10,8 @@ No game may break these.
 2. **One Save.** Each game keeps one resumable Save.
 3. **Solvable.** A puzzle board can always be solved.
 4. **Original.** No trademarked names, and no copied art or layouts.
-5. **Readable without color.** Anything told apart by color also differs in shape, mark or texture.
-6. **Pausable.** Every game opens the same Pause menu: Resume, Restart, Sound, How to Play, Quit to Library. Real-time games stop completely, and pause when the app is left.
+5. **Readable without color.** Anything told apart by color also differs in shape, mark or texture. Where that would only clutter the picture for everyone else (Cat Hatch, Rush Rescue, Paint Sort, Ant Art and Sand Fall), the marks and textures show in Colorblind Mode, one setting for every game.
+6. **Pausable.** Every game opens the same Pause menu: Resume, Restart, Sound, How to Play, Quit to Library, plus Colorblind Mode in games that have it. Real-time games stop completely, and pause when the app is left.
 7. **Quiet on request.** One Sound setting covers every game, and the phone's silent switch is obeyed.
 8. **Comfortable.** Reduce Motion cuts shaking and particles. Games look right in light and dark mode.
 9. **Permanent power is rare.** Only a game whose whole purpose is one gradually scaling run may carry upgrades from run to run. There are no cosmetic unlocks.

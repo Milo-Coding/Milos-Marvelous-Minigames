@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SandFallView: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     typealias Engine = SandFallEngine
 
     @State private var game = SandFallGame()
@@ -25,7 +26,7 @@ struct SandFallView: View {
         RunScreen(session: game.session, title: "Sand Fall", tint: Self.tint, rules: Self.rules,
                   summary: { "\($0.colors) colors · Score \($0.score.formatted()) · Level \($0.level)" },
                   result: { ("Filled Up!", "\($0.colors) colors · Level \($0.level) · \(plural($0.bands, "band"))") },
-                  bestKey: "\(colors)", isSettled: game.flash == nil, backdrop: AnyView(DesertBackdrop()),
+                  bestKey: "\(colors)", hasColorMarks: true, isSettled: game.flash == nil, backdrop: AnyView(DesertBackdrop()),
                   onPlay: { game.session.play(Engine(colors: colors, startLevel: speed)) },
                   options: {
                       OptionCard(title: "Sand Colors", note: "More colors are harder. Each has its own Best.") {
@@ -77,7 +78,7 @@ struct SandFallView: View {
         let width = cell * CGFloat(Engine.columns), height = cell * CGFloat(Engine.rows)
         let grain = cell / CGFloat(Engine.grainsPerCell)
         return ZStack(alignment: .topLeading) {
-            if let image = SandImage.make(engine) {
+            if let image = SandImage.make(engine, showsMarks: showsMarks) {
                 Image(decorative: image, scale: 1)
                     .interpolation(.none)
                     .resizable()
@@ -142,8 +143,8 @@ struct SandFallView: View {
 }
 
 /// Draws the sand, one pixel a grain, for scaling up without smoothing.
-/// Each color also has its own texture so colors can be told apart without
-/// relying on hue alone.
+/// In Colorblind Mode each color also has its own texture, so colors can be
+/// told apart without relying on hue alone.
 enum SandImage {
     /// RGB for sand colors 1…5: red, yellow, blue, green, purple.
     static let rgb: [(Double, Double, Double)] = [
@@ -173,18 +174,18 @@ enum SandImage {
     }
 
     /// One grain's RGBA bytes.
-    static func pixel(color: UInt8, shade: UInt8, x: Int, y: Int) -> (UInt8, UInt8, UInt8) {
+    static func pixel(color: UInt8, shade: UInt8, x: Int, y: Int, showsMarks: Bool) -> (UInt8, UInt8, UInt8) {
         let c = rgb[Int(color) - 1]
         var f = 0.84 + 0.06 * Double(shade)
-        if textured(color, x: x, y: y) { f *= 0.74 }
+        if showsMarks, textured(color, x: x, y: y) { f *= 0.74 }
         return (UInt8(min(255, c.0 * f * 255)), UInt8(min(255, c.1 * f * 255)), UInt8(min(255, c.2 * f * 255)))
     }
 
-    static func make(_ engine: SandFallEngine) -> CGImage? {
+    static func make(_ engine: SandFallEngine, showsMarks: Bool) -> CGImage? {
         let w = SandFallEngine.width, h = SandFallEngine.height, n = SandFallEngine.grainsPerCell
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         func put(_ x: Int, _ y: Int, _ color: UInt8, _ shade: UInt8) {
-            let (r, g, b) = pixel(color: color, shade: shade, x: x, y: y)
+            let (r, g, b) = pixel(color: color, shade: shade, x: x, y: y, showsMarks: showsMarks)
             let i = (y * w + x) * 4
             bytes[i] = r; bytes[i + 1] = g; bytes[i + 2] = b; bytes[i + 3] = 255
         }
@@ -210,6 +211,7 @@ enum SandImage {
 
 /// A waiting piece drawn small, in its sand color and texture.
 struct SandPiecePreview: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let next: SandFallEngine.Next
     let cell: CGFloat
 
@@ -225,7 +227,7 @@ struct SandPiecePreview: View {
                 // A few texture grains so the preview matches the sand.
                 let g = cell / 4
                 for gy in 0..<4 {
-                    for gx in 0..<4 where SandImage.textured(next.color, x: gx, y: gy) {
+                    for gx in 0..<4 where showsMarks && SandImage.textured(next.color, x: gx, y: gy) {
                         ctx.fill(Path(CGRect(x: rect.minX + CGFloat(gx) * g, y: rect.minY + CGFloat(gy) * g, width: g, height: g)),
                                  with: .color(.black.opacity(0.22)))
                     }

@@ -70,7 +70,7 @@ function vehicleSVG(len, index, direction, along, across, aboard = null) {
     }
     // Arrow on the roof.
     const mid = (rear + back) / 2 + 28;
-    art += `<path d="M${mid - 10} -13L${mid + 8} 0L${mid - 10} 13" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`;
+    art += `<path class="roofarrow" style="--unmarked:${len === 2 ? -11 : -22}px" d="M${mid - 10} -13L${mid + 8} 0L${mid - 10} 13" fill="none" stroke="rgba(255,255,255,.95)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`;
     // The color's mark behind it, upright whichever way the vehicle points.
     art += upright(mid - (len === 2 ? 50 : 62), len === 2 ? 28 : 36);
   }
@@ -78,7 +78,7 @@ function vehicleSVG(len, index, direction, along, across, aboard = null) {
   const flat = direction === "left" || direction === "right", [w, hgt] = flat ? [L, 100] : [100, L];
   return `<svg viewBox="${-w / 2} ${-hgt / 2} ${w} ${hgt}" width="${flat ? along : across}" height="${flat ? across : along}" style="display:block"><g transform="rotate(${ROT[direction]})">${art}</g></svg>`;
 }
-/** A passenger: a round head over shoulders in their color, with its mark. */
+/** A passenger: a round head over shoulders in their color, with any Mark. */
 const person = (color) => h("div", { html: `<svg width="24" height="34" viewBox="0 0 24 34" style="display:block" stroke="rgba(0,0,0,.25)">
   <path d="M3 34V23a9 9 0 0 1 18 0V34Z" fill="${PAINTS[color]}"/><circle cx="12" cy="6.500" r="6" fill="rgb(255,217,179)"/>${mark(color, 12, 26, 11, "#fff", 'stroke="none"')}</svg>`, style: { flex: "none" } });
 
@@ -86,7 +86,7 @@ export default {
   mount(ctx) {
     let timer = null, s = 40, walking = 0, countEl, starsEl, lineEl, baysEl, boardEl, els = new Map();
     const game = levelGame(ctx, {
-      id: "rushRescue", tint: TINT, rules: RULES, E: R, draw, pausesWhenLeft: true,
+      id: "rushRescue", tint: TINT, rules: RULES, hasColorMarks: true, E: R, draw, pausesWhenLeft: true,
       summary: (e) => `${e.rescued}/${e.totalPassengers} rescued`,
       result: (e) => (R.isWon(e)
         ? { title: "Everyone's Safe!", detail: isChallenge(e.level) || !e.timesFull ? `${e.totalPassengers} rescued` : `The bays filled up ${e.timesFull === 1 ? "once" : e.timesFull + " times"}` }

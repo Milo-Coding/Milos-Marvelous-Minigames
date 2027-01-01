@@ -21,7 +21,7 @@ import { pauseMenu, showRules, toyButton } from "./menus.js";
  * scene is a CSS background, or a function that returns an element.
  */
 export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, result, draw, newRun, options = () => [], onTick, onFrame,
-  bestKey = () => "run", canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {}, onRunEnd = () => {},
+  bestKey = () => "run", hasColorMarks = false, canLoad = () => true, unit, scene, isDarkScene = false, isSettled = () => true, onLeave = () => {}, onRunEnd = () => {},
   isCompact = false, startButton = "⌂ Done" }) {
   const root = ctx.root;
   let menu = null, recorded = false, previousBest = 0, isNewBest = false, sinceSave = 0, going = 0;
@@ -98,7 +98,7 @@ export function runGame(ctx, { id, title = ctx.title, tint, rules, E, summary, r
     if (game.paused || game.isOver()) return;
     persist();
     game.paused = true;
-    menu = pauseMenu(root, {
+    menu = pauseMenu(root, { hasColorMarks,
       tint, summary: summary(game.engine), rules, onRestart: game.restart, restartLosesRun: E.hasStarted(game.engine),
       onResume: () => { game.paused = false; menu = null; going = 0; },
     });

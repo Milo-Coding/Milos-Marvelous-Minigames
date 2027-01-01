@@ -3,6 +3,7 @@
 import { h, clear, makeCanvas, loop, haptic } from "../core/ui.js";
 import { sound } from "../core/sound.js";
 import { levels, levelName } from "../core/levels.js";
+import { colorblind } from "../core/marks.js";
 import { starRow } from "../core/menus.js";
 import { levelGame, moveStars } from "../core/levelgame.js";
 import * as A from "./antArtEngine.js";
@@ -22,7 +23,7 @@ const rgb = (c, a = 1) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 25
 const SCENE = `repeating-linear-gradient(90deg, rgba(214,66,61,.24) 0 26px, transparent 26px 52px), repeating-linear-gradient(rgba(214,66,61,.24) 0 26px, transparent 26px 52px), light-dark(#fff7f0, #331a1a)`;
 
 // Each color's own texture, as lines in a unit square, so pixels and Stacks
-// match up without relying on hue. The same as PixelTexture on iOS.
+// match up without relying on hue, in Colorblind Mode. The same as PixelTexture on iOS.
 const TEXTURES = ["", "M0 1L1 0", "M0 .5H1", "M.5 0a.5 .5 0 1 0 .01 0", "M0 0L1 1M0 1L1 0", "M.5 0V1", "M0 0L1 1", "M.5 0V1M0 .5H1", "M0 0H1V1H0Z", "M0 .15H1M0 .85H1"];
 const inkFor = (c) => (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] > 0.62 ? "rgba(0,0,0,.22)" : "rgba(255,255,255,.38)");
 
@@ -40,16 +41,16 @@ function paintPicture(g, W, { size, target, palette }, isGone = () => false) {
     });
     g.fillStyle = rgb(c, 0.45); g.fill(crumbs);
     g.fillStyle = rgb(c); g.fill(tiles);
-    g.strokeStyle = inkFor(c); g.lineWidth = Math.max(0.7, cell * 0.11); g.stroke(marks);
+    g.strokeStyle = inkFor(c); g.lineWidth = Math.max(0.7, cell * 0.11); if (colorblind.isOn) g.stroke(marks);
   });
 }
 
 function stackEl(color, k, count, big, dim = false) {
   const s = big ? 12 : 9, t = `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="-.46 -.46 1.920 1.920"><path d="${TEXTURES[k % 10]}" fill="none" stroke="${inkFor(color)}" stroke-width=".2"/></svg>`;
   return h("div", { style: {
-    height: (big ? 46 : 28) + "px", alignSelf: "stretch", borderRadius: (big ? 11 : 7) + "px", background: `url('data:image/svg+xml,${encodeURIComponent(t)}'), ${rgb(color)}`,
+    height: (big ? 46 : 28) + "px", alignSelf: "stretch", borderRadius: (big ? 11 : 7) + "px", background: rgb(color), position: "relative",
     boxShadow: `0 ${big ? 4 : 2}px 0 color-mix(in srgb, ${rgb(color)}, black 30%), inset 0 0 0 1px rgba(255,255,255,.4)`, display: "flex", alignItems: "center", justifyContent: "center", opacity: dim ? 0.55 : 1, flex: "none",
-  } }, h("b.mono", { style: { color: "#fff", fontSize: (big ? 17 : 12) + "px", background: "rgba(0,0,0,.55)", borderRadius: "99px", padding: big ? "0 7px" : "0 5px" } }, String(count)));
+  } }, h("div.colormark", { style: { position: "absolute", inset: 0, borderRadius: "inherit", background: `url('data:image/svg+xml,${encodeURIComponent(t)}')` } }), h("b.mono", { style: { position: "relative", color: "#fff", fontSize: (big ? 17 : 12) + "px", background: "rgba(0,0,0,.55)", borderRadius: "99px", padding: big ? "0 7px" : "0 5px" } }, String(count)));
 }
 
 const HILL = `<svg viewBox="0 0 90 60" width="100%" height="100%" preserveAspectRatio="none" style="position:absolute;inset:0" aria-hidden="true"><defs><linearGradient id="soil" x2="0" y2="1"><stop stop-color="#a88262"/><stop offset="1" stop-color="#775030"/></linearGradient></defs><path d="M0 60C9 45 20 4 45 4S81 45 90 60Z" fill="url(#soil)"/><ellipse cx="45" cy="33" rx="15" ry="8" fill="#311f13"/><g fill="#c4a78c"><circle cx="20" cy="51" r="1.5"/><circle cx="68" cy="48" r="1.5"/><circle cx="46" cy="13" r="1.5"/><circle cx="56" cy="54" r="1.5"/><circle cx="31" cy="48" r="1.5"/></g></svg>`;
@@ -96,6 +97,10 @@ export default {
       result: (e) => (A.isWon(e) ? { title: "Picture Cleared!", detail: A.starsOf(e) === 3 ? "It's in your gallery" : `You used ${e.spotsUsed} hills at once. 3 stars takes ${e.waiting.length - 2}` }
         : { title: "Stuck!", detail: "Every ant hill is taken and none can reach its color." }),
     });
+
+    const redraw = () => { if (game.engine && pic) drawPicture(); };
+    addEventListener("colorblind", redraw);
+    ctx.onCleanup(() => removeEventListener("colorblind", redraw));
 
     function tapLane(l) {
       if (game.paused || game.isOver() || A.tap(game.engine, l) == null) return;

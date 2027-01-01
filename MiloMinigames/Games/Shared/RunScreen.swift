@@ -13,6 +13,8 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
     let result: (Engine) -> (title: String, detail: String)
     /// The Best to show on the start screen.
     var bestKey = BestScores.run
+    /// Offers Colorblind Mode in the Pause menu.
+    var hasColorMarks = false
     /// What a score counts, e.g. "wave"; plain points if nil.
     var unit: String?
     /// False while the last move is still playing out.
@@ -88,7 +90,7 @@ struct RunScreen<Engine: RunEngine, Options: View, Board: View>: View {
             .overlay {
                 if session.isPaused {
                     PauseMenu(tint: tint, summary: summary(engine), rules: rules, onResume: session.resume, onRestart: session.restart,
-                              restartLosesRun: engine.hasStarted)
+                              restartLosesRun: engine.hasStarted, hasColorMarks: hasColorMarks)
                 } else if showsResult && isOver {
                     let text = result(engine)
                     RunResultCard(tint: tint, title: text.title, detail: text.detail, score: engine.score, best: session.shownBest, unit: unit,

@@ -86,6 +86,18 @@ struct SoundButton: View {
     }
 }
 
+/// The on/off button for Colorblind Mode, in every game that has Marks.
+struct ColorblindButton: View {
+    @AppStorage(ColorMark.settingKey) private var isOn = ColorMark.isOnByDefault
+
+    var body: some View {
+        Button { isOn.toggle(); Sound.tap.play() } label: {
+            Label(isOn ? "Colorblind Mode On" : "Colorblind Mode Off", systemImage: isOn ? "eye.fill" : "eye")
+                .contentTransition(.symbolEffect(.replace))
+        }
+    }
+}
+
 /// The toolbar button that opens the Pause menu.
 struct PauseButton: View {
     let action: () -> Void
@@ -105,6 +117,8 @@ struct PauseMenu: View {
     var onRestart: (() -> Void)?
     /// Set when restarting throws away a run rather than replaying a board.
     var restartLosesRun = false
+    /// Games that tell things apart by color offer Colorblind Mode.
+    var hasColorMarks = false
     /// Level games: back to the level path.
     var onLevels: (() -> Void)?
     /// Level games: past this level, once that's allowed.
@@ -137,6 +151,7 @@ struct PauseMenu: View {
                             Button { withAnimation { onSkip() } } label: { Label("Skip Level", systemImage: "forward.fill") }
                         }
                         SoundButton()
+                        if hasColorMarks { ColorblindButton() }
                         Button { showsRules = true } label: { Label("How to Play", systemImage: "questionmark.circle") }
                         Button { dismiss() } label: { Label("Quit to Library", systemImage: "square.grid.2x2.fill") }
                     }

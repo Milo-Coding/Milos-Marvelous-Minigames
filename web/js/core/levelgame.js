@@ -17,7 +17,7 @@ import { levelPath, levelResult, pauseMenu, starRow } from "./menus.js";
  * scene is a CSS background for the board, and isDarkScene says it's dark even
  * in light mode.
  */
-export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLeave = () => {}, isSettled = () => true, pausesWhenLeft = false, extra, scene, isDarkScene = false }) {
+export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLeave = () => {}, isSettled = () => true, pausesWhenLeft = false, hasColorMarks = false, extra, scene, isDarkScene = false }) {
   const root = ctx.root;
   let saved = null, menu = null, recorded = false;
   const isFinished = (e) => E.isWon(e) || E.isLost(e);
@@ -102,7 +102,7 @@ export function levelGame(ctx, { id, tint, rules, E, summary, result, draw, onLe
     onLeave();
     persist();
     game.paused = true;
-    menu = pauseMenu(root, {
+    menu = pauseMenu(root, { hasColorMarks,
       tint, summary: summary(game.engine), rules,
       onResume: () => { game.paused = false; menu = null; },
       onRestart: game.restart, restartLosesRun: game.engine.level === 0, onLevels: path, onSkip: canSkip() ? skip : null,

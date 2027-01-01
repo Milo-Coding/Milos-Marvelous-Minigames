@@ -29,7 +29,7 @@ struct RushRescueView: View {
     var body: some View {
         LevelScreen(session: game.session, title: "Rush Rescue", tint: Self.tint, rules: Self.rules,
                     summary: { "\($0.rescued)/\($0.totalPassengers) rescued" }, result: Self.result,
-                    isSettled: game.riders.isEmpty, pausesWhenLeft: true) { RushRescueBoard(game: game, engine: $0) }
+                    isSettled: game.riders.isEmpty, pausesWhenLeft: true, hasColorMarks: true) { RushRescueBoard(game: game, engine: $0) }
             .onAppear { game.isOnScreen = scenePhase == .active }
             .onDisappear { game.isOnScreen = false }
             .onChange(of: scenePhase) { _, phase in game.isOnScreen = phase == .active }
@@ -264,6 +264,7 @@ struct RushRescueGrid: View {
 /// windows, lights and an arrow on the roof. In a Bay (`aboard` set) the roof
 /// is open to show its seats filling up.
 struct VehicleArt: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let length: Int
     /// The color's index, for its paint and its mark.
     let paint: Int
@@ -362,7 +363,7 @@ struct VehicleArt: View {
             var upright = ctx
             upright.translateBy(x: front - u * (length == 4 ? 0.06 : 0.22), y: 0)
             upright.rotate(by: -angle)
-            if length < 4 { ColorMark.draw(paint, in: upright, at: .zero, size: u * 0.2, paint: .white) }
+            if length < 4, showsMarks { ColorMark.draw(paint, in: upright, at: .zero, size: u * 0.2, paint: .white) }
             return
         }
 
@@ -390,12 +391,13 @@ struct VehicleArt: View {
         }
 
         // Arrow on the roof.
-        let mid = (rear + wsBack) / 2 + u * 0.04 + u * 0.24
+        // Moved forward to make room for a Mark.
+        let mid = (rear + wsBack) / 2 + u * (showsMarks ? 0.28 : length == 2 ? 0.17 : 0.06)
         // The color's mark behind it, upright whichever way the Vehicle points.
         var upright = ctx
         upright.translateBy(x: mid - u * (length == 2 ? 0.5 : 0.62), y: 0)
         upright.rotate(by: -angle)
-        ColorMark.draw(paint, in: upright, at: .zero, size: u * (length == 2 ? 0.28 : 0.36), paint: .white)
+        if showsMarks { ColorMark.draw(paint, in: upright, at: .zero, size: u * (length == 2 ? 0.28 : 0.36), paint: .white) }
         var arrow = Path()
         arrow.move(to: CGPoint(x: mid - u * 0.1, y: -u * 0.13))
         arrow.addLine(to: CGPoint(x: mid + u * 0.08, y: 0))
@@ -404,8 +406,9 @@ struct VehicleArt: View {
     }
 }
 
-/// A Passenger: a round head over shoulders in their color, with its mark.
+/// A Passenger: a round head over shoulders in their color, with any Mark.
 struct PassengerFigure: View {
+    @AppStorage(ColorMark.settingKey) private var showsMarks = ColorMark.isOnByDefault
     let color: Int
 
     var body: some View {
@@ -424,7 +427,7 @@ struct PassengerFigure: View {
             let head = Path(ellipseIn: CGRect(x: w / 2 - headR, y: h * 0.42 - headR * 2, width: headR * 2, height: headR * 2))
             ctx.fill(head, with: .color(Color(red: 1, green: 0.85, blue: 0.7)))
             ctx.stroke(head, with: .color(.black.opacity(0.25)), lineWidth: 0.8)
-            ColorMark.draw(color, in: ctx, at: CGPoint(x: w / 2, y: h * 0.78), size: w * 0.42, paint: .white)
+            if showsMarks { ColorMark.draw(color, in: ctx, at: CGPoint(x: w / 2, y: h * 0.78), size: w * 0.42, paint: .white) }
         }
     }
 }
