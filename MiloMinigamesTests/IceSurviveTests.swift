@@ -5,8 +5,8 @@ import Testing
 struct IceSurviveTests {
     typealias Engine = HeroDefenseEngine
 
-    static func game(seed: UInt64 = 1, _ d: PuzzleDifficulty = .medium) -> Engine {
-        Engine(variant: .iceSurvive, difficulty: d, seed: seed)
+    static func game(seed: UInt64 = 1) -> Engine {
+        Engine(variant: .iceSurvive, seed: seed)
     }
 
     static func run(_ e: inout Engine, for limit: Double, until done: (Engine) -> Bool = { _ in false }) {
@@ -24,7 +24,7 @@ struct IceSurviveTests {
     @Test func treesStandAwayFromTheBase() {
         let e = Self.game()
         #expect(e.trees.count >= 20)
-        #expect(e.trees.allSatisfy { hypot($0.x - Engine.baseX, $0.y - Engine.baseY) > 50 })
+        #expect(e.trees.allSatisfy { hypot($0.x - e.baseX, $0.y - e.baseY) > 50 })
     }
 
     @Test func choppingATreeFillsTheStack() throws {
@@ -55,7 +55,7 @@ struct IceSurviveTests {
         Self.run(&e, for: 10) { $0.trees[0].wood == 0 }
         #expect(e.trees[0].wood == 0)
         #expect(e.carriedWood == Engine.treeWood)
-        e.setHero(x: Engine.baseX, y: Engine.baseY + 18)
+        e.setHero(x: e.baseX, y: e.baseY + 18)
         Self.run(&e, for: Engine.treeRegrow + 1)
         #expect(e.trees[0].wood == Engine.treeWood)
     }
@@ -65,7 +65,7 @@ struct IceSurviveTests {
         let tree = try #require(e.trees.first)
         Self.standBy(tree, &e)
         Self.run(&e, for: 10) { $0.carriedWood == 4 }
-        e.setHero(x: Engine.baseX, y: Engine.baseY + 18)
+        e.setHero(x: e.baseX, y: e.baseY + 18)
         e.tick(1.0 / 30)
         #expect(e.wood == 4)
         #expect(e.carried == 0)
@@ -85,7 +85,7 @@ struct IceSurviveTests {
         #expect(e.price(try #require(e.pad(.tower)))?.resource == .wood)
         #expect(e.price(try #require(e.pad(.base)))?.resource == .wood)
         #expect(e.price(try #require(e.pad(.barricade)))?.resource == .wood)
-        #expect(e.price(try #require(e.pad(.post)))?.resource == .meat)
+        #expect(e.price(try #require(e.pad(.sawmill)))?.resource == .wood)
         #expect(e.price(try #require(e.pad(.hero)))?.resource == .meat)
         #expect(e.price(try #require(e.pad(.repair)))?.resource == .meat)
     }
@@ -114,7 +114,7 @@ struct IceSurviveTests {
         e.setHero(x: 5, y: 5)
         // A bear right outside the wall stops to break it before the Base.
         let p = e.pads[i]
-        let a = atan2(p.y - Engine.baseY, p.x - Engine.baseX)
+        let a = atan2(p.y - e.baseY, p.x - e.baseX)
         e.place(Engine.Enemy(id: 901, kind: .bear, x: p.x + cos(a) * 8, y: p.y + sin(a) * 8, hp: 1e9, maxHP: 1e9))
         let base = e.baseHP
         Self.run(&e, for: 4)
@@ -122,17 +122,84 @@ struct IceSurviveTests {
         #expect(e.baseHP == base)
     }
 
-    @Test func aSpearPostThrowsAtEnemies() throws {
+    @Test func aWatchtowerNeedsItsSurvivorAndTheWarmth() throws {
+        func kills(_ change: (inout Engine) -> Void) -> Int {
+            var e = Self.game()
+            change(&e)
+            e.setHero(x: 5, y: 5)
+            let p = e.pads[e.pads.firstIndex { $0.upgrade == .tower && $0.level == 1 }!]
+            e.place(Engine.Enemy(id: 902, kind: .wolf, x: p.x + 20, y: p.y, hp: 6, maxHP: 6))
+            Self.run(&e, for: 4)
+            return e.kills
+        }
+        #expect(kills { _ in } == 1)
+        #expect(kills { $0.stripSurvivors() } == 0)
+    }
+
+    @Test func survivorsFollowTheHeroHomeAndGoToWork() throws {
         var e = Self.game()
-        let i = try #require(e.pads.firstIndex { $0.upgrade == .post && $0.unlockAt == 1 })
-        e.add(.meat, 100)
-        e.setHero(x: e.pads[i].x, y: e.pads[i].y)
-        Self.run(&e, for: 3) { $0.pads[i].level == 1 }
-        e.setHero(x: 5, y: 5)
-        let p = e.pads[i]
-        e.place(Engine.Enemy(id: 902, kind: .wolf, x: p.x + 20, y: p.y, hp: 6, maxHP: 6))
-        Self.run(&e, for: 6) { $0.kills > 0 }
-        #expect(e.kills == 1)
+        e.setLevel(.sawmill, 1)
+        let lost = try #require(e.survivors.first { $0.state == .lost })
+        #expect(!e.isWarm(lost.x, lost.y))
+        e.setHero(x: lost.x + 3, y: lost.y)
+        Self.run(&e, for: 1)
+        #expect(e.survivors.first { $0.id == lost.id }?.state == .following)
+        e.setHero(x: e.baseX, y: e.baseY + 16)
+        Self.run(&e, for: 10) { g in g.survivors.allSatisfy { $0.state != .following } }
+        #expect(e.population == 2)
+        let mill = try #require(e.pads.firstIndex { $0.upgrade == .sawmill })
+        #expect(e.isWorking(mill))
+        let wood = e.wood
+        Self.run(&e, for: 12)
+        #expect(e.wood > wood)
+    }
+
+    @Test func aFullHomeTakesNobodyUntilThereIsAShelter() throws {
+        var e = Self.game()
+        #expect(e.room == 2)
+        e.setLevel(.shelter, 1)
+        #expect(e.room == 4)
+    }
+
+    @Test func theFireBurnsWoodAtNightAndShrinksWithoutIt() {
+        var e = Self.game()
+        let warmth = e.warmth
+        e.setHero(x: e.baseX, y: e.baseY + 16)
+        e.add(.wood, 3)
+        e.skipToWave()
+        var wentOut = false
+        for _ in 0..<(40 * 30) where !e.isOver {
+            if e.tick(1.0 / 30).contains(.fireOut) { wentOut = true }
+            if e.isOver || !e.isNight { break }
+        }
+        #expect(e.wood == 0)
+        #expect(wentOut || !e.isNight)
+        #expect(e.warmth < warmth)
+        e.add(.wood, 200)
+        Self.run(&e, for: 8)
+        #expect(e.warmth == warmth)
+    }
+
+    @Test func upgradingTheFurnaceWidensTheWarmth() {
+        var e = Self.game()
+        var last = e.warmth
+        for level in 2...6 {
+            e.setLevel(.base, level)
+            #expect(e.warmth > last)
+            last = e.warmth
+        }
+        // At its widest, every Plot is warm.
+        #expect(e.pads.allSatisfy { e.isWarm($0.x, $0.y) })
+    }
+
+    @Test func aDarkNightOutsideHurtsButNeverKills() {
+        var e = Self.game()
+        e.skipToWave()
+        e.tick(1.0 / 30)
+        e.setHero(x: 4, y: 4)
+        let before = e.heroHP
+        e.tick(1.0)
+        #expect(e.heroHP < before)
     }
 
     @Test func repairsMendTheBaseForMeat() throws {
@@ -171,21 +238,18 @@ struct IceSurviveTests {
 
     @Test func theBaseStopsAtSixWhileOtherPadsGoToTen() throws {
         var e = Self.game()
-        let pad = try #require(e.pad(.base))
-        e.add(.wood, 100_000)
-        e.setHero(x: pad.x, y: pad.y)
-        Self.run(&e, for: 20) { $0.cost(.base) == nil }
-        #expect(e.level(.base) == Engine.baseMaxLevel)
-        let tower = try #require(e.pad(.tower))
-        e.setHero(x: tower.x, y: tower.y)
-        Self.run(&e, for: 30) { $0.cost(.tower) == nil }
-        #expect(e.level(.tower) == Engine.maxLevel)
+        e.setLevel(.base, 6)
+        #expect(e.cost(.base) == nil)
+        e.setLevel(.tower, 9)
+        #expect(e.cost(.tower) != nil)
+        e.setLevel(.tower, Engine.maxLevel)
+        #expect(e.cost(.tower) == nil)
     }
 
     @Test func daysHaveAFewWolvesAndNightsBringTheWave() {
         var e = Self.game()
-        e.setHero(x: Engine.baseX, y: Engine.baseY + 18)
-        Self.run(&e, for: 50)
+        e.setHero(x: e.baseX, y: e.baseY + 18)
+        Self.run(&e, for: 45)
         #expect(!e.isNight)
         #expect(e.enemies.allSatisfy { !$0.inWave })
         #expect(e.enemies.count <= 6)
@@ -224,7 +288,7 @@ struct IceSurviveTests {
     }
 
     @Test func resumesWithTheSameFuture() throws {
-        var a = Self.game(seed: 5, .hard)
+        var a = Self.game(seed: 5)
         a.move(dx: 0.3, dy: 0.8)
         Self.run(&a, for: 70)
         var b = try JSONDecoder().decode(Engine.self, from: JSONEncoder().encode(a))
@@ -234,77 +298,5 @@ struct IceSurviveTests {
             b.tick(1.0 / 30)
         }
         #expect(a == b)
-    }
-}
-
-/// A simple bot: by day it chops, banks and spends on the cheapest thing it
-/// can afford; by night it stays near the Base and fights.
-struct IceSurviveBalanceTests {
-    typealias Engine = HeroDefenseEngine
-
-    static func goTo(_ e: inout Engine, _ x: Double, _ y: Double) {
-        let dx = x - e.heroX, dy = y - e.heroY
-        let d = hypot(dx, dy)
-        if d < 1 { e.move(dx: 0, dy: 0) } else { e.move(dx: dx / d, dy: dy / d) }
-    }
-
-    static func dist(_ e: Engine, _ x: Double, _ y: Double) -> Double { hypot(x - e.heroX, y - e.heroY) }
-
-    static func botRun(_ d: PuzzleDifficulty, seed: UInt64, limit: Double = 2400) -> Engine {
-        var e = Engine(variant: .iceSurvive, difficulty: d, seed: seed)
-        var t = 0.0
-        var heading: Int?
-        while t < limit, !e.isOver {
-            let affordable = e.pads.compactMap { p -> (Engine.Pad, Int)? in
-                guard let price = e.price(p), p.upgrade != .repair || e.needsRepair else { return nil }
-                let owed = price.amount - p.paid
-                return e.banked(price.resource) >= owed ? (p, owed) : nil
-            }.min { $0.1 < $1.1 }
-            let foe = e.enemies.min { dist(e, $0.x, $0.y) < dist(e, $1.x, $1.y) }
-            if let foe, dist(e, foe.x, foe.y) < 12 {
-                goTo(&e, foe.x, foe.y)
-            } else if let (pad, _) = affordable {
-                goTo(&e, pad.x, pad.y)
-            } else if e.isNight {
-                if let meat = e.pickups.min(by: { dist(e, $0.x, $0.y) < dist(e, $1.x, $1.y) }),
-                   hypot(meat.x - Engine.baseX, meat.y - Engine.baseY) < 45, e.carried < e.stackSize {
-                    goTo(&e, meat.x, meat.y)
-                } else if let near = e.enemies.min(by: { hypot($0.x - Engine.baseX, $0.y - Engine.baseY) < hypot($1.x - Engine.baseX, $1.y - Engine.baseY) }) {
-                    goTo(&e, near.x, near.y)
-                } else {
-                    goTo(&e, Engine.baseX, Engine.baseY + 18)
-                }
-            } else if e.carried >= e.stackSize || (e.nextWaveIn < 8 && e.carried > 0) {
-                goTo(&e, Engine.baseX, Engine.baseY + 15)
-            } else if let meat = e.pickups.min(by: { dist(e, $0.x, $0.y) < dist(e, $1.x, $1.y) }), dist(e, meat.x, meat.y) < 40 {
-                goTo(&e, meat.x, meat.y)
-            } else {
-                if heading == nil || e.trees[heading!].wood == 0 {
-                    heading = e.trees.indices.filter { e.trees[$0].wood > 0 }
-                        .min { dist(e, e.trees[$0].x, e.trees[$0].y) < dist(e, e.trees[$1].x, e.trees[$1].y) }
-                }
-                if let h = heading {
-                    let tree = e.trees[h]
-                    if dist(e, tree.x, tree.y) > 4.5 { goTo(&e, tree.x, tree.y) } else { e.move(dx: 0, dy: 0) }
-                }
-            }
-            e.tick(1.0 / 20)
-            t += 1.0 / 20
-        }
-        return e
-    }
-
-    @Test func harderDifficultiesFallSooner() {
-        var nights: [PuzzleDifficulty: Int] = [:]
-        for d in PuzzleDifficulty.allCases {
-            nights[d] = (1...3).map { Self.botRun(d, seed: UInt64($0)).wavesSurvived }.reduce(0, +) / 3
-        }
-        // Hard ends around night 9, Medium around 13, Easy around 18, and
-        // each step up ends sooner.
-        #expect((7...11).contains(nights[.hard]!))
-        #expect((11...16).contains(nights[.medium]!))
-        #expect((15...21).contains(nights[.easy]!))
-        #expect(nights[.medium]! > nights[.hard]!)
-        #expect(nights[.easy]! > nights[.medium]!)
     }
 }

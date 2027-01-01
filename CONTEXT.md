@@ -259,7 +259,7 @@ The speed level, 1 to 10, a Stack Fall or Sand Fall Run begins at. A higher one 
 _Avoid_: Difficulty
 
 **Best**:
-The highest score reached in a Minigame played for score. Most keep one Best; Sand Fall keeps one per number of colors, Arena Draft counts Rivals beaten, Coin Bounce keeps a fastest time instead, and the games still on Easy, Medium and Hard one per difficulty. A finished game that beats it shows "New Best!".
+The highest score reached in a Minigame played for score. Most keep one Best; Sand Fall keeps one per number of colors, Arena Draft counts Rivals beaten, and Coin Bounce keeps a fastest time instead. A finished game that beats it shows "New Best!".
 _Avoid_: High score, record
 
 **Grid Blast**:
@@ -345,52 +345,80 @@ The big enemy that comes every 8 waves in Gate Rush, with its health shown acros
 
 ### Hero defense
 
-Bow Rider and Ice Survive share their rules: a Hero defends the Base in the middle of an open field from waves of enemies. Played for score: the number of waves survived, with a Best per difficulty. Each Wave's enemies have more health and hit harder than the last; health grows steadily up to Wave 10 and then compounds. They also drop a little more. Harder difficulties send more enemies, start them tougher, and toughen them faster.
+Bow Rider and Ice Survive share their rules: a Hero defends the Base in the middle of an open field from Waves of enemies, and a small camp grows into a stronghold on the way. Each is one endless run played for score, the number of Waves (or Nights) survived, with one Best. Each Wave's enemies have more health and hit harder than the last: health grows steadily up to Wave 10 and then compounds. They also drop a little more. Every run also pays a currency for Permanent Upgrades.
 
 **Bow Rider**:
-The hero defense Minigame with a mounted archer who shoots the nearest enemy in range on its own. Enemies drop gold, picked up by riding over it.
+The hero defense Minigame with a mounted archer who shoots the nearest enemy in range on its own. Enemies drop gold, picked up by riding over it. The map grows too: see Land.
 
 **Hero**:
 The one character the player moves in a hero defense Minigame, by dragging anywhere (a floating joystick). It fights on its own. A Hero that falls comes back at the Base after 5 seconds.
 _Avoid_: Player, character, unit
 
 **Base**:
-The walled tower in the middle of the field. Enemies walk in from the edges to attack it; when it falls the game ends.
-_Avoid_: Castle, town, core
+The stronghold in the middle of the field. Enemies walk in from the edges to attack it; when it falls the run ends. Upgrading it changes what it is and opens new Plots: Camp, Outpost, Fort, Castle and Citadel in Bow Rider; Campfire, Stove, Furnace, Great Furnace, Blast Furnace and Heart of Fire in Ice Survive, where the Base is also called the Furnace. Every other upgrade can only go up to twice the Base's level plus one.
+_Avoid_: Town, core
 
 **Pad**:
-A circle beside the Base for one upgrade: Archers, Catapult, Frost, Walls or the Hero. Standing on it pours gold in until the next level is paid for; gold already poured in stays there. After each level the Pad rests for a moment before taking more. Levels go up to 10 (Ice Survive's Base, to 6).
+A circle to stand on that pours gold, wood or meat in until the next level is paid for; what's already poured in stays there. After each level the Pad rests for a moment before taking more. Levels go up to 10 (the Base, 5 in Bow Rider and 6 in Ice Survive; a Shelter, 5).
 _Avoid_: Shop, slot, button
 
+**Plot**:
+A Pad that becomes a building once its first level is paid: a Catapult, Frost crystal, Ballista, Gold Mine or Archer Camp in Bow Rider; a Watchtower, Sawmill, Hunter's Hut, Shelter or Wall in Ice Survive. Standing at the building upgrades it. A locked Plot names the Base it needs.
+_Avoid_: Build spot, slot
+
 **Wave**:
-One group of enemies. The next comes 10 seconds after the last is beaten, and beating one pays a little gold. Every fifth Wave brings a Warlord.
+One group of enemies. In Bow Rider the next comes 10 seconds after the last is beaten, and beating one pays a little gold. Every fifth Wave brings a Warlord.
 _Avoid_: Round, level
 
 **Warlord**:
-The big, slow enemy that comes with every fifth Wave.
+The big, slow enemy that comes with every fifth Wave in Bow Rider.
 _Avoid_: Boss (Gate Rush)
 
-**Ice Survive**:
-The hero defense Minigame with a woodcutter who swings an ax on its own at animals next to it, and chops a tree when it stands beside one. Its Waves come at night; its score is nights survived.
+**Bowman**:
+A Bow Rider enemy, from Wave 6, that stops and shoots from a distance. Its arrows fly to where the Hero was, so a moving Hero dodges them.
+_Avoid_: Archer (the Base's own)
 
-**Stack**:
+**Land**:
+One of the four places around home in Bow Rider, hidden in fog until the Hero pays to clear it: Pine Hills, Old Quarry, River Meadow and Lost Ruins. Each step of the Base lets one more be cleared. A Land has Plots for a Gold Mine, which pays by itself, and an Archer Camp. It also adds its own road for enemies and makes every Wave a little bigger.
+_Avoid_: Zone, region, expansion
+
+**Ice Survive**:
+The hero defense Minigame with a woodcutter who swings an ax on its own at animals next to it, and chops a tree when it stands beside one. Its Waves come at night; its score is Nights survived.
+
+**Stack** (Ice Survive):
 What the Ice Survive Hero carries: wood and meat together, up to a limit the Base sets (10, growing to 50). Walking into the Base's yard banks it all; a Hero that falls loses it.
-_Avoid_: Inventory, backpack, Stack (Ant Art's colors)
+_Avoid_: Inventory, backpack
 
 **Day** / **Night**:
-Ice Survive's rhythm. A Day lasts 45 seconds (the first, 60) with a few wolves wandering in; then Night falls, the Wave attacks, and the Night lasts until every attacker of that Wave is beaten.
+Ice Survive's rhythm. By Day, which lasts 36 seconds (the first, 50), a few wolves wander in; then Night falls, the Wave attacks, and the Night lasts until every attacker of that Wave is beaten.
 
-**Build Spot**:
-A Pad in Ice Survive's outer ring where a Wall (wood) or a Spear Post (meat) goes. Enemies stop to break a Wall near them before going on to the Base; a Spear Post throws spears at the nearest enemy. Upgrading the Base unlocks more Build Spots.
-_Avoid_: Plot, slot
+**Warmth**:
+The circle the Furnace keeps warm, wider with each step. At Night the Furnace burns wood from the store; with none left the circle shrinks. Buildings outside it stop working, and the cold hurts a Hero outside it at Night, though it never kills one.
+_Avoid_: Heat, temperature
+
+**Survivor**:
+Someone lost in the snow in Ice Survive. Walking up to one makes them follow, and leading them home adds them to the camp if there's room; each Shelter level makes more. Each staffs a Watchtower (throws spears), Sawmill (makes wood) or Hunter's Hut (makes meat), which does nothing without them.
+_Avoid_: Villager, worker, citizen
+
+**Wall** (Ice Survive):
+A fence on an outer Plot, paid in wood. Enemies stop to break one near them before going on to the Base. Bow Rider's Walls are instead a Pad that gives the Base more health.
+_Avoid_: Barricade
 
 **Repair**:
-Ice Survive's Pad that mends the Base by about a third of its health and every Wall by half, for meat. Each Repair costs 3 more meat than the last (6, 9, 12…) for the rest of the game.
+Ice Survive's Pad that mends the Base by about a third of its health and every Wall by half, for meat. Each Repair costs 3 more meat than the last (6, 9, 12…) for the rest of the run.
 _Avoid_: Heal, fix
 
 **Great Bear**:
 The big animal that comes every fifth Night in Ice Survive.
 _Avoid_: Boss, Warlord (Bow Rider)
+
+**Renown** / **Embers**:
+What a run pays for the Waves or Nights it survived: Renown in Bow Rider, Embers in Ice Survive. Each buys that game's Permanent Upgrades, and the two don't mix.
+_Avoid_: Gems, points
+
+**Armory** / **Lodge**:
+Where Bow Rider's and Ice Survive's Permanent Upgrades are bought, on their start screens. The Armory has Bow Practice, Fine Horse, Fletchers, Masons, War Chest and Good Trade; the Lodge has Sharp Ax, Warm Furs, Long Spears, Firebricks, Supplies and Strong Backs.
+_Avoid_: Shop, store
 
 ### Rolling Fort
 

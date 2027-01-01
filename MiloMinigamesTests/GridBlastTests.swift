@@ -117,23 +117,23 @@ struct BestScoresTests {
     @Test func recordsOnlyHigherScoresPerDifficulty() throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         let best = BestScores(defaults: defaults)
-        #expect(best.best(for: "g", .easy) == 0)
-        #expect(best.record(50, for: "g", .easy))
-        #expect(!best.record(40, for: "g", .easy))
-        #expect(best.best(for: "g", .easy) == 50)
-        #expect(best.best(for: "g", .hard) == 0)
+        #expect(best.best(for: "g", "easy") == 0)
+        #expect(best.record(50, for: "g", "easy"))
+        #expect(!best.record(40, for: "g", "easy"))
+        #expect(best.best(for: "g", "easy") == 50)
+        #expect(best.best(for: "g", "hard") == 0)
     }
 
     @Test func oldBestsBecomeOne() throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         let best = BestScores(defaults: defaults)
-        best.record(50, for: "g", .easy)
-        best.record(30, for: "g", .medium)
-        best.record(70, for: "h", .hard)
-        best.keepOne(for: "g", of: [.medium])
+        best.record(50, for: "g", "easy")
+        best.record(30, for: "g", "medium")
+        best.record(70, for: "h", "hard")
+        best.keepOne(for: "g", of: ["medium"])
         best.keepOne(for: "h")
         #expect(best.best(for: "g") == 30 && best.best(for: "h") == 70)
-        #expect(best.best(for: "g", .easy) == 0)
+        #expect(best.best(for: "g", "easy") == 0)
         best.keepOne(for: "h")
         #expect(best.best(for: "h") == 70)
     }

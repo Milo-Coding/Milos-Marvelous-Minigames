@@ -43,11 +43,11 @@ struct SandFallRulesChangeTests {
         let defaults = UserDefaults(suiteName: "SandFallRulesChangeTests")!
         defaults.removePersistentDomain(forName: "SandFallRulesChangeTests")
         let best = BestScores(defaults: defaults)
-        best.record(500, for: "sandFall", .hard)
+        best.record(500, for: "sandFall", "hard")
         best.resetIfRulesChanged(for: "sandFall", rules: 2)
-        #expect(best.best(for: "sandFall", .hard) == 0)
-        best.record(40, for: "sandFall", .hard)
+        #expect(best.best(for: "sandFall", "hard") == 0)
+        best.record(40, for: "sandFall", "hard")
         best.resetIfRulesChanged(for: "sandFall", rules: 2)
-        #expect(best.best(for: "sandFall", .hard) == 40)
+        #expect(best.best(for: "sandFall", "hard") == 40)
     }
 }

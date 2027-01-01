@@ -1,205 +1,161 @@
-// Hero Defense view, shared by Bow Rider and Ice Survive. Drag anywhere on
-// the field for a joystick; the camera follows the Hero, 100 units wide.
-import { pauseMenu } from "../core/menus.js";
-import { h, clear, puzzleSetup, confirmDestructive, scoreCard, bestScoresLine, makeCanvas, roundRect, haptic, loop } from "../core/ui.js";
-import { saves, bests, cap, plural } from "../core/store.js";
+// The screen of Bow Rider and Ice Survive. Drag anywhere on the field for a
+// joystick, or use the arrow keys; the camera follows the Hero.
+import { h, haptic } from "../core/ui.js";
+import { plural } from "../core/store.js";
+import { sound } from "../core/sound.js";
+import { upgrades } from "../core/upgrades.js";
+import { workshop } from "../core/workshop.js";
+import { fullCanvas, runGame, runHeader } from "../core/rungame.js";
 import { FX, rgb } from "./fx.js";
-import { fieldPainter } from "./heroField.js";
+import { NAME, fieldPainter } from "./heroField.js";
 import * as E from "./heroDefenseEngine.js";
 
+/** How far a drag goes to move at full speed, in points. */
 const STICK = 44;
-const NAME = { archers: "Archers", catapult: "Catapult", frost: "Frost", walls: "Walls", hero: "Hero", tower: "Spear Tower", base: "Base", repair: "Repair", barricade: "Wall", post: "Spear Post" };
-export function heroDefense(style) {
-  const { id: ID, variant, tint: TINT, rules: RULES } = style;
-  const ice = variant === "iceSurvive";
+const KEYS = { ArrowLeft: "l", ArrowRight: "r", ArrowUp: "u", ArrowDown: "d", a: "l", d: "r", w: "u", s: "d" };
+
+export function heroDefense({ id: ID, tint: TINT, rules, currency, icon, shop }) {
+  const ice = ID === "iceSurvive", names = E.BASE_NAMES[ID], word = ice ? "Night" : "Wave";
   return {
     mount(ctx) {
-      const root = ctx.root;
-      let engine = null, pending = saves.load(ID), paused = false, previousBest = 0, isNewBest = false, stop = null, ended = false;
-      let cv, scale = 3, stick = null, banner = null, bannerT = 0, hudEls = {}, hurtT = 0;
-      const fx = new FX(), paintField = fieldPainter({ ice, tint: TINT, fx });
-      const persist = () => { if (!engine) return; if (engine.isOver) saves.delete(ID); else saves.save(ID, engine); };
-      ctx.onHide(() => { if (engine && !engine.isOver && !paused) { paused = true; stick = null; render(); } persist(); });
-      ctx.onCleanup(() => { stop?.(); persist(); document.removeEventListener("keydown", onKey); document.removeEventListener("keyup", onKey); });
-      const keys = new Set();
+      let view = null, els = {}, header = null, stick = null, banner = 0, headerBottom = 150;
+      const fx = new FX(), paint = fieldPainter({ ice, tint: TINT, fx }), keys = new Set();
+      const game = runGame(ctx, {
+        id: ID, tint: TINT, rules, E, isDarkScene: true, isCompact: true, unit: ice ? "night" : "wave", startButton: `🔨 ${shop}`,
+        draw: playing, newRun: () => E.create(ID, upgrades.load(ID).levels), canLoad: (e) => e.rulesVersion === E.RULES_VERSION,
+        options: (redraw) => workshop(ID, E.UPGRADES[ID], { title: shop, currency, icon, tint: TINT }, redraw),
+        scene: () => {
+          const back = fullCanvas(), e = E.create(ID, {}, 1);
+          back.fit();
+          const { scale, camera } = place(e, back, 0);
+          paint(back.ctx, e, camera, scale, 0, back.width, back.height, 0, true);
+          // Snow is too bright for the title: dusk falls on the start screen.
+          if (ice) { back.ctx.fillStyle = "rgba(15,25,61,.5)"; back.ctx.fillRect(0, 0, back.width, back.height); }
+          return back.canvas;
+        },
+        summary: (e) => `${word} ${Math.max(1, e.wave)} · ${names[E.level(e, "base") - 1]}`,
+        result: (e) => ({ title: "The Base Fell", detail: `${ice ? plural(e.kills, "animal") : plural(e.kills, "enemy", "enemies")} · +${E.reward(e)} ${currency}` }),
+        onRunEnd: (e) => upgrades.earn(ID, E.reward(e)), onTick: tick, onFrame: draw,
+      });
+
       function onKey(ev) {
-        if (!engine || paused) return;
-        const k = { ArrowLeft: "l", ArrowRight: "r", ArrowUp: "u", ArrowDown: "d", a: "l", d: "r", w: "u", s: "d" }[ev.key];
-        if (!k) return;
+        const k = KEYS[ev.key];
+        if (!k || !game.engine || game.paused || game.isOver()) return;
         ev.preventDefault();
         if (ev.type === "keydown") keys.add(k); else keys.delete(k);
-        if (!stick) E.move(engine, (keys.has("r") ? 1 : 0) - (keys.has("l") ? 1 : 0), (keys.has("d") ? 1 : 0) - (keys.has("u") ? 1 : 0));
       }
-      document.addEventListener("keydown", onKey);
-      document.addEventListener("keyup", onKey);
+      for (const type of ["keydown", "keyup"]) document.addEventListener(type, onKey);
+      ctx.onCleanup(() => { for (const type of ["keydown", "keyup"]) document.removeEventListener(type, onKey); });
 
-      const summary = (e) => (ice ? `${cap(e.difficulty)} · Night ${e.wave} · ${e.wood} wood · ${e.meat} meat` : `${cap(e.difficulty)} · Wave ${e.wave} · ${e.gold} gold`);
-      function setup() {
-        ctx.setActions([]);
-        stop?.(); stop = null;
-        puzzleSetup(root, {
-          gameID: ID, rules: RULES + "\n\n" + bestScoresLine(ID),
-          savedSummary: pending && summary(pending),
-          startNeedsConfirmation: !!pending && E.hasStarted(pending),
-          onResume: () => start(pending),
-          onStart: (d) => start(E.create(variant, d, (Math.random() * 2 ** 32) >>> 0)),
-        });
+      function show(text) {
+        els.banner.textContent = text;
+        els.banner.style.opacity = 1;
+        banner = 2.2;
       }
-      function start(e) { pending = null; paused = false; isNewBest = false; ended = false; banner = null; stick = null; fx.reset(); previousBest = bests.best(ID, e.difficulty); engine = e; persist(); render(); }
-      const show = (t) => { banner = t; bannerT = 2; };
-
       function handle(ev) {
         switch (ev.kind) {
-          case "waveStarted": show(ice ? (ev.wave % 5 === 0 ? `Night ${ev.wave}: the Great Bear is out!` : `Night ${ev.wave} falls`) : ev.wave % 5 === 0 ? `Wave ${ev.wave}: a Warlord comes!` : `Wave ${ev.wave}`); break;
-          case "waveCleared": show(ice ? `Dawn! Night ${ev.wave} survived` : `Wave ${ev.wave} cleared!`); haptic([20, 40, 20]); break;
-          case "levelUp":
-            show(ev.upgrade === "barricade" || ev.upgrade === "post" ? `${NAME[ev.upgrade]} ${ev.level === 1 ? "built" : `level ${ev.level}`}` : `${NAME[ev.upgrade]} level ${ev.level}`);
-            haptic([20, 40, 20]); break;
-          case "repaired": show("Repaired"); haptic(20); break;
-          case "heroDown": show(ice ? "Hero down! What it carried is lost" : "Hero down! Back in 5 seconds"); hurtT = 0.3; haptic(40); break;
-          case "baseHit": hurtT = 0.2; fx.shake(3); haptic(10); break;
-          case "banked": show([ev.wood > 0 && `+${ev.wood} wood`, ev.meat > 0 && `+${ev.meat} meat`].filter(Boolean).join(" · ")); break;
-          case "stackFull": if (!banner) show("Stack full: head home"); break;
+          case "waveStarted": show(ev.wave % 5 ? (ice ? `Night ${ev.wave} falls` : `Wave ${ev.wave}`) : ice ? `Night ${ev.wave}: the Great Bear is out!` : `Wave ${ev.wave}: a Warlord comes!`); sound.play("whoosh"); break;
+          case "waveCleared": show(ice ? `Dawn! Night ${ev.wave} survived` : `Wave ${ev.wave} cleared!`); haptic([20, 40, 20]); sound.play("star"); break;
+          case "levelUp": {
+            const isBase = ev.upgrade === "base";
+            show(isBase ? `${names[ev.level - 1]} built! New plots are open` : `${NAME[ev.upgrade]} ${ev.level === 1 ? "ready" : `level ${ev.level}`}`);
+            haptic([20, 40, 20]);
+            sound.play(isBase ? "win" : "buy");
+            if (isBase) celebrate();
+            break;
+          }
+          case "cleared": show(`${E.SIDE_NAME[ev.side]} cleared! Watch its road`); haptic([20, 40, 20]); sound.play("win"); break;
+          case "earned": fx.popup(`+${ev.n}`, ev.x, ev.y - 9, true, 0.9); break;
+          case "rescued": show("Survivor rescued!"); haptic([20, 40, 20]); sound.play("star"); break;
+          case "noRoom": show("No room: build a Shelter first"); break;
+          case "fireOut": show("The fire is dying! Bring wood"); haptic(40); sound.play("bump"); break;
+          case "repaired": show("Repaired"); haptic(20); sound.play("pop3"); break;
+          case "heroDown": show(ice ? "Hero down! What it carried is lost" : "Hero down! Back in 5 seconds"); haptic(40); sound.play("bump"); break;
+          case "baseHit": fx.shake(3); haptic(10); break;
+          case "banked": show([ev.wood > 0 && `+${ev.wood} wood`, ev.meat > 0 && `+${ev.meat} meat`].filter(Boolean).join(" · ")); sound.play("pop2"); break;
+          case "stackFull": if (banner <= 0) show("Stack full: head home"); break;
           case "splash":
             fx.ring(ev.x, ev.y, 10, "rgba(255,255,255,.9)", 0.35);
             fx.burst(ev.x, ev.y, rgb(0.72, 0.64, 0.5), { count: 10, speed: [6, 16], size: [0.8, 1.4], life: [0.4, 0.7], look: "smoke", drag: 4 });
             fx.burst(ev.x, ev.y, rgb(0.45, 0.42, 0.4), { count: 6, speed: [10, 22], size: [0.3, 0.5], life: [0.3, 0.5], look: "chunk", gravity: 50, upward: 10 });
-            fx.shake(1.5, 0.15); break;
-          case "picked": fx.popup(`+${ev.n}`, ev.x, ev.y, true, 0.7); break;
+            fx.shake(1.5, 0.15);
         }
+      }
+      /** Dust and a ring all around a Base that just grew. */
+      function celebrate() {
+        const e = game.engine, x = E.baseX(e), y = E.baseY(e), r = E.baseRadius(e);
+        for (let k = 0; k < 10; k++) fx.burst(x + Math.cos(k * 0.628) * r, y + Math.sin(k * 0.628) * r, "#fff", { count: 4, speed: [4, 12], size: [0.9, 1.6], life: [0.5, 0.9], look: "smoke", drag: 3 });
+        fx.ring(x, y, r * 2.4, "#ffd60a", 0.7);
+      }
+
+      function tick(dt) {
+        const e = game.engine;
+        // Read afresh each time, so a finger lifted while paused can't leave the Hero walking.
+        if (stick) { const len = Math.hypot(stick.dx, stick.dy); E.move(e, len < 6 ? 0 : stick.dx / STICK, len < 6 ? 0 : stick.dy / STICK); }
+        else E.move(e, keys.has("r") - keys.has("l"), keys.has("d") - keys.has("u"));
+        for (const ev of E.tick(e, Math.min(dt, 0.1))) handle(ev);
+        fx.update(Math.min(dt, 0.1));
+        banner -= dt;
+        if (banner <= 0) els.banner.style.opacity = 0;
+        hud();
+        if (e.isOver) { stick = null; haptic([60, 40, 60]); game.commit(); }
       }
 
       function hud() {
-        const e = engine;
-        const best = Math.max(previousBest, E.score(e));
-        if (ice) {
-          hudEls.a.textContent = e.wavesSurvived;
-          hudEls.bLabel.textContent = E.isNight(e) ? "Night" : "Day";
-          hudEls.b.textContent = E.isNight(e) ? e.wave : `Dark in ${Math.ceil(e.nextWaveIn)}s`;
-          hudEls.wood.textContent = `🪵 ${e.wood}`; hudEls.meat.textContent = `🍖 ${e.meat}`;
-          hudEls.stack.textContent = `📦 ${E.carried(e)}/${E.stackSize(e)}`;
-          hudEls.stack.style.color = E.carried(e) >= E.stackSize(e) ? "var(--orange)" : "var(--text2)";
-        } else {
-          hudEls.a.textContent = e.wavesSurvived;
-          hudEls.b.textContent = E.isBetweenWaves(e) ? `${e.wave + 1} in ${Math.ceil(e.nextWaveIn)}s` : e.wave;
-          hudEls.gold.textContent = e.gold;
-        }
-        hudEls.best.textContent = best;
-        const bar = (el, v, max, color) => { const f = Math.max(0, v) / max; el.style.width = f * 100 + "%"; el.style.background = f < 0.3 ? "#ff3b30" : color; };
-        bar(hudEls.baseBar, e.baseHP, E.baseMaxHP(e), "#ff9500");
-        bar(hudEls.heroBar, e.heroHP, E.heroMaxHP(e), "#34c759");
-      }
-
-      function camera() {
-        const vw = cv.width / scale, vh = cv.height / scale;
-        const clamp = (v, view, field) => (view >= field ? (field - view) / 2 : Math.min(Math.max(0, v - view / 2), field - view));
-        const fx_ = E.isHeroUp(engine) ? engine.heroX : E.BX, fy = E.isHeroUp(engine) ? engine.heroY : E.BY;
-        return { ox: clamp(fx_, vw, E.W), oy: clamp(fy, vh, E.H), vw, vh };
-      }
-
-      function draw(dt) {
-        const g = cv.ctx, e = engine;
-        g.clearRect(0, 0, cv.width, cv.height);
-        g.save();
-        roundRect(g, 0, 0, cv.width, cv.height, 12); g.clip();
-        paintField(g, e, camera(), scale, dt, cv.width, cv.height);
-        g.restore();
-        if (hurtT > 0) { g.fillStyle = `rgba(255,0,0,${hurtT * 0.5})`; g.fillRect(0, 0, cv.width, cv.height); }
-        // Banner, respawn, joystick
-        g.textAlign = "center"; g.textBaseline = "middle";
-        if (banner) {
-          g.font = "800 16px system-ui"; const w = g.measureText(banner).width + 28;
-          g.globalAlpha = Math.min(1, bannerT * 3);
-          roundRect(g, (cv.width - w) / 2, 10, w, 34, 17); g.fillStyle = "rgba(30,30,35,.75)"; g.fill();
-          g.fillStyle = "#fff"; g.fillText(banner, cv.width / 2, 28); g.globalAlpha = 1;
-        }
-        if (!E.isHeroUp(e)) {
-          g.font = "800 24px system-ui"; g.lineWidth = 3; g.strokeStyle = "rgba(0,0,0,.5)";
-          const t = `Back in ${Math.ceil(e.respawnIn)}`; g.strokeText(t, cv.width / 2, cv.height / 2); g.fillStyle = "#fff"; g.fillText(t, cv.width / 2, cv.height / 2);
-        }
-        if (stick) {
-          g.fillStyle = "rgba(255,255,255,.18)"; g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 2;
-          g.beginPath(); g.arc(stick.sx, stick.sy, STICK, 0, 7); g.fill(); g.stroke();
-          g.fillStyle = "rgba(255,255,255,.7)"; g.beginPath(); g.arc(stick.sx + stick.dx, stick.sy + stick.dy, 18, 0, 7); g.fill();
-        }
+        const e = game.engine, between = E.isBetweenWaves(e), next = `${Math.max(0, Math.ceil(e.nextWaveIn))}s`;
+        header.set(e.score, game.shownBest(), ice ? [e.wood, e.meat, `${E.carried(e)}/${E.stackSize(e)}`] : [e.gold.toLocaleString()]);
+        els.clock.textContent = `${ice ? (E.isNight(e) ? "🌙" : "☀️") : between ? "⏳" : "🚩"} ${between ? next : `${word} ${e.wave}`}`;
+        const meter = (el, v, most, color) => { const f = Math.max(0, Math.min(1, v / most)); el.style.width = `max(24px, ${f * 100}%)`; el.style.background = f < 0.3 ? "#ff453a" : color; };
+        meter(els.base, e.baseHP, E.baseMaxHP(e), "#ff9f0a");
+        meter(els.hero, e.heroHP, E.heroMaxHP(e), "#30d158");
+        els.back.textContent = E.isHeroUp(e) || e.isOver ? "" : `Back in ${Math.ceil(e.respawnIn)}`;
       }
 
       function playing() {
-        const e = engine;
-        ctx.setActions([
-          !e.isOver && !paused && { label: "❚❚", onClick: () => { paused = true; stick = null; persist(); render(); } },
-          { label: "New Game", onClick: async () => {
-            if (E.hasStarted(engine) && !engine.isOver && !(await confirmDestructive("Abandon current game?", "Abandon Game"))) return;
-            saves.delete(ID); engine = null; render();
-          } },
-        ].filter(Boolean));
-        const w = Math.min(window.innerWidth - 32, 560), hgt = Math.max(260, window.innerHeight - (ice ? 230 : 205));
-        cv = makeCanvas(w, hgt);
-        scale = w / 100;
-        cv.canvas.style.touchAction = "none";
-        const stat = (label, key, big) => { hudEls[key] = h("div.mono", { style: { fontSize: big ? "26px" : "18px", fontWeight: 800 } }); hudEls[key + "Label"] = h("div", { style: { fontSize: "11px", color: "var(--text2)" } }, label); return h("div", { style: { textAlign: big ? "left" : "center" } }, hudEls[key + "Label"], hudEls[key]); };
-        const meter = (icon, key) => h("div", { style: { display: "flex", alignItems: "center", gap: "6px", flex: 1 } }, h("span", icon),
-          h("div", { style: { flex: 1, height: "6px", borderRadius: "3px", background: "rgba(120,120,128,.25)", overflow: "hidden" } }, (hudEls[key] = h("div", { style: { height: "100%" } }))));
-        clear(root).append(h("div", { style: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "stretch", width: w + "px", margin: "0 auto" } },
-          ice ? h("div.hud", { style: { alignItems: "flex-end" } }, stat("Nights", "a", true), stat("Day", "b"), stat(`Best · ${cap(e.difficulty)}`, "best"))
-            : h("div.hud", { style: { alignItems: "flex-end" } }, stat("Waves", "a", true), stat("Wave", "b"), stat("Gold", "gold"), stat(`Best · ${cap(e.difficulty)}`, "best")),
-          ice && h("div", { style: { display: "flex", gap: "16px", fontWeight: 700, fontSize: "14px" } }, (hudEls.wood = h("span.mono")), (hudEls.meat = h("span.mono")), h("span", { style: { flex: 1 } }), (hudEls.stack = h("span.mono"))),
-          h("div", { style: { display: "flex", gap: "12px" } }, meter("🏰", "baseBar"), meter(ice ? "🚶" : "🏇", "heroBar")),
-          cv.canvas));
-        hud();
-        const pt = (ev) => { const r = cv.canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
-        cv.canvas.addEventListener("pointerdown", (ev) => {
-          if (paused || engine.isOver) return;
-          const [x, y] = pt(ev);
-          stick = { sx: x, sy: y, dx: 0, dy: 0 };
-          cv.canvas.setPointerCapture?.(ev.pointerId);
+        view = fullCanvas();
+        header = runHeader(ice ? ["Wood", "Meat", "Carrying"] : ["Gold"]);
+        fx.reset(); stick = null; banner = 0; keys.clear();
+        const meter = (key, label, emoji) => h("div.meter", { "aria-label": label }, (els[key] = h("i")), h("span", emoji));
+        els.top = h("div.herotop", header.el, h("div.meters", meter("base", "Base health", ice ? "🔥" : "🏰"), meter("hero", "Hero health", ice ? "🚶" : "🏇"), (els.clock = h("b.mono"))), (els.banner = h("div.banner", { role: "status" })));
+        els.back = h("div.heroback");
+        const { canvas } = view;
+        canvas.setAttribute("aria-label", "Field. Drag anywhere, or use the arrow keys, to move the hero.");
+        canvas.addEventListener("pointerdown", (ev) => {
+          if (game.paused || game.isOver()) return;
+          stick = { x: ev.clientX, y: ev.clientY, dx: 0, dy: 0 };
+          canvas.setPointerCapture?.(ev.pointerId);
         });
-        cv.canvas.addEventListener("pointermove", (ev) => {
+        canvas.addEventListener("pointermove", (ev) => {
           if (!stick) return;
-          const [x, y] = pt(ev);
-          let dx = x - stick.sx, dy = y - stick.sy;
-          const len = Math.hypot(dx, dy);
-          if (len > STICK) { dx = (dx / len) * STICK; dy = (dy / len) * STICK; }
-          stick.dx = dx; stick.dy = dy;
-          if (len < 6) E.move(engine, 0, 0); else E.move(engine, dx / STICK, dy / STICK);
+          const dx = ev.clientX - stick.x, dy = ev.clientY - stick.y, k = Math.min(1, STICK / Math.max(1, Math.hypot(dx, dy)));
+          stick.dx = dx * k; stick.dy = dy * k;
         });
-        const release = () => { stick = null; if (engine) E.move(engine, 0, 0); };
-        cv.canvas.addEventListener("pointerup", release);
-        cv.canvas.addEventListener("pointercancel", release);
-
-        if (paused && !e.isOver) {
-          pauseMenu(root, {
-            tint: TINT, summary: summary(e), rules: RULES,
-            onResume: () => { paused = false; render(); },
-            onRestart: () => { start(E.create(variant, e.difficulty, (Math.random() * 2 ** 32) >>> 0)); }, restartLosesRun: true,
-          });
-        }
-        stop?.();
-        let sinceSave = 0;
-        stop = loop((dt) => {
-          dt = Math.min(dt, 0.1);
-          if (!paused && !engine.isOver) {
-            for (const ev of E.tick(engine, dt)) handle(ev);
-            if (engine.isOver) { isNewBest = bests.record(E.score(engine), ID, engine.difficulty); stick = null; persist(); haptic([60, 40, 60]); }
-            sinceSave += dt;
-            if (sinceSave > 5) { sinceSave = 0; persist(); }
-            hud();
-          }
-          bannerT -= dt; if (bannerT <= 0) banner = null;
-          hurtT = Math.max(0, hurtT - dt);
-          fx.update(dt);
-          draw(dt);
-          if (engine.isOver && !ended) {
-            ended = true;
-            setTimeout(() => scoreCard(root, { title: "The Base Fell", score: E.score(engine), best: Math.max(previousBest, E.score(engine)), isNewBest, tint: TINT,
-              detail: ice ? `${plural(engine.wavesSurvived, "night")} survived · ${plural(engine.kills, "animal")}` : `${plural(engine.wavesSurvived, "wave")} survived · ${plural(engine.kills, "enemy", "enemies")}`,
-              onAgain: () => start(E.create(variant, engine.difficulty, (Math.random() * 2 ** 32) >>> 0)) }), 400);
-          }
-        });
+        for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, () => { stick = null; });
+        hud();
+        requestAnimationFrame(() => { headerBottom = els.top.querySelector(".meters").getBoundingClientRect().bottom; });
+        return h("div", canvas, els.top, els.back);
       }
 
-      function render() { if (engine) playing(); else setup(); }
-      render();
+      /** At least 100 units across and 130 tall, centered on the Hero, and hardly past the edge of the field. */
+      function place(e, { width, height }, covered) {
+        const scale = Math.min(width / 100, height / 130), vw = width / scale, vh = height / scale, up = E.isHeroUp(e), top = covered / scale;
+        const clamp = (v, size, field, before = 0, after = 0) => (size >= field + before + after ? (field - size) / 2 : Math.min(Math.max(-before, v), field + after - size));
+        const x = up ? e.heroX : E.baseX(e), y = up ? e.heroY : E.baseY(e);
+        return { scale, camera: { vw, vh, ox: clamp(x - vw / 2, vw, E.width(e)), oy: clamp(y - (vh + top) / 2, vh, E.height(e), top, 8) } };
+      }
+      function draw() {
+        const e = game.engine, g = view.ctx;
+        view.fit();
+        const { scale, camera } = place(e, view, headerBottom);
+        paint(g, e, camera, scale, 1 / 60, view.width, view.height, headerBottom);
+        // Shade up top, so the numbers there stay readable.
+        const shade = g.createLinearGradient(0, 0, 0, headerBottom + 20);
+        shade.addColorStop(0, "rgba(0,0,0,.55)"); shade.addColorStop(0.6, "rgba(0,0,0,.35)"); shade.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = shade; g.fillRect(0, 0, view.width, headerBottom + 20);
+        if (!stick) return;
+        g.beginPath(); g.arc(stick.x, stick.y, STICK, 0, 7); g.fillStyle = "rgba(0,0,0,.15)"; g.fill(); g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 3; g.stroke();
+        g.beginPath(); g.arc(stick.x + stick.dx, stick.y + stick.dy, 17, 0, 7); g.fillStyle = "rgba(255,255,255,.75)"; g.fill();
+      }
     },
   };
 }

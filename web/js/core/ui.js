@@ -1,6 +1,4 @@
-// Small DOM helpers and the screens Minigames share: setup forms, dialogs,
-// end cards and canvases.
-import { prefs, DIFFICULTIES, cap, bests } from "./store.js";
+// Small DOM helpers, dialogs and canvases that Minigames share.
 
 /** Whether the player asked their device for less motion: cut shakes and particles. */
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -48,30 +46,6 @@ export function clear(el) {
   return el;
 }
 
-/** A grouped form section, like a SwiftUI Form Section. */
-export function section(header, rows, footer) {
-  return h("div.section",
-    header && h("div.header", header),
-    h("div.body", rows),
-    footer && h("div.footer", footer));
-}
-
-/** A segmented picker. options: [{value, label}] */
-export function segmented(options, value, onChange) {
-  const el = h("div.segmented");
-  const draw = (v) => {
-    clear(el);
-    for (const o of options) {
-      el.append(h("button" + (o.value === v ? ".on" : ""), {
-        type: "button",
-        on: { click: () => { draw(o.value); onChange(o.value); } },
-      }, o.label));
-    }
-  };
-  draw(value);
-  return el;
-}
-
 export function toggle(checked, onChange) {
   const input = h("input", { type: "checkbox" });
   input.checked = checked;
@@ -101,71 +75,6 @@ export function dialog(title, message, buttons, { cancel = true } = {}) {
 /** "Abandon …?" with one destructive button. Resolves true when confirmed. */
 export async function confirmDestructive(title, button, message) {
   return (await dialog(title, message, [{ label: button, role: "destructive", value: true }])) === true;
-}
-
-/** An overlay card placed over the game area. Returns the element; remove() to close. */
-export function overlayCard(container, ...children) {
-  const ov = h("div.overlay", h("div.card", children));
-  ov.style.position = "absolute";
-  container.append(ov);
-  return ov;
-}
-
-let toastTimer;
-export function toast(text) {
-  document.querySelector(".toast")?.remove();
-  const el = h("div.toast", text);
-  document.body.append(el);
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.remove(), 1600);
-}
-
-/**
- * The setup screen the puzzle Minigames share: resume a saved game, or pick
- * Easy/Medium/Hard and start. The difficulty is remembered per game.
- */
-export function puzzleSetup(root, { gameID, rules, savedSummary, onResume, onStart, startNeedsConfirmation = false,
-  options = DIFFICULTIES.map((d) => ({ value: d, label: cap(d) })), showBest = false, extra }) {
-  let difficulty = prefs.get(gameID + ".difficulty", options[0].value);
-  if (!options.some((o) => o.value === difficulty)) difficulty = options[0].value;
-  const bestLine = h("div.footer");
-  const drawBest = () => {
-    if (showBest) bestLine.textContent = `Best on ${cap(difficulty)}: ${bests.best(gameID, difficulty)}`;
-  };
-  drawBest();
-  const start = async () => {
-    if (startNeedsConfirmation && savedSummary &&
-      !(await confirmDestructive("Abandon saved game?", "Start New Game"))) return;
-    onStart(difficulty);
-  };
-  clear(root).append(h("div.form",
-    savedSummary && section(null, h("button.row.button", { on: { click: onResume } },
-      h("div", h("div", { style: { fontWeight: 600 } }, "▶︎ Resume"), h("div.sub", savedSummary)))),
-    h("div.section", h("div.header", "Difficulty"),
-      h("div.body", h("div.row", segmented(options, difficulty, (v) => {
-        difficulty = v; prefs.set(gameID + ".difficulty", v); drawBest();
-      }))),
-      showBest && bestLine),
-    extra,
-    section(null, h("button.row.button.center", { on: { click: start } }, savedSummary ? "Start New Game" : "Start"), rules)));
-}
-
-/** End-of-game card for scored Minigames. */
-export function scoreCard(container, { title = "Game Over", score, best, isNewBest, detail = "", tint = "var(--accent)", onAgain, onBack }) {
-  const ov = overlayCard(container,
-    h("h2", title),
-    isNewBest && h("div", { style: { color: "#d4a400", background: "rgba(255,204,0,.18)", fontWeight: 700, padding: "4px 12px", borderRadius: "99px" } }, "★ New Best!"),
-    h("div.mono", { style: { fontSize: "48px", fontWeight: 900, lineHeight: 1.1 } }, String(score)),
-    h("p", `Best ${best}${detail ? " · " + detail : ""}`),
-    h("button.btn.prominent", { style: { background: tint }, on: { click: onAgain } }, "Play Again"),
-    h("button.btn", { on: { click: onBack ?? (() => { location.hash = "#/"; }) } }, "Back to Library"));
-  ov.classList.add("clear");
-  return ov;
-}
-
-/** "Best — Easy 120 · Medium 80 · Hard 40" */
-export function bestScoresLine(gameID) {
-  return "Best — " + DIFFICULTIES.map((d) => `${cap(d)} ${bests.best(gameID, d)}`).join(" · ");
 }
 
 /**

@@ -55,50 +55,13 @@ struct BlockBurstView: View {
     }
 }
 
-/// The end-of-game card for the scored Minigames.
-struct ScoreCardView: View {
-    let title: String
-    let score: Int
-    let best: Int
-    let isNewBest: Bool
-    let detail: String
-    let tint: Color
-    let onPlayAgain: () -> Void
-    let onBack: () -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text(title).font(.largeTitle.bold())
-            if isNewBest {
-                Label("New Best!", systemImage: "star.fill")
-                    .font(.headline)
-                    .foregroundStyle(.yellow)
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(.yellow.opacity(0.18), in: Capsule())
-            }
-            Text("\(score)").font(.system(size: 48, weight: .heavy).monospacedDigit())
-            Text("Best \(best) · \(detail)").foregroundStyle(.secondary)
-            Button("Play Again", action: onPlayAgain)
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
-                .font(.headline)
-            Button("Back to Library", action: onBack)
-        }
-        .padding(32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(radius: 20)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// "Best — Easy 120 · Medium 0 · Hard 0", for a scored Minigame's setup screen.
-@MainActor
-func bestScoresLine(_ gameID: String) -> String {
-    let best = BestScores.shared
-    return "Best — " + PuzzleDifficulty.allCases.map { "\($0.title) \(best.best(for: gameID, $0))" }.joined(separator: " · ")
-}
-
 /// "1 row", "2 rows".
 func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {
     "\(n) \(n == 1 ? one : many ?? one + "s")"
+}
+
+/// "4:05".
+func clockText(_ seconds: Double) -> String {
+    let s = Int(seconds.rounded(.up))
+    return "\(s / 60):" + String(format: "%02d", s % 60)
 }

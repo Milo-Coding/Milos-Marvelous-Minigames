@@ -5,7 +5,8 @@ import Foundation
 struct BestScores {
     /// The key of a game's only Best.
     static let run = "run"
-    private static let oldKeys = PuzzleDifficulty.allCases.map(\.rawValue)
+    /// The keys from when every scored game had difficulties.
+    static let oldKeys = ["easy", "medium", "hard"]
 
     let defaults: UserDefaults
 
@@ -27,7 +28,7 @@ struct BestScores {
 
     /// For a game that dropped its difficulties: makes the highest of the old
     /// Bests that can still be compared its only Best, and removes the rest.
-    func keepOne(for gameID: String, of difficulties: [PuzzleDifficulty] = PuzzleDifficulty.allCases) {
+    func keepOne(for gameID: String, of difficulties: [String] = oldKeys) {
         record(difficulties.map { best(for: gameID, $0) }.max() ?? 0, for: gameID)
         clearOld(gameID)
     }
@@ -62,11 +63,4 @@ extension BestScores {
         defaults.set(seconds, forKey: timeKey(gameID, key))
         return true
     }
-}
-
-/// Games that still have difficulties keep a Best for each.
-extension BestScores {
-    func best(for gameID: String, _ difficulty: PuzzleDifficulty) -> Int { best(for: gameID, difficulty.rawValue) }
-    @discardableResult
-    func record(_ score: Int, for gameID: String, _ difficulty: PuzzleDifficulty) -> Bool { record(score, for: gameID, difficulty.rawValue) }
 }

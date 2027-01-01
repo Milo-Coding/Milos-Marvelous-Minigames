@@ -18,7 +18,7 @@ extension MinigameDescriptor {
     var progress: String? { nil }
 
     /// For games with a Best: the highest of those under `keys`.
-    func bestProgress(_ unit: String? = nil, keys: [String] = [BestScores.run] + PuzzleDifficulty.allCases.map(\.rawValue)) -> String? {
+    func bestProgress(_ unit: String? = nil, keys: [String] = [BestScores.run] + BestScores.oldKeys) -> String? {
         let best = keys.map { BestScores.shared.best(for: id, $0) }.max() ?? 0
         guard best > 0 else { return nil }
         return "Best " + (unit.map { plural(best, $0) } ?? best.formatted())

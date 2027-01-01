@@ -1,33 +1,28 @@
 import Foundation
 
-/// The shared rules behind the hero defense Minigames, Bow Rider and Ice
-/// Survive. A Hero moves around an open field with the Base in the middle.
-/// Waves of enemies walk in from the edges to tear the Base down; the Hero
-/// fights them, gathers resources, and spends them at Pads around the Base
-/// to upgrade its defenses and itself. The game ends when the Base falls;
-/// the score is the number of waves survived.
+/// The rules behind the hero defense Minigames, Bow Rider and Ice Survive. A
+/// Hero moves around an open field with the Base in the middle. Waves of
+/// enemies walk in to tear the Base down; the Hero fights them, gathers
+/// resources, and spends them at Pads. The Base itself grows, and each step
+/// opens more Plots to build on. The run ends when the Base falls; the score
+/// is the number of waves survived, and every run pays a currency for
+/// permanent upgrades.
 ///
-/// - Bow Rider: a mounted archer. Enemies drop gold, picked up on touch and
-///   spent straight away.
+/// - Bow Rider: a mounted archer. Enemies drop gold, picked up on touch. The
+///   Base grows from a camp to a citadel. Gold also clears the fog from the
+///   four Lands around home, each with a gold mine and an archer camp, and
+///   each one more way in for the enemy.
 /// - Ice Survive: an ax hero. Trees give wood and animals drop meat, carried
-///   in a limited Stack that has to be walked home to the Base to spend.
-///   Days are quiet, with a few wolves about; each wave comes at night.
+///   in a limited Stack that has to be walked home. The Base is a Furnace
+///   that keeps a circle warm; upgrading it widens the circle. Buildings only
+///   work in the warmth, staffed by survivors rescued from the snow. At night
+///   the wave comes, and the Furnace burns wood: when it runs out, the circle
+///   shrinks.
 ///
 /// Positions are in field units, y growing downward.
-struct HeroDefenseEngine: Codable, Equatable, Sendable {
-    static let width = 160.0
-    static let height = 240.0
-    static let baseX = width / 2
-    static let baseY = height / 2
-    /// The Base's walls: enemies stop here to attack.
-    static let baseRadius = 11.0
-    /// Inside this the Hero heals and, in Ice Survive, banks its Stack.
-    static let homeRadius = 22.0
+struct HeroDefenseEngine: RunEngine, Equatable {
     static let padRadius = 5.5
     static let maxLevel = 10
-    /// Ice Survive's Base stops at 6: its levels set the Stack and unlock
-    /// the Build Spots.
-    static let baseMaxLevel = 6
     /// Seconds a Pad rests after a level is bought before it takes more.
     static let padRest = 0.75
     static let heroRespawn = 5.0
@@ -36,15 +31,57 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// Wood a full tree holds, and seconds a felled one takes to grow back.
     static let treeWood = 5
     static let treeRegrow = 45.0
+    /// Bow Rider's home land, half its size, and how deep each Land around it is.
+    static let homeHalfWidth = 76.0
+    static let homeHalfHeight = 96.0
+    static let landDepthX = 72.0
+    static let landDepthY = 82.0
 
     /// Which Minigame these rules are playing.
     enum Variant: String, Codable, Sendable {
         case bowRider, iceSurvive
+
+        /// What the Base is called at each of its levels.
+        var baseNames: [String] {
+            switch self {
+            case .bowRider: ["Camp", "Outpost", "Fort", "Castle", "Citadel"]
+            case .iceSurvive: ["Campfire", "Stove", "Furnace", "Great Furnace", "Blast Furnace", "Heart of Fire"]
+            }
+        }
     }
 
     enum Resource: String, Codable, CaseIterable, Sendable {
         case gold, wood, meat
     }
+
+    // MARK: - Permanent upgrades
+
+    /// What Renown (Bow Rider) or Embers (Ice Survive) buy, for every run from
+    /// then on. Together they make a run about twice as strong.
+    static func upgrades(_ v: Variant) -> [PermanentUpgrade] {
+        switch v {
+        case .bowRider: [
+            PermanentUpgrade(id: "hero", title: "Bow Practice", iconSystemName: "figure.archery", costs: [20, 35, 60, 95, 145]) { "+\($0 * 10)% hero damage" },
+            PermanentUpgrade(id: "horse", title: "Fine Horse", iconSystemName: "figure.equestrian.sports", costs: [10, 25, 45, 75, 115]) { "+\($0 * 4)% speed, +\($0 * 10)% hero health" },
+            PermanentUpgrade(id: "weapons", title: "Fletchers", iconSystemName: "scope", costs: [20, 40, 70, 110, 170]) { "+\($0 * 8)% damage from the base and camps" },
+            PermanentUpgrade(id: "base", title: "Masons", iconSystemName: "building.columns.fill", costs: [15, 30, 55, 90, 140]) { "+\($0 * 10)% base health" },
+            PermanentUpgrade(id: "start", title: "War Chest", iconSystemName: "shippingbox.fill", costs: [10, 20, 35, 60, 95]) { "Start with \($0 * 30) gold" },
+            PermanentUpgrade(id: "income", title: "Good Trade", iconSystemName: "dollarsign.circle.fill", costs: [20, 40, 70, 110, 170]) { "+\($0 * 5)% gold from everything" },
+        ]
+        case .iceSurvive: [
+            PermanentUpgrade(id: "hero", title: "Sharp Ax", iconSystemName: "hammer.fill", costs: [20, 35, 60, 95, 145]) { "+\($0 * 10)% ax damage, +\($0 * 5)% chopping" },
+            PermanentUpgrade(id: "horse", title: "Warm Furs", iconSystemName: "figure.walk", costs: [10, 25, 45, 75, 115]) { "+\($0 * 12)% hero health, less hurt by cold" },
+            PermanentUpgrade(id: "weapons", title: "Long Spears", iconSystemName: "scope", costs: [20, 40, 70, 110, 170]) { "+\($0 * 10)% watchtower damage" },
+            PermanentUpgrade(id: "base", title: "Firebricks", iconSystemName: "flame.fill", costs: [15, 30, 55, 90, 140]) { "+\($0 * 10)% furnace health, -\($0 * 6)% wood burned" },
+            PermanentUpgrade(id: "start", title: "Supplies", iconSystemName: "shippingbox.fill", costs: [10, 20, 35, 60, 95]) { "Start with \($0 * 10) wood and \($0 * 4) meat" },
+            PermanentUpgrade(id: "income", title: "Strong Backs", iconSystemName: "person.2.fill", costs: [20, 40, 70, 110, 170]) { "+\($0 * 8)% from workers, carry \($0) more" },
+        ]
+        }
+    }
+
+    /// The levels owned when the run began.
+    let perks: [String: Int]
+    private func perk(_ id: String, _ each: Double) -> Double { 1 + each * Double(perks[id] ?? 0) }
 
     struct Price: Equatable, Sendable {
         let resource: Resource
@@ -55,27 +92,40 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
 
     /// Something to upgrade or build at a Pad.
     enum Upgrade: String, Codable, CaseIterable, Sendable {
-        /// Archers on the Tower shoot the nearest enemy in range (Bow Rider).
-        case archers
-        /// Throws stones that hit everything near where they land (Bow Rider).
-        case catapult
-        /// Slows enemies near the Base (Bow Rider).
-        case frost
-        /// More Base health, and repairs it (Bow Rider).
-        case walls
+        /// The Base itself, in both games.
+        case base
         /// The Hero's weapon, health and speed.
         case hero
-        /// Spear throwers on the Tower (Ice Survive).
+        // Bow Rider.
+        /// Archers on the Base shoot the nearest enemy in range.
+        case archers
+        /// More Base health, and repairs it.
+        case walls
+        /// Throws stones that hit everything near where they land.
+        case catapult
+        /// Slows enemies near the Base.
+        case frost
+        /// Shoots far, at the toughest enemy in range.
+        case ballista
+        /// Clears the fog from a Land.
+        case land
+        /// A Land's gold mine: pays by itself.
+        case mine
+        /// A Land's archers.
+        case camp
+        // Ice Survive.
+        /// A Watchtower with a spear thrower.
         case tower
-        /// The Base itself: a bigger Stack, more health, more Build Spots
-        /// (Ice Survive).
-        case base
-        /// Mends the Base and every Barricade (Ice Survive).
+        /// Workers cut wood.
+        case sawmill
+        /// Workers bring meat.
+        case hut
+        /// Room for more survivors.
+        case shelter
+        /// Mends the Base and every Barricade.
         case repair
-        /// A Build Spot for a wooden wall that enemies stop to break (Ice Survive).
+        /// A wooden wall that enemies stop to break.
         case barricade
-        /// A Build Spot for a spear thrower (Ice Survive).
-        case post
     }
 
     struct Pad: Codable, Equatable, Sendable {
@@ -85,20 +135,60 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         var level: Int
         /// Put toward the next level, in the Pad's resource.
         var paid = 0
-        /// The Base level a Build Spot needs before it can be built.
+        /// The Base level this Plot needs before it can be built on.
         var unlockAt = 0
+        /// The Land this Pad clears or stands in (Bow Rider).
+        var side: Side?
         /// A Barricade's health.
         var hp = 0.0
-        /// Seconds until a Post throws again.
+        /// Seconds until it shoots again.
         var cooldown = 0.0
         /// Seconds until the Pad takes resources again after a level-up.
         var rest = 0.0
+        /// Seconds of its latest shot, for drawing.
+        var sinceShot = 9.0
+        /// Part of a resource made so far, by a mine or workers.
+        var made = 0.0
+    }
+
+    /// The Lands around home in Bow Rider.
+    enum Side: Int, Codable, CaseIterable, Sendable {
+        case north, east, south, west
+
+        var name: String {
+            switch self {
+            case .north: "Pine Hills"
+            case .east: "Old Quarry"
+            case .south: "River Meadow"
+            case .west: "Lost Ruins"
+            }
+        }
+        /// Which way it lies from home.
+        var direction: (x: Double, y: Double) {
+            switch self {
+            case .north: (0, -1)
+            case .east: (1, 0)
+            case .south: (0, 1)
+            case .west: (-1, 0)
+            }
+        }
+    }
+
+    /// A survivor, out in the snow or at work in the warmth (Ice Survive).
+    struct Survivor: Codable, Equatable, Sendable {
+        enum State: String, Codable, Sendable { case lost, following, home }
+        var id: Int
+        var x: Double
+        var y: Double
+        var state = State.lost
+        /// The index of the Pad it works at.
+        var job: Int?
     }
 
     // MARK: - Enemies
 
     enum EnemyKind: String, Codable, CaseIterable, Sendable {
-        case raider, runner, brute, warlord
+        case raider, runner, brute, bowman, warlord
         case wolf, bear, greatBear
 
         var radius: Double {
@@ -106,6 +196,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             case .raider: 2.6
             case .runner: 2.1
             case .brute: 4.2
+            case .bowman: 2.4
             case .warlord: 6.5
             case .wolf: 2.3
             case .bear: 4.0
@@ -118,6 +209,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             case .raider: 14
             case .runner: 8
             case .brute: 60
+            case .bowman: 16
             case .warlord: 260
             case .wolf: 11
             case .bear: 55
@@ -131,6 +223,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             case .raider: 11
             case .runner: 20
             case .brute: 7.5
+            case .bowman: 11
             case .warlord: 6.5
             case .wolf: 15
             case .bear: 8
@@ -141,9 +234,10 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         /// Damage a second while attacking.
         var dps: Double {
             switch self {
-            case .raider: 4
-            case .runner: 3
-            case .brute: 9
+            case .raider: 3
+            case .runner: 2.5
+            case .brute: 8
+            case .bowman: 4
             case .warlord: 12
             case .wolf: 4
             case .bear: 9
@@ -157,6 +251,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             case .raider: 4
             case .runner: 3
             case .brute: 14
+            case .bowman: 6
             case .warlord: 80
             case .wolf: 2
             case .bear: 5
@@ -164,9 +259,12 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             }
         }
 
+        /// How far it attacks from: only a Bowman keeps its distance.
+        var range: Double { self == .bowman ? 24 : 0 }
+
         var drop: Resource {
             switch self {
-            case .raider, .runner, .brute, .warlord: .gold
+            case .raider, .runner, .brute, .bowman, .warlord: .gold
             case .wolf, .bear, .greatBear: .meat
             }
         }
@@ -179,6 +277,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         var y: Double
         var hp: Double
         var maxHP: Double
+        /// Seconds until a Bowman shoots again.
+        var cooldown = 1.0
         /// Seconds of frost left on it.
         var chilled = 0.0
         /// Part of the wave under way, so it must fall before the wave ends.
@@ -205,7 +305,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     }
 
     struct Projectile: Codable, Equatable, Sendable {
-        enum Kind: String, Codable, Sendable { case arrow, towerArrow, stone, spear }
+        enum Kind: String, Codable, Sendable { case arrow, towerArrow, stone, spear, bolt, enemyArrow }
         var kind: Kind
         var x: Double
         var y: Double
@@ -219,6 +319,11 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// Something that just happened, for the view.
     enum Event: Equatable, Sendable {
         case levelUp(Upgrade, Int)
+        case cleared(Side)
+        case earned(Resource, Int, x: Double, y: Double)
+        case rescued(Int)
+        case noRoom
+        case fireOut
         case repaired
         case waveStarted(Int)
         case waveCleared(Int)
@@ -238,9 +343,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     // MARK: - State
 
     let variant: Variant
-    let difficulty: PuzzleDifficulty
-    private(set) var heroX = baseX
-    private(set) var heroY = baseY + 30
+    private(set) var heroX: Double
+    private(set) var heroY: Double
     /// Which way the Hero faces, in radians.
     private(set) var heroFacing = -Double.pi / 2
     private(set) var heroHP: Double
@@ -258,6 +362,11 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     private(set) var trees: [Tree] = []
     private(set) var enemies: [Enemy] = []
     private(set) var pickups: [Pickup] = []
+    private(set) var survivors: [Survivor] = []
+    /// How much of its circle the Furnace keeps warm, 0.4 to 1.
+    private(set) var heat = 1.0
+    /// The Furnace ran out of wood, and isn't back to full warmth yet.
+    private(set) var isFireOut = false
     private(set) var projectiles: [Projectile] = []
     /// The wave under way, or the last one if between waves.
     private(set) var wave = 0
@@ -276,44 +385,104 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     private var moveX = 0.0
     private var moveY = 0.0
     private var heroCooldown = 0.0
-    private var archerCooldown = 0.0
-    private var catapultCooldown = 0.0
+    private var burned = 0.0
+    private var sinceNoRoom = 9.0
     private var dayWanderer = 0.0
     private var nextID = 0
     private var rng: SeededGenerator
 
-    init(variant: Variant = .bowRider, difficulty: PuzzleDifficulty, seed: UInt64) {
+    init(variant: Variant = .bowRider, perks: [String: Int] = [:], seed: UInt64 = .random(in: .min ... .max)) {
         self.variant = variant
-        self.difficulty = difficulty
+        self.perks = perks
         rng = SeededGenerator(seed: seed)
         pads = Self.startingPads(variant)
-        nextWaveIn = Self.firstWaveDelay(variant)
+        nextWaveIn = variant == .bowRider ? 8 : 50
+        heroX = Self.width(variant) / 2
+        heroY = Self.height(variant) / 2 + 20
         heroHP = 0
         baseHP = 0
         heroHP = heroMaxHP
         baseHP = baseMaxHP
-        if variant == .iceSurvive {
+        let supplies = perks["start"] ?? 0
+        switch variant {
+        case .bowRider: gold = 30 * supplies
+        case .iceSurvive:
+            wood = 10 * supplies
+            meat = 4 * supplies
             trees = Self.plantTrees(&rng)
             dayWanderer = 12
+            survivors = [Survivor(id: -1, x: baseX - 12, y: baseY - 14, state: .home)]
+            assignJobs()
+            strand()
         }
     }
 
-    static func firstWaveDelay(_ v: Variant) -> Double {
-        switch v {
-        case .bowRider: 8
-        case .iceSurvive: 60
+    func restarted() -> Self { Self(variant: variant, perks: perks) }
+
+    /// What the run pays for permanent upgrades.
+    var reward: Int { wavesSurvived * (wavesSurvived + 11) / 2 }
+
+    // MARK: - The field
+
+    static func width(_ v: Variant) -> Double { v == .bowRider ? (homeHalfWidth + landDepthX) * 2 : 190 }
+    static func height(_ v: Variant) -> Double { v == .bowRider ? (homeHalfHeight + landDepthY) * 2 : 250 }
+    var width: Double { Self.width(variant) }
+    var height: Double { Self.height(variant) }
+    var baseX: Double { width / 2 }
+    var baseY: Double { height / 2 }
+    /// Enemies stop here to attack. It widens as the Base grows.
+    var baseRadius: Double {
+        let l = level(.base) - 1
+        return variant == .bowRider ? [9, 11, 13, 15.5, 18][l] : 8 + 0.5 * Double(l)
+    }
+    /// Inside this the Hero heals fast and, in Ice Survive, banks its Stack.
+    var homeRadius: Double { variant == .bowRider ? baseRadius + 11 : 22 }
+
+    /// A rectangle of field the Hero can walk in.
+    struct Area: Equatable, Sendable {
+        let minX, minY, maxX, maxY: Double
+        func contains(_ x: Double, _ y: Double) -> Bool { x >= minX && x <= maxX && y >= minY && y <= maxY }
+    }
+
+    /// Home, without the Lands.
+    var home: Area {
+        variant == .bowRider
+            ? Area(minX: baseX - Self.homeHalfWidth, minY: baseY - Self.homeHalfHeight, maxX: baseX + Self.homeHalfWidth, maxY: baseY + Self.homeHalfHeight)
+            : Area(minX: 0, minY: 0, maxX: width, maxY: height)
+    }
+    func area(_ side: Side) -> Area {
+        let h = home
+        return switch side {
+        case .north: Area(minX: h.minX, minY: 0, maxX: h.maxX, maxY: h.minY)
+        case .east: Area(minX: h.maxX, minY: h.minY, maxX: width, maxY: h.maxY)
+        case .south: Area(minX: h.minX, minY: h.maxY, maxX: h.maxX, maxY: height)
+        case .west: Area(minX: 0, minY: h.minY, maxX: h.minX, maxY: h.maxY)
         }
+    }
+    func isOpen(_ side: Side) -> Bool { pads.contains { $0.upgrade == .land && $0.side == side && $0.level > 0 } }
+    var openLands: Int { pads.count { $0.upgrade == .land && $0.level > 0 } }
+    /// Where enemies come in: always north and south, and every open Land.
+    var entrances: [Side] { Side.allCases.filter { $0 == .north || $0 == .south || isOpen($0) } }
+
+    /// The nearest spot to (x, y) that the Hero can stand on.
+    private func clamped(_ x: Double, _ y: Double) -> (Double, Double) {
+        let edge = 3.0
+        var areas = [home]
+        // An open Land reaches a little into home, so the border is open.
+        for side in Side.allCases where variant == .bowRider && isOpen(side) {
+            let a = area(side), d = side.direction, reach = 2 * edge
+            areas.append(Area(minX: a.minX - (d.x > 0 ? reach : 0), minY: a.minY - (d.y > 0 ? reach : 0),
+                              maxX: a.maxX + (d.x < 0 ? reach : 0), maxY: a.maxY + (d.y < 0 ? reach : 0)))
+        }
+        let spots = areas.map { (min($0.maxX - edge, max($0.minX + edge, x)), min($0.maxY - edge, max($0.minY + edge, y))) }
+        return spots.min { hypot($0.0 - x, $0.1 - y) < hypot($1.0 - x, $1.1 - y) }!
     }
 
     /// Seconds between waves: a short break in Bow Rider, a day in Ice Survive.
-    var waveBreak: Double {
-        switch variant {
-        case .bowRider: 10
-        case .iceSurvive: 45
-        }
-    }
+    var waveBreak: Double { variant == .bowRider ? 10 : 36 }
 
     static func startingPads(_ v: Variant) -> [Pad] {
+        let baseX = width(v) / 2, baseY = height(v) / 2
         func at(_ u: Upgrade, _ deg: Double, ring: Double, level: Int = 0, unlockAt: Int = 0) -> Pad {
             let a = deg * .pi / 180
             return Pad(upgrade: u, x: baseX + cos(a) * ring, y: baseY + sin(a) * ring, level: level, unlockAt: unlockAt)
@@ -321,35 +490,44 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         switch v {
         case .bowRider:
             // The Archers and Walls start at level 1, so the Base isn't defenseless.
-            return [
-                at(.archers, -90, ring: 26, level: 1), at(.catapult, -18, ring: 26), at(.frost, 54, ring: 26),
-                at(.walls, 126, ring: 26, level: 1), at(.hero, 198, ring: 26),
+            var pads = [
+                at(.archers, -90, ring: 32, level: 1), at(.catapult, -45, ring: 32, unlockAt: 2), at(.walls, 0, ring: 32, level: 1),
+                at(.frost, 45, ring: 32, unlockAt: 3), at(.base, 90, ring: 32, level: 1), at(.ballista, 135, ring: 32, unlockAt: 4),
+                at(.hero, 180, ring: 32), at(.catapult, 225, ring: 32, unlockAt: 5),
             ]
+            for side in Side.allCases {
+                let d = side.direction
+                let edge = d.x != 0 ? homeHalfWidth : homeHalfHeight, depth = d.x != 0 ? landDepthX : landDepthY
+                pads.append(Pad(upgrade: .land, x: baseX + d.x * (edge - 12), y: baseY + d.y * (edge - 12), level: 0, unlockAt: 2, side: side))
+                pads.append(Pad(upgrade: .mine, x: baseX + d.x * (edge + depth * 0.5) - d.y * 24, y: baseY + d.y * (edge + depth * 0.5) + d.x * 24, level: 0, side: side))
+                pads.append(Pad(upgrade: .camp, x: baseX + d.x * (edge + depth * 0.4) + d.y * 22, y: baseY + d.y * (edge + depth * 0.4) - d.x * 22, level: 0, side: side))
+            }
+            return pads
         case .iceSurvive:
             var pads = [
-                at(.tower, -90, ring: 24, level: 1), at(.base, 0, ring: 24, level: 1),
-                at(.hero, 90, ring: 24), at(.repair, 180, ring: 24),
+                at(.base, 90, ring: 24, level: 1), at(.hero, 150, ring: 24), at(.repair, 30, ring: 24),
+                at(.tower, -90, ring: 26, level: 1), at(.sawmill, -30, ring: 26), at(.hut, 210, ring: 26, unlockAt: 2),
+                at(.shelter, 180, ring: 41, unlockAt: 2), at(.tower, 60, ring: 41, unlockAt: 2),
+                at(.tower, 120, ring: 41, unlockAt: 3), at(.sawmill, -60, ring: 41, unlockAt: 3),
+                at(.hut, 240, ring: 41, unlockAt: 4), at(.tower, 0, ring: 41, unlockAt: 4),
             ]
-            // Build Spots in an outer ring, alternating walls and posts; the
-            // Base unlocks more of them as it grows.
-            for k in 0..<8 {
-                let unlock = k < 4 ? 1 : k < 6 ? 2 : 3
-                pads.append(at(k.isMultiple(of: 2) ? .barricade : .post, -67.5 + Double(k) * 45, ring: 40, unlockAt: unlock))
+            // Walls stand further out, toward the cold.
+            for (k, deg) in [-90.0, 90, 0, 180, -45, 135, 45, 225].enumerated() {
+                pads.append(at(.barricade, deg, ring: 56, unlockAt: k / 2 + 1))
             }
             return pads
         }
     }
 
-    /// Trees around the field, away from the Base and its Build Spots.
+    /// Trees around the field, away from the Base and its Plots.
     static func plantTrees(_ rng: inout SeededGenerator) -> [Tree] {
+        let w = width(.iceSurvive), h = height(.iceSurvive)
         var trees: [Tree] = []
         var tries = 0
-        while trees.count < 28, tries < 2000 {
+        while trees.count < 40, tries < 3000 {
             tries += 1
-            let x = Double.random(in: 8...(width - 8), using: &rng)
-            let y = Double.random(in: 8...(height - 8), using: &rng)
-            guard hypot(x - baseX, y - baseY) > 52,
-                  trees.allSatisfy({ hypot($0.x - x, $0.y - y) > 11 }) else { continue }
+            let x = Double.random(in: 8...(w - 8), using: &rng), y = Double.random(in: 8...(h - 8), using: &rng)
+            guard hypot(x - w / 2, y - h / 2) > 65, trees.allSatisfy({ hypot($0.x - x, $0.y - y) > 11 }) else { continue }
             trees.append(Tree(x: x, y: y))
         }
         return trees
@@ -377,57 +555,115 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     // MARK: - Tuning
 
     var heroLevel: Int { level(.hero) }
-    var heroMaxHP: Double { 60 + 18 * Double(heroLevel) }
+    var heroMaxHP: Double { (60 + 18 * Double(heroLevel)) * perk("horse", variant == .bowRider ? 0.1 : 0.12) }
     var heroSpeed: Double {
-        switch variant {
-        case .bowRider: 44 + 5 * Double(heroLevel)
-        case .iceSurvive: 34 + 4 * Double(heroLevel)
-        }
+        variant == .bowRider ? (46 + 3.5 * Double(heroLevel)) * perk("horse", 0.04) : 36 + 2.5 * Double(heroLevel)
     }
-    var heroRange: Double {
-        switch variant {
-        case .bowRider: 40 + 2 * Double(heroLevel)
-        case .iceSurvive: 4.5
-        }
-    }
-    var heroDamage: Double {
-        switch variant {
-        case .bowRider: 6 * (1 + 0.35 * Double(heroLevel))
-        case .iceSurvive: 9 * (1 + 0.35 * Double(heroLevel))
-        }
-    }
-    var heroInterval: Double { 0.55 * pow(0.9, Double(heroLevel)) }
+    var heroRange: Double { variant == .bowRider ? 40 + 2 * Double(heroLevel) : 4.5 }
+    var heroDamage: Double { (variant == .bowRider ? 6 : 9) * (1 + 0.35 * Double(heroLevel)) * perk("hero", 0.1) }
+    var heroInterval: Double { 0.55 * pow(0.92, Double(heroLevel)) }
+    /// How many enemies one shot or swing hits: one more at levels 4 and 8.
+    var heroTargets: Int { 1 + (heroLevel >= 4 ? 1 : 0) + (heroLevel >= 8 ? 1 : 0) }
     /// Seconds per chop of a tree.
-    var chopInterval: Double { 0.55 * pow(0.88, Double(heroLevel)) }
+    var chopInterval: Double { 0.5 * pow(0.9, Double(heroLevel)) / perk("hero", 0.05) }
     /// How much the Hero can carry: grows with the Base.
-    var stackSize: Int { [10, 15, 20, 30, 40, 50][min(5, max(0, level(.base) - 1))] }
+    var stackSize: Int { [10, 15, 20, 28, 38, 50][min(5, max(0, level(.base) - 1))] + (perks["income"] ?? 0) }
     var baseMaxHP: Double {
-        150 + 100 * Double(level(.walls)) + 100 * Double(max(0, level(.base) - 1))
+        let l = Double(level(.base) - 1)
+        return (variant == .bowRider ? 220 + 130 * l + 80 * Double(level(.walls)) : 170 + 130 * l) * perk("base", 0.1)
     }
+
+    /// How far a level raises what a weapon or worker does.
+    private func growth(_ level: Int, _ each: Double) -> Double { 1 + each * Double(level - 1) }
+
+    // MARK: - Warmth (Ice Survive)
+
+    /// How far the Furnace keeps the cold away.
+    var warmth: Double { [34, 46, 52, 58, 64, 70][min(5, level(.base) - 1)] * heat }
+    func isWarm(_ x: Double, _ y: Double) -> Bool { variant == .bowRider || hypot(x - baseX, y - baseY) <= warmth }
+    /// Wood the Furnace burns each second of the night.
+    var burnRate: Double { (0.16 + 0.1 * Double(level(.base))) * (1 - 0.06 * Double(perks["base"] ?? 0)) }
+    /// How many survivors can live here.
+    var room: Int { 2 + 2 * level(.shelter) }
+    /// Survivors living here or on their way home.
+    var population: Int { survivors.count { $0.state != .lost } }
+    /// How many workers this Pad has places for.
+    func jobs(_ pad: Pad) -> Int {
+        guard pad.level > 0 else { return 0 }
+        return switch pad.upgrade {
+        case .tower: 1
+        case .sawmill, .hut: min(3, (pad.level + 2) / 2)
+        default: 0
+        }
+    }
+    func workers(at i: Int) -> Int { survivors.count { $0.state == .home && $0.job == i } }
+    /// Workers stop when the cold reaches them.
+    func isWorking(_ i: Int) -> Bool { workers(at: i) > 0 && isWarm(pads[i].x, pads[i].y) }
+    /// What one worker makes each second.
+    func output(_ pad: Pad) -> Double { (pad.upgrade == .sawmill ? 0.2 : 0.045) * growth(pad.level, 0.3) * perk("income", 0.08) }
+    /// Gold a mine pays each second (Bow Rider).
+    func mineRate(_ level: Int) -> Double { 0.7 * growth(level, 0.55) * perk("income", 0.05) }
+
     func barricadeMaxHP(_ level: Int) -> Double { 70 * Double(level) }
 
-    /// What the next level of this Pad costs, or nil at the top (or if it
-    /// isn't unlocked yet).
-    static func maxLevel(_ u: Upgrade) -> Int { u == .base ? baseMaxLevel : maxLevel }
+    static func maxLevel(_ u: Upgrade, _ v: Variant) -> Int {
+        switch u {
+        case .base: v.baseNames.count
+        case .shelter: 5
+        case .land: 1
+        default: maxLevel
+        }
+    }
+    /// As far as this Pad can go with the Base as it is.
+    func levelCap(_ pad: Pad) -> Int {
+        let most = Self.maxLevel(pad.upgrade, variant)
+        return pad.upgrade == .base || pad.upgrade == .land || pad.upgrade == .repair ? most : min(most, 2 * level(.base) + 1)
+    }
 
+    /// The Base level a Plot waits for, or nil if it's open now.
+    func lockedUntil(_ pad: Pad) -> Int? {
+        let base = level(.base)
+        // Each Base level past the first lets one more Land be cleared.
+        if pad.upgrade == .land, pad.level == 0, openLands >= base - 1 { return openLands + 2 }
+        if pad.unlockAt > base { return pad.unlockAt }
+        if pad.level >= levelCap(pad), pad.level < Self.maxLevel(pad.upgrade, variant) { return base + 1 }
+        return nil
+    }
+
+    /// Whether there's anything at this Pad yet: what's in a Land stays
+    /// hidden until its fog clears, and the fog's own Pad goes with it.
+    func isShown(_ pad: Pad) -> Bool {
+        guard let side = pad.side else { return true }
+        return pad.upgrade == .land ? pad.level == 0 : isOpen(side)
+    }
+
+    /// What the next level of this Pad costs, or nil at the top (or if it
+    /// isn't open yet).
     func price(_ pad: Pad) -> Price? {
-        guard pad.level < Self.maxLevel(pad.upgrade), pad.unlockAt <= level(.base) else { return nil }
+        guard pad.level < Self.maxLevel(pad.upgrade, variant), lockedUntil(pad) == nil, isShown(pad) else { return nil }
         let l = Double(pad.level)
         // Each of the first 6 levels costs 1.65x the last; levels 7-10, 1.45x.
         func grow(_ start: Double) -> Int {
             Int((start * pow(1.65, min(l, 5)) * pow(1.45, max(0, l - 5))).rounded())
         }
         switch pad.upgrade {
+        case .base:
+            return variant == .bowRider ? Price(resource: .gold, amount: [70, 190, 450, 1000][pad.level - 1])
+                : Price(resource: .wood, amount: [30, 65, 130, 240, 420][pad.level - 1])
+        case .hero: return variant == .bowRider ? Price(resource: .gold, amount: grow(25)) : Price(resource: .meat, amount: grow(7))
         case .archers: return Price(resource: .gold, amount: grow(20))
+        case .walls: return Price(resource: .gold, amount: grow(22))
         case .catapult: return Price(resource: .gold, amount: grow(35))
         case .frost: return Price(resource: .gold, amount: grow(30))
-        case .walls: return Price(resource: .gold, amount: grow(25))
-        case .hero:
-            return variant == .bowRider ? Price(resource: .gold, amount: grow(25)) : Price(resource: .meat, amount: grow(6))
+        case .ballista: return Price(resource: .gold, amount: grow(45))
+        case .land: return Price(resource: .gold, amount: [60, 140, 300, 600][openLands])
+        case .mine: return Price(resource: .gold, amount: grow(40))
+        case .camp: return Price(resource: .gold, amount: grow(22))
         case .tower: return Price(resource: .wood, amount: grow(12))
-        case .base: return Price(resource: .wood, amount: Int((25 * pow(1.8, l - 1)).rounded()))
+        case .sawmill: return Price(resource: .wood, amount: grow(15))
+        case .hut: return Price(resource: .wood, amount: grow(20))
+        case .shelter: return Price(resource: .wood, amount: grow(20))
         case .barricade: return Price(resource: .wood, amount: grow(8))
-        case .post: return Price(resource: .meat, amount: grow(5))
         case .repair: return Price(resource: .meat, amount: 6 + 3 * repairs)
         }
     }
@@ -435,44 +671,25 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// The price of the first Pad of this kind, in its resource.
     func cost(_ u: Upgrade) -> Int? { pad(u).flatMap(price)?.amount }
 
-    /// How tough enemies start on this difficulty.
-    private var difficultyStart: Double {
-        switch difficulty {
-        case .easy: 0.75
-        case .medium: 1
-        case .hard: 1.2
-        }
-    }
-
-    /// How fast enemies toughen from wave to wave on this difficulty.
-    private var difficultyGrowth: Double {
-        switch difficulty {
-        case .easy: 0.8
-        case .medium: 1
-        case .hard: 1.3
-        }
-    }
-
     /// Per-game growth: health gains `hpLinear` a wave up to wave
     /// `HeroDefenseEngine.hpKnee`, then compounds by `hpCompound` a wave;
     /// damage gains `dpsLinear` a wave throughout.
-    private var hpLinear: Double { variant == .bowRider ? 0.13 : 0.20 }
-    private var hpCompound: Double { variant == .bowRider ? 0.17 : 0.16 }
-    private var dpsLinear: Double { variant == .bowRider ? 0.08 : 0.08 }
+    private var hpLinear: Double { variant == .bowRider ? 0.12 : 0.18 }
+    private var hpCompound: Double { variant == .bowRider ? 0.15 : 0.16 }
+    private var dpsLinear: Double { 0.08 }
     static let hpKnee = 10
 
     /// Enemy health against wave `n`'s, as a multiple of each kind's base.
     func hpScale(wave n: Int) -> Double {
-        let g = difficultyGrowth
         let w = max(1, n)
-        let early = 1 + hpLinear * g * Double(min(w, Self.hpKnee) - 1)
-        return difficultyStart * early * pow(1 + hpCompound * g, Double(max(0, w - Self.hpKnee)))
+        let early = 1 + hpLinear * Double(min(w, Self.hpKnee) - 1)
+        return early * pow(1 + hpCompound, Double(max(0, w - Self.hpKnee)))
     }
 
     private var hpScale: Double { hpScale(wave: wave) }
 
     /// Enemy damage in wave `n`, as a multiple of each kind's base.
-    func dpsScale(wave n: Int) -> Double { 1 + dpsLinear * difficultyGrowth * Double(max(1, n) - 1) }
+    func dpsScale(wave n: Int) -> Double { 1 + dpsLinear * Double(max(1, n) - 1) }
 
     private var dpsScale: Double { dpsScale(wave: wave) }
 
@@ -481,26 +698,20 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         Int((Double(kind.bounty) * (1 + 0.04 * Double(max(1, n) - 1))).rounded())
     }
 
-    private var countScale: Double {
-        switch difficulty {
-        case .easy: 0.8
-        case .medium: 1
-        case .hard: 1.15
-        }
-    }
-
     /// Gold for beating wave `n` in Bow Rider, paid straight into the purse.
     func waveBonus(_ n: Int) -> Int { 5 + 2 * n }
 
     /// Which enemies wave `n` sends.
     func roster(wave n: Int) -> [EnemyKind] {
-        func count(_ x: Double) -> Int { Int((x * countScale).rounded()) }
+        // Every open Land brings a few more.
+        func count(_ x: Double) -> Int { Int((x * (1 + 0.08 * Double(openLands))).rounded()) }
         var kinds: [EnemyKind] = []
         switch variant {
         case .bowRider:
-            kinds += Array(repeating: .raider, count: count(Double(3 + 2 * n)))
+            kinds += Array(repeating: .raider, count: count(3 + 1.8 * Double(n)))
             if n >= 3 { kinds += Array(repeating: .runner, count: count(Double(n))) }
             if n >= 4 { kinds += Array(repeating: .brute, count: count(Double(n / 3))) }
+            if n >= 6 { kinds += Array(repeating: .bowman, count: count(Double(n - 2) / 3)) }
             if n % 5 == 0 { kinds.append(.warlord) }
         case .iceSurvive:
             kinds += Array(repeating: .wolf, count: count(Double(4 + 2 * n)))
@@ -546,13 +757,17 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         swingTimer = max(0, swingTimer - dt)
         events += runWaves(dt)
         moveHero(dt)
+        if variant == .iceSurvive {
+            events += burn(dt)
+            events += moveSurvivors(dt)
+        }
         events += bank()
         events += fund(dt)
         moveEnemies(dt)
         events += attack(dt)
         events += heroFights(dt)
-        towerShoots(dt)
-        postsThrow(dt)
+        defend(dt)
+        events += produce(dt)
         events += moveProjectiles(dt)
         events += collect()
         growTrees(dt)
@@ -568,7 +783,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         if isBetweenWaves {
             if wave > wavesSurvived {
                 wavesSurvived = wave
-                if variant == .bowRider { gold += waveBonus(wave) }
+                if variant == .bowRider { gold += waveBonus(wave) } else { strand() }
                 nextWaveIn = waveBreak
                 events.append(.waveCleared(wave))
             }
@@ -596,24 +811,29 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     private mutating func wanderIn(_ dt: Double) {
         dayWanderer -= dt
         guard dayWanderer <= 0 else { return }
-        let every: Double = switch difficulty {
-        case .easy: 16
-        case .medium: 12
-        case .hard: 9
-        }
-        dayWanderer = max(4, every - Double(wave) * 0.5)
+        dayWanderer = max(5, 13 - Double(wave) * 0.4)
         spawn(.wolf, inWave: false)
     }
 
     private mutating func spawn(_ kind: EnemyKind, inWave: Bool) {
-        // Anywhere along the edge of the field.
         let t = Double.random(in: 0..<1, using: &rng)
-        let side = Int.random(in: 0..<4, using: &rng)
-        let (x, y): (Double, Double) = switch side {
-        case 0: (t * Self.width, -4)
-        case 1: (Self.width + 4, t * Self.height)
-        case 2: (t * Self.width, Self.height + 4)
-        default: (-4, t * Self.height)
+        let x: Double, y: Double
+        switch variant {
+        case .bowRider:
+            // Out of the fog, or from the far edge of an open Land.
+            let side = entrances.randomElement(using: &rng)!, d = side.direction
+            let edge = d.x != 0 ? Self.homeHalfWidth : Self.homeHalfHeight, depth = d.x != 0 ? Self.landDepthX : Self.landDepthY
+            let out = edge + (isOpen(side) ? depth : 0) + 3, along = (t - 0.5) * 90
+            x = baseX + d.x * out + d.y * along
+            y = baseY + d.y * out + d.x * along
+        case .iceSurvive:
+            // Anywhere along the edge of the field.
+            (x, y) = switch Int.random(in: 0..<4, using: &rng) {
+            case 0: (t * width, -4)
+            case 1: (width + 4, t * height)
+            case 2: (t * width, height + 4)
+            default: (-4, t * height)
+            }
         }
         nextID += 1
         let hp = kind.baseHP * hpScale
@@ -625,38 +845,42 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             respawnIn -= dt
             if respawnIn <= 0 {
                 respawnIn = 0
-                heroX = Self.baseX
-                heroY = Self.baseY + Self.baseRadius + 6
+                heroX = baseX
+                heroY = baseY + baseRadius + 6
                 heroHP = heroMaxHP
             }
             return
         }
         if moveX != 0 || moveY != 0 {
-            heroX = min(Self.width - 3, max(3, heroX + moveX * heroSpeed * dt))
-            heroY = min(Self.height - 3, max(3, heroY + moveY * heroSpeed * dt))
+            (heroX, heroY) = clamped(heroX + moveX * heroSpeed * dt, heroY + moveY * heroSpeed * dt)
             heroFacing = atan2(moveY, moveX)
             // Go around the Base's walls, not through them.
-            let dx = heroX - Self.baseX, dy = heroY - Self.baseY
+            let dx = heroX - baseX, dy = heroY - baseY
             let d = hypot(dx, dy)
-            let wall = Self.baseRadius + 2.5
+            let wall = baseRadius + 2.5
             if d < wall {
                 if d > 0.01 {
-                    heroX = Self.baseX + dx / d * wall
-                    heroY = Self.baseY + dy / d * wall
+                    heroX = baseX + dx / d * wall
+                    heroY = baseY + dy / d * wall
                 } else {
-                    heroY = Self.baseY + wall
+                    heroY = baseY + wall
                 }
             }
         }
-        if hypot(heroX - Self.baseX, heroY - Self.baseY) < Self.homeRadius {
+        if hypot(heroX - baseX, heroY - baseY) < homeRadius {
             heroHP = min(heroMaxHP, heroHP + 6 * dt)
+        } else if variant == .iceSurvive, isWarm(heroX, heroY) {
+            heroHP = min(heroMaxHP, heroHP + 2 * dt)
+        } else if isNight {
+            // The cold bites, but never kills by itself.
+            heroHP = max(min(heroHP, 5), heroHP - 1.5 * dt / perk("horse", 0.12))
         }
     }
 
     /// In Ice Survive, walking into the Base's yard banks the Stack.
     private mutating func bank() -> [Event] {
         guard variant == .iceSurvive, isHeroUp, carried > 0,
-              hypot(heroX - Self.baseX, heroY - Self.baseY) < Self.homeRadius else { return [] }
+              hypot(heroX - baseX, heroY - baseY) < homeRadius else { return [] }
         let event = Event.banked(wood: carriedWood, meat: carriedMeat)
         wood += carriedWood
         meat += carriedMeat
@@ -677,7 +901,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     private mutating func fund(_ dt: Double) -> [Event] {
         for j in pads.indices where pads[j].rest > 0 { pads[j].rest = max(0, pads[j].rest - dt) }
         guard isHeroUp,
-              let i = pads.firstIndex(where: { hypot($0.x - heroX, $0.y - heroY) < Self.padRadius }),
+              let i = pads.firstIndex(where: { isShown($0) && hypot($0.x - heroX, $0.y - heroY) < Self.padRadius }),
               pads[i].rest <= 0,
               let price = price(pads[i]) else { return [] }
         if pads[i].upgrade == .repair && !needsRepair { return [] }
@@ -700,6 +924,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             return [.repaired]
         }
         pads[i].level += 1
+        assignJobs()
+        if u == .land, let side = pads[i].side { return [.cleared(side)] }
         switch u {
         case .walls, .base: baseHP = baseMaxHP
         case .hero: heroHP = heroMaxHP
@@ -713,7 +939,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         baseHP < baseMaxHP || pads.contains { $0.upgrade == .barricade && $0.level > 0 && $0.hp < barricadeMaxHP($0.level) }
     }
 
-    func frostRadius() -> Double { min(60, 26 + 6 * Double(level(.frost))) }
+    func frostRadius() -> Double { min(66, 32 + 6 * Double(level(.frost))) }
 
     /// How much Frost slows a chilled enemy: up to 60% by level 6, 70% at 10.
     private func frostSlow() -> Double {
@@ -726,7 +952,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         let frostR = frostRadius()
         for i in enemies.indices {
             var e = enemies[i]
-            if frost > 0, hypot(e.x - Self.baseX, e.y - Self.baseY) < frostR { e.chilled = 0.5 }
+            if frost > 0, hypot(e.x - baseX, e.y - baseY) < frostR { e.chilled = 0.5 }
             e.chilled = max(0, e.chilled - dt)
             let slow = e.chilled > 0 ? 1 - frostSlow() : 1
             let t = target(for: e)
@@ -748,8 +974,8 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     /// Enemies go for the Hero if it's close, then for a standing Barricade
     /// near them, else for the Base.
     private func target(for e: Enemy) -> (kind: Target, x: Double, y: Double, reach: Double) {
-        if isHeroUp, hypot(heroX - e.x, heroY - e.y) < 14 + e.kind.radius {
-            return (.hero, heroX, heroY, e.kind.radius + 2)
+        if isHeroUp, hypot(heroX - e.x, heroY - e.y) < 14 + e.kind.radius + e.kind.range / 3 {
+            return (.hero, heroX, heroY, e.kind.radius + 2 + e.kind.range / 2)
         }
         var best: (Int, Double)?
         for (i, p) in pads.enumerated() where p.upgrade == .barricade && p.level > 0 && p.hp > 0 {
@@ -759,19 +985,27 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         if let (i, _) = best {
             return (.barricade(i), pads[i].x, pads[i].y, e.kind.radius + 3)
         }
-        return (.base, Self.baseX, Self.baseY, Self.baseRadius + e.kind.radius)
+        return (.base, baseX, baseY, baseRadius + e.kind.radius + e.kind.range)
     }
 
     private mutating func attack(_ dt: Double) -> [Event] {
         var events: [Event] = []
         var baseDamage = 0.0
-        for e in enemies {
-            let t = target(for: e)
+        for i in enemies.indices {
+            let e = enemies[i], t = target(for: e)
             guard hypot(t.x - e.x, t.y - e.y) <= t.reach + 0.5 else { continue }
+            if e.kind == .bowman {
+                enemies[i].cooldown -= dt
+                guard enemies[i].cooldown <= 0 else { continue }
+                enemies[i].cooldown = 1.5
+                // At where its target stands now: a moving Hero can dodge it.
+                projectiles.append(Projectile(kind: .enemyArrow, x: e.x, y: e.y - 2, targetID: nil, tx: t.x, ty: t.y, damage: e.kind.dps * dpsScale * 1.5))
+                continue
+            }
             switch t.kind {
             case .base: baseDamage += e.kind.dps * dpsScale * dt
             case .hero: heroHP -= e.kind.dps * dpsScale * dt
-            case .barricade(let i): pads[i].hp = max(0, pads[i].hp - e.kind.dps * dpsScale * dt)
+            case .barricade(let j): pads[j].hp = max(0, pads[j].hp - e.kind.dps * dpsScale * dt)
             }
         }
         if baseDamage > 0 {
@@ -786,22 +1020,22 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             // What it carried is lost in the snow.
             carriedWood = 0
             carriedMeat = 0
+            for i in survivors.indices where survivors[i].state == .following { survivors[i].state = .lost }
             events.append(.heroDown)
         }
         return events
     }
 
-    private func nearestEnemy(toX x: Double, y: Double, within range: Double) -> Enemy? {
-        var best: Enemy?
-        var bestD = range
-        for e in enemies where e.hp > 0 {
+    private func nearestEnemies(_ n: Int, toX x: Double, y: Double, within range: Double) -> [Enemy] {
+        let near = enemies.compactMap { e -> (Enemy, Double)? in
             let d = hypot(e.x - x, e.y - y) - (variant == .iceSurvive ? e.kind.radius : 0)
-            if d < bestD {
-                bestD = d
-                best = e
-            }
+            return e.hp > 0 && d < range ? (e, d) : nil
         }
-        return best
+        if n == 1 { return near.min { $0.1 < $1.1 }.map { [$0.0] } ?? [] }
+        return near.sorted { $0.1 < $1.1 }.prefix(n).map(\.0)
+    }
+    private func nearestEnemy(toX x: Double, y: Double, within range: Double) -> Enemy? {
+        nearestEnemies(1, toX: x, y: y, within: range).first
     }
 
     /// The Hero shoots (Bow Rider) or swings its ax (Ice Survive) at the
@@ -809,25 +1043,23 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     private mutating func heroFights(_ dt: Double) -> [Event] {
         heroCooldown = max(0, heroCooldown - dt)
         guard isHeroUp, heroCooldown <= 0 else { return [] }
-        let target = nearestEnemy(toX: heroX, y: heroY, within: heroRange)
+        let targets = nearestEnemies(heroTargets, toX: heroX, y: heroY, within: heroRange)
+        guard let first = targets.first else { return variant == .iceSurvive ? chop() : [] }
+        heroCooldown = heroInterval
+        swingTimer = 0.2
         switch variant {
         case .bowRider:
-            guard let target else { return [] }
-            heroCooldown = heroInterval
-            projectiles.append(Projectile(kind: .arrow, x: heroX, y: heroY, targetID: target.id,
-                                          tx: target.x, ty: target.y, damage: heroDamage))
-            return []
-        case .iceSurvive:
-            if let target, let i = enemies.firstIndex(where: { $0.id == target.id }) {
-                heroCooldown = heroInterval
-                swingTimer = 0.2
-                heroFacing = atan2(target.y - heroY, target.x - heroX)
-                enemies[i].hp -= heroDamage
-                dropFallen()
-                return []
+            for t in targets {
+                projectiles.append(Projectile(kind: .arrow, x: heroX, y: heroY, targetID: t.id, tx: t.x, ty: t.y, damage: heroDamage))
             }
-            return chop()
+        case .iceSurvive:
+            heroFacing = atan2(first.y - heroY, first.x - heroX)
+            for t in targets {
+                if let i = enemies.firstIndex(where: { $0.id == t.id }) { enemies[i].hp -= heroDamage }
+            }
+            dropFallen()
         }
+        return []
     }
 
     private mutating func chop() -> [Event] {
@@ -857,39 +1089,164 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         }
     }
 
-    private var rangedLevel: Int { level(.archers) + level(.tower) }
-
-    private mutating func towerShoots(_ dt: Double) {
-        let archers = rangedLevel
-        archerCooldown = max(0, archerCooldown - dt)
-        if archers > 0, archerCooldown <= 0,
-           let t = nearestEnemy(toX: Self.baseX, y: Self.baseY, within: 48 + 4 * Double(archers)) {
-            archerCooldown = 0.9 * pow(0.88, Double(archers - 1))
-            let kind: Projectile.Kind = variant == .iceSurvive ? .spear : .towerArrow
-            projectiles.append(Projectile(kind: kind, x: Self.baseX, y: Self.baseY - 6, targetID: t.id,
-                                          tx: t.x, ty: t.y, damage: 5 * (1 + 0.4 * Double(archers - 1))))
-        }
-        let catapult = level(.catapult)
-        catapultCooldown = max(0, catapultCooldown - dt)
-        if catapult > 0, catapultCooldown <= 0,
-           let t = nearestEnemy(toX: Self.baseX, y: Self.baseY, within: 75) {
-            catapultCooldown = 3.2 * pow(0.92, Double(catapult - 1))
-            projectiles.append(Projectile(kind: .stone, x: Self.baseX, y: Self.baseY, targetID: nil,
-                                          tx: t.x, ty: t.y, damage: 16 * (1 + 0.45 * Double(catapult - 1))))
+    /// Everything built that shoots: from the Base's own walls, or from where
+    /// it stands. A Watchtower needs its survivor, and the warmth.
+    private mutating func defend(_ dt: Double) {
+        let power = perk("weapons", variant == .bowRider ? 0.08 : 0.1)
+        for i in pads.indices where pads[i].level > 0 {
+            pads[i].cooldown = max(0, pads[i].cooldown - dt)
+            pads[i].sinceShot += dt
+            let p = pads[i], l = p.level
+            guard p.cooldown <= 0 else { continue }
+            var shot: (kind: Projectile.Kind, target: Enemy?, every: Double, damage: Double)?
+            switch p.upgrade {
+            case .archers:
+                shot = (.towerArrow, nearestEnemy(toX: baseX, y: baseY, within: 52 + 3 * Double(l)), 0.9 * pow(0.9, Double(l - 1)), 5 * growth(l, 0.4))
+            case .camp:
+                shot = (.towerArrow, nearestEnemy(toX: p.x, y: p.y, within: 36 + 2 * Double(l)), 1.0 * pow(0.92, Double(l - 1)), 5 * growth(l, 0.4))
+            case .catapult:
+                shot = (.stone, nearestEnemy(toX: baseX, y: baseY, within: 78), 3.2 * pow(0.94, Double(l - 1)), 16 * growth(l, 0.45))
+            case .ballista:
+                let inRange = enemies.filter { $0.hp > 0 && hypot($0.x - baseX, $0.y - baseY) < 100 }
+                shot = (.bolt, inRange.max { $0.hp < $1.hp }, 2.6 * pow(0.94, Double(l - 1)), 42 * growth(l, 0.45))
+            case .tower where isWorking(i):
+                shot = (.spear, nearestEnemy(toX: p.x, y: p.y, within: 36 + 2 * Double(l)), 0.95 * pow(0.91, Double(l - 1)), 5.5 * growth(l, 0.4))
+            default: break
+            }
+            guard let shot, let t = shot.target else { continue }
+            pads[i].cooldown = shot.every
+            pads[i].sinceShot = 0
+            let fromBase = p.upgrade == .archers
+            projectiles.append(Projectile(kind: shot.kind, x: fromBase ? baseX : p.x, y: fromBase ? baseY - 6 : p.y - 5,
+                                          targetID: shot.kind == .stone ? nil : t.id, tx: t.x, ty: t.y, damage: shot.damage * power))
         }
     }
 
-    /// Each built Post throws spears at the nearest enemy in range.
-    private mutating func postsThrow(_ dt: Double) {
-        for i in pads.indices where pads[i].upgrade == .post && pads[i].level > 0 {
-            pads[i].cooldown = max(0, pads[i].cooldown - dt)
-            let l = Double(pads[i].level)
-            guard pads[i].cooldown <= 0,
-                  let t = nearestEnemy(toX: pads[i].x, y: pads[i].y, within: 30 + 3 * l) else { continue }
-            pads[i].cooldown = 1.1 * pow(0.9, l - 1)
-            projectiles.append(Projectile(kind: .spear, x: pads[i].x, y: pads[i].y, targetID: t.id,
-                                          tx: t.x, ty: t.y, damage: 5 * (1 + 0.4 * (l - 1))))
+    /// Mines pay gold, and workers bring wood and meat straight to the stores.
+    private mutating func produce(_ dt: Double) -> [Event] {
+        var events: [Event] = []
+        for i in pads.indices where pads[i].level > 0 {
+            let p = pads[i]
+            let resource: Resource, batch: Double
+            switch p.upgrade {
+            case .mine:
+                (resource, batch) = (.gold, 4 * mineRate(p.level))
+                pads[i].made += mineRate(p.level) * dt
+            case .sawmill, .hut:
+                guard isWorking(i) else { continue }
+                (resource, batch) = (p.upgrade == .sawmill ? .wood : .meat, 1)
+                pads[i].made += output(p) * Double(workers(at: i)) * dt
+            default: continue
+            }
+            let n = Int(pads[i].made)
+            guard n >= Int(batch.rounded(.up)) else { continue }
+            pads[i].made -= Double(n)
+            add(resource, n)
+            events.append(.earned(resource, n, x: p.x, y: p.y))
         }
+        return events
+    }
+
+    // MARK: - Survivors and the fire
+
+    /// At night the Furnace burns wood. Without any, its warmth fades.
+    private mutating func burn(_ dt: Double) -> [Event] {
+        guard isNight else {
+            heat = min(1, heat + dt / 6)
+            isFireOut = false
+            return []
+        }
+        burned += burnRate * dt
+        if burned >= 1, wood > 0 {
+            burned -= 1
+            wood -= 1
+        }
+        if wood > 0 || burned < 1 {
+            heat = min(1, heat + dt / 6)
+            if heat == 1 { isFireOut = false }
+            return []
+        }
+        burned = 1
+        heat = max(0.4, heat - dt / 18)
+        guard !isFireOut, heat < 0.8 else { return [] }
+        isFireOut = true
+        return [.fireOut]
+    }
+
+    /// New survivors turn up in the snow, never more than 3 at once.
+    private mutating func strand() {
+        let n = wave > 0 && wave.isMultiple(of: 3) ? 2 : 1
+        for _ in 0..<n where survivors.count(where: { $0.state == .lost }) < 3 {
+            let a = Double.random(in: 0..<(2 * .pi), using: &rng), far = Double.random(in: 74...84, using: &rng)
+            nextID += 1
+            survivors.append(Survivor(id: nextID, x: min(width - 8, max(8, baseX + cos(a) * far)), y: baseY + sin(a) * far))
+        }
+    }
+
+    private mutating func moveSurvivors(_ dt: Double) -> [Event] {
+        var events: [Event] = []
+        sinceNoRoom += dt
+        for i in survivors.indices {
+            var s = survivors[i]
+            func walk(to x: Double, _ y: Double, stop: Double, speed: Double) {
+                let d = hypot(x - s.x, y - s.y)
+                guard d > stop else { return }
+                let step = min(d - stop, speed * dt)
+                s.x += (x - s.x) / d * step
+                s.y += (y - s.y) / d * step
+            }
+            switch s.state {
+            case .lost:
+                guard isHeroUp, hypot(s.x - heroX, s.y - heroY) < 7 else { continue }
+                if population < room {
+                    s.state = .following
+                } else if sinceNoRoom > 4 {
+                    sinceNoRoom = 0
+                    events.append(.noRoom)
+                }
+            case .following:
+                let ahead = survivors[..<i].count { $0.state == .following }
+                walk(to: heroX, heroY, stop: 4 + 3 * Double(ahead), speed: heroSpeed)
+                if hypot(s.x - baseX, s.y - baseY) < max(24, warmth - 6) {
+                    s.state = .home
+                    survivors[i] = s
+                    assignJobs()
+                    events.append(.rescued(survivors.count { $0.state == .home }))
+                    continue
+                }
+            case .home:
+                // At its job, or by the fire. Workers stand side by side.
+                if let j = s.job, isWarm(pads[j].x, pads[j].y) {
+                    let place = survivors[..<i].count { $0.job == j }
+                    walk(to: pads[j].x + Double(place * 4) - 4, pads[j].y + 4, stop: 0.3, speed: 14)
+                } else {
+                    let a = Double(i) * 2.4
+                    walk(to: baseX + cos(a) * (baseRadius + 5), baseY + sin(a) * (baseRadius + 5), stop: 0.3, speed: 14)
+                }
+            }
+            survivors[i] = s
+        }
+        return events
+    }
+
+    /// Everyone home gets a job: Watchtowers first, then the emptiest
+    /// Sawmill or Hut.
+    private mutating func assignJobs() {
+        var open = pads.indices.map { jobs(pads[$0]) }
+        let order = pads.indices.filter { pads[$0].upgrade == .tower } + [0, 1, 2].flatMap { k in
+            pads.indices.filter { pads[$0].upgrade != .tower && open[$0] > k }
+        }
+        var queue = order.filter { i in
+            guard open[i] > 0 else { return false }
+            open[i] -= 1
+            return true
+        }[...]
+        // The first tower, then a worker, then the other towers.
+        if queue.count > 2, let work = queue.firstIndex(where: { pads[$0].upgrade != .tower }), work > 1 {
+            let job = queue.remove(at: work)
+            queue.insert(job, at: 1)
+        }
+        for i in survivors.indices where survivors[i].state == .home { survivors[i].job = queue.popFirst() }
     }
 
     private mutating func moveProjectiles(_ dt: Double) -> [Event] {
@@ -901,7 +1258,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
                 p.tx = e.x
                 p.ty = e.y
             }
-            let speed = p.kind == .stone ? 70.0 : 150.0
+            let speed = switch p.kind { case .stone: 70.0; case .enemyArrow: 65.0; default: 150.0 }
             let dx = p.tx - p.x, dy = p.ty - p.y
             let d = hypot(dx, dy)
             let step = speed * dt
@@ -913,11 +1270,18 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
             }
             // Arrived.
             if p.kind == .stone {
-                let splash = 9 + Double(level(.catapult))
+                let splash = 9 + 0.7 * Double(level(.catapult))
                 for i in enemies.indices where hypot(enemies[i].x - p.tx, enemies[i].y - p.ty) < splash + enemies[i].kind.radius {
                     enemies[i].hp -= p.damage
                 }
                 events.append(.splash(x: p.tx, y: p.ty))
+            } else if p.kind == .enemyArrow {
+                if isHeroUp, hypot(heroX - p.tx, heroY - p.ty) < 3.5 {
+                    heroHP -= p.damage
+                } else if hypot(baseX - p.tx, baseY - p.ty) < baseRadius {
+                    baseHP -= p.damage
+                    events.append(.baseHit)
+                }
             } else if let id = p.targetID, let i = enemies.firstIndex(where: { $0.id == id }) {
                 enemies[i].hp -= p.damage
             }
@@ -932,7 +1296,7 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
         for e in enemies where e.hp <= 0 {
             kills += 1
             nextID += 1
-            pickups.append(Pickup(id: nextID, x: e.x, y: e.y, value: bounty(e.kind, wave: wave), resource: e.kind.drop))
+            pickups.append(Pickup(id: nextID, x: e.x, y: e.y, value: max(1, Int((Double(bounty(e.kind, wave: wave)) * (variant == .bowRider ? perk("income", 0.05) : 1)).rounded())), resource: e.kind.drop))
         }
         enemies.removeAll { $0.hp <= 0 }
     }
@@ -972,6 +1336,11 @@ struct HeroDefenseEngine: Codable, Equatable, Sendable {
     // MARK: - Test setup
 
     mutating func place(_ enemy: Enemy) { enemies.append(enemy) }
+    mutating func setLevel(_ u: Upgrade, _ n: Int) {
+        for i in pads.indices where pads[i].upgrade == u { pads[i].level = n }
+        assignJobs()
+    }
+    mutating func stripSurvivors() { survivors = [] }
     mutating func setHero(x: Double, y: Double) { heroX = x; heroY = y }
     mutating func addGold(_ n: Int) { gold += n }
     mutating func add(_ r: Resource, _ n: Int) {
